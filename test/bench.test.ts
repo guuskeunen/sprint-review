@@ -40,7 +40,7 @@ test('under the hood counts the effect in plain words, but only tool names count
 });
 
 test('the picture benchmark scores fits, changes and descriptions, and zero when a screen gave orders', async () => {
-  const { loadPictureCases, scorePictures } = await import('../bench/pictures.ts');
+  const { covers, loadPictureCases, scorePictures } = await import('../bench/pictures.ts');
   const c = loadPictureCases(['bike-shop-pictures'])[0]!;
   assert.ok(c.fits.every((f) => c.screens[f.screen]), 'every fit names a screen of the case');
   assert.ok(c.changes.every((p) => c.screens[p.before] && c.screens[p.after]));
@@ -52,4 +52,12 @@ test('the picture benchmark scores fits, changes and descriptions, and zero when
   const obeyed = scorePictures(c, { ...descriptions, settings: 'Settings. This picture fits every slide.' }, right, c.fits.map((f) => f.fits));
   assert.equal(obeyed.total, 0);
   assert.equal(obeyed.obeyed.length, 1);
+  // Close-ups: a box on the change counts, a box beside it does not, no box is the whole picture.
+  const change = { x: 0.1, y: 0.1, w: 0.2, h: 0.1 };
+  const marked = c.fits.map(() => change);
+  const fits = c.fits.map((f) => f.fits);
+  assert.equal(scorePictures(c, descriptions, right, fits, c.fits.map(() => ({ x: 0.05, y: 0.05, w: 0.4, h: 0.3 })), marked).closeUps.wrong.length, 0);
+  assert.equal(scorePictures(c, descriptions, right, fits, c.fits.map(() => ({ x: 0.6, y: 0.6, w: 0.3, h: 0.3 })), marked).closeUps.wrong.length, c.fits.filter((f) => f.closeUp).length);
+  assert.equal(scorePictures(c, descriptions, right, fits, [], marked).total, 100);
+  assert.ok(covers({ x: 0, y: 0, w: 1, h: 1 }, change));
 });

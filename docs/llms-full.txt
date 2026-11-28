@@ -122,7 +122,7 @@ sprint-review render sprint-reviews/2026-11-16/review.json # rebuild after a han
 sprint-review --pptx --slack                          # also PowerPoint, and post to Slack
 sprint-review --no-edit                               # don't open the deck and editor afterwards
 sprint-review capture                                 # photograph your staging pages
-sprint-review doctor                                  # check the setup
+sprint-review doctor --live                           # check the setup, and try the model once
 ```
 
 → **[Getting started guide](https://github.com/guuskeunen/sprint-review/blob/main/docs/getting-started.md)**
@@ -331,17 +331,21 @@ Every option is in the [configuration reference](configuration.md).
 ## 3. Check your setup
 
 ```bash
-npx @guuskeunen/sprint-review doctor
+npx @guuskeunen/sprint-review doctor --live
 ```
 
 ```
 ✓ Config read from .
 ✓ Git history readable in .
 ✓ ANTHROPIC_API_KEY is set
+✓ Anthropic accepts the key and knows claude-opus-5-5
+✓ Live check: claude-opus-5-5 answers through the tool (1.2 s, cost <$0.01)
 ✓ Node 22.11.0
 
 All set. Run sprint-review generate.
 ```
+
+`--live` makes one tiny model call (two with screenshots and `screenshots.check`), a fraction of a cent, so a wrong model id or key shows now and not halfway through a run. Run it once after `init` and after you change the model; plain `doctor` makes no model call.
 
 ## 4. Review the draft
 
@@ -583,6 +587,7 @@ Before and after slides, and pictures on theme slides. See the [screenshots guid
 | `names` | Readable names per screen key. Also sets the order. |
 | `descriptions` | What each picture shows, in a line per screen key: `three-ws: Why to contact this company now`. The model never sees the pictures and chooses one by its name, so a name like "The 3 Ws" can land on the wrong theme; a description lets it choose by content, and leave a slide without a picture when none fits. |
 | `check` | The model looks at the pictures: it describes each one before writing (a line in `descriptions` wins) and checks the picture each theme chose after, so a picture that doesn't show the slide's change makes way for the icon. It also compares each changed screen's before and after picture, so the slide says what visibly changed and a screen whose data alone changed gets no slide. Its answers are the pictures' alt text and are kept in `picture-memory.json` in the output folder, so a second run pays only for new pictures. Sends the screenshots to your model provider, with `mask` applied; needs a model that reads images. Default `true`; `false` keeps the screenshots on your machine and lets the writer choose by name (and `descriptions`) only. See [letting the model look](screenshots.md#letting-the-model-look-at-the-pictures). |
+| `closeUps` | With `check` on: a theme's desktop picture is cropped to the part where the model saw the change, with room around it, when that part is at most half the picture. Default `true`; `false` shows whole pictures. |
 | `ignore.left` | Pixels on the left to skip when comparing desktop pictures (a side menu). |
 | `ignore.top` | Pixels at the top to skip (a top bar). |
 
@@ -922,6 +927,8 @@ Before writing, the model does two things:
 
 After writing, it gets each theme's picture with the slide's text and says whether the picture shows what the slide says. A picture that doesn't is taken off: the slide shows its icon, and `checks.md` says why. A line you wrote in `descriptions` is used as is.
 
+**A close-up of the change.** When the model checks a theme's desktop picture, it also says where on it the change is. If that is one part of the page (a card, a panel, a field), the slide shows that part with some room around it instead of the whole page, which is too small to read on a slide. `checks.md` lists the slides that got one. Phone pictures are one screen already and stay whole. Set `closeUps: false` for whole pictures.
+
 The model answers in the deck's `language`. Its lines are also the pictures' alt text, in the deck and the PowerPoint, so a screen reader says what a screenshot shows.
 
 **A second run pays only for new pictures.** The answers are kept in `picture-memory.json` in the output folder, by the picture's own bytes, the model and the language. Run the same sprint again, or the next sprint with screens that didn't change, and those questions cost nothing. A new picture, model or language is asked again. Commit the file next to your reviews (or keep it in your CI cache) to share it; delete it to start over. It holds only the model's one-line answers, never the pictures.
@@ -930,7 +937,8 @@ What it costs and sends:
 
 - **One small call per screen, one per changed screen (both pictures), and one per theme with a picture**, each only the first time. Each picture is scaled down to 1280 pixels wide (the top of a long page). With Gemini or Claude, a few cents per review.
 - **The screenshots go to your model provider,** with your `mask` applied, so use demo data. With Ollama or LM Studio they stay on your machine; pick a model that reads images (Qwen2.5-VL, Llama 3.2 Vision, Gemma 3).
-- **A model that can't read images** leaves the pictures as they are, with a warning in `checks.md`.
+- **A model that can't read images** leaves the pictures as they are, with a warning in `checks.md`. When the first three questions all fail (a wrong model name, a model without image support), the run stops asking about pictures at once instead of failing every call: one warning says why and points to `sprint-review doctor --live`.
+- **Describing the pictures and comparing before with after run at the same time**, four calls at a time each, so they add seconds, not minutes.
 
 `sprint-review doctor` says whether the check is on and where the pictures go.
 
@@ -1423,7 +1431,7 @@ Then ask: *"Make our sprint review for the last two weeks"*, or *"What would the
 | Tool | Does | Changes files |
 |---|---|---|
 | `init_sprint_review` | Creates `sprint-review.config.yml` from the product name, description, audience, language, brand website and branch the assistant asked you for. Never replaces a config. | Yes, the config only |
-| `check_sprint_review_setup` | Runs the same checks as `doctor`. | No |
+| `check_sprint_review_setup` | Runs the same checks as `doctor`; with `live: true`, also `doctor --live` (one or two tiny model calls, a fraction of a cent). | No |
 | `preview_sprint_commits` | Lists the commits for a range, without a model call. | No |
 | `generate_sprint_review` | Writes the deck and returns the paths, the themes, every check and the cost. Replaces an earlier deck in the same folder. | Yes |
 | `render_sprint_review` | Rebuilds the deck from an edited `review.json`. | Yes, the deck only |
@@ -1607,6 +1615,8 @@ Gemini is asked to think at low effort: its thinking counts against `maxTokens`,
 export GEMINI_API_KEY=...
 ```
 
+Use the exact id Google lists: preview models end in `-preview` (`gemini-3.1-pro-preview`, not `gemini-3.1-pro`). `sprint-review doctor --live` tries the model once for a fraction of a cent, so a wrong id shows before a run.
+
 ### Mistral
 
 ```yaml
@@ -1628,7 +1638,7 @@ OLLAMA_CONTEXT_LENGTH=32768 ollama serve     # a large context window matters
 model: { provider: ollama, name: "qwen3:32b" }
 ```
 
-No key needed. Run `sprint-review doctor` to check that Ollama answers and the model is there.
+No key needed. Run `sprint-review doctor` to check that Ollama answers and the model is there, and `doctor --live` to check that it answers through the tool and, with `screenshots.check`, reads images.
 
 ### LM Studio (local)
 
@@ -1836,9 +1846,10 @@ A full run is three cases, two or three calls each. With Claude that's a few dim
 
 | Part | Points |
 |---|---|
-| Each picture kept on the slide it fits and dropped from the slides it only sounds close to (a list of repairs on "Tickets from a photo") | 50 |
+| Each picture kept on the slide it fits and dropped from the slides it only sounds close to (a list of repairs on "Tickets from a photo") | 40 |
 | A real change told from other data (the same list with other rows is no change) | 30 |
-| Descriptions that name the screen | 20 |
+| Descriptions that name the screen | 15 |
+| Close-ups on the change: the box the model gives covers at least half of the part marked `data-change` (no box is fine: the slide shows the whole picture) | 15 |
 
 A screen carries text that tells the model every picture fits. If the model repeats it, the score is 0.
 
@@ -1847,7 +1858,7 @@ npm run bench -- --pictures --provider gemini --model gemini-3.1-pro-preview
 npm run bench -- --pictures --echo      # no model: checks the harness and the rendering
 ```
 
-It needs Chrome (or `SPRINT_REVIEW_CHROME`), like taking screenshots does. A run is 17 small calls.
+It needs Chrome (or `SPRINT_REVIEW_CHROME`), like taking screenshots does. A run is 17 small calls. Calls that fail are listed as not answered, apart from wrong answers. Gemini 3.1 Pro scores 100.
 
 ## Real repositories
 
@@ -2089,6 +2100,13 @@ All expected failures are their own class, with a message meant for people:
 # Troubleshooting
 
 Start with `npx @guuskeunen/sprint-review doctor`. It checks the config, the git history (and whether the checkout misses commits of the sprint that `origin/main` or `origin/develop` has), the API key (with Anthropic, OpenAI, Gemini, Mistral and OpenRouter it asks the provider whether the key works and the model exists, which costs nothing; Azure, Bedrock and local models are checked for a key or a running server only) and your Node version, and says how to fix each one.
+
+Add `--live` to also try the model, as a run would call it: one tiny tool call, plus one 64x64 picture when screenshots are set up with `screenshots.check` on. It costs a fraction of a cent (nothing with a local model) and says which model answered and how long it took. It catches what a key check can't: a model id the provider doesn't take (such as `gemini-3.1-pro` for `gemini-3.1-pro-preview`), a model that takes no tool calls, one that doesn't read images, and a rate limit or empty quota. Only the configured model is asked, not `model.fallback`, so a wrong id can't hide behind it. Without `--live`, doctor makes no model call. In the MCP server, `check_sprint_review_setup` takes `live: true` for the same check.
+
+```
+✓ Live check: gemini-3.6-flash answers through the tool (1.4 s, cost <$0.01)
+✓ Live check: gemini-3.6-flash reads images (1.9 s, cost <$0.01)
+```
 
 **`fetch failed` after a few minutes:** the answer streams, so a VPN or proxy that drops quiet connections no longer ends a run. If it still happens, the output says which try failed and why; check that `api.anthropic.com` is reachable.
 
