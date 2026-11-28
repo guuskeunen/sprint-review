@@ -202,7 +202,7 @@ screenshots:
 
 ## Privacy and cost
 
-- **What leaves your machine:** commit subjects, bodies and file names of the sprint, pull request titles and descriptions when a GitHub token is set, plus your product description, sent to the AI provider you choose with your own key. **Never source code, never screenshots.** No sprint-review server, no telemetry. With a local model (Ollama, LM Studio) nothing leaves your network at all. → **[Security and privacy](https://github.com/guuskeunen/sprint-review/blob/main/docs/security.md)**
+- **What leaves your machine:** commit subjects, bodies and file names of the sprint, pull request and issue titles and descriptions when a GitHub token is set (Linear and Jira when you turn them on), plus your product description, sent to the AI provider you choose with your own key. **Never source code, never screenshots.** No sprint-review server, no telemetry. With a local model (Ollama, LM Studio) nothing leaves your network at all. → **[Security and privacy](https://github.com/guuskeunen/sprint-review/blob/main/docs/security.md)**
 - **What it costs:** two or three API calls per review, billed to your own account: a few cents with Gemini Flash, more with Claude Opus. `--dry-run` estimates the cost before you spend anything, every run prints what it cost, and `sprint-reviews/costs.csv` keeps the total. Pick a smaller model in the config if you want it cheaper.
 
 ## Roadmap
@@ -211,6 +211,7 @@ screenshots:
 - [x] Before and after screenshots from git, a folder, or captured from URLs
 - [x] Slide labels in English, Dutch, German, French and Spanish, any language for the content
 - [x] Pull request descriptions as extra context
+- [x] Issues from GitHub, Linear and Jira as the why behind the work
 - [x] One automatic revision pass for lines the second reader flags
 - [x] Brand from an existing deck: color, fonts and logo from a `.pptx`
 - [x] PowerPoint export with speaker notes

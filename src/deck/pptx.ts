@@ -141,7 +141,7 @@ export async function renderPptx(review: Review, options: PptxOptions = {}): Pro
         const pic = th.screen;
         if (!pic || p.layout === 'icon') points(s, th.points, X, BODY_Y, Math.min(CW, 9));
         else if (p.layout === 'full') {
-          s.addImage(place(pic.image, { x: X, y: BODY_Y, w: CW, h: BODY_H - 0.9 }, 'cover'));
+          s.addImage({ ...place(pic.image, { x: X, y: BODY_Y, w: CW, h: BODY_H - 0.9 }, 'cover'), altText: altOf(pic.name, pic.about) });
           const n = th.points.length;
           const w = (CW - 0.3 * (n - 1)) / Math.max(1, n);
           th.points.forEach((text, i) => s.addText(text, { x: X + i * (w + 0.3), y: 7.5 - 0.8 - 0.75, w, h: 0.75, fontFace: body, fontSize: SIZE.small, color: pal.soft, valign: 'top', margin: 0 }));
@@ -150,7 +150,7 @@ export async function renderPptx(review: Review, options: PptxOptions = {}): Pro
           const picW = CW - textW - 0.5;
           const [tx, px] = p.flip ? [X + picW + 0.5, X] : [X, X + textW + 0.5];
           points(s, th.points, tx, BODY_Y, textW);
-          s.addImage(place(pic.image, { x: px, y: BODY_Y, w: picW, h: BODY_H }, p.layout === 'phone' ? 'fit' : 'cover'));
+          s.addImage({ ...place(pic.image, { x: px, y: BODY_Y, w: picW, h: BODY_H }, p.layout === 'phone' ? 'fit' : 'cover'), altText: altOf(pic.name, pic.about) });
         }
         break;
       }
@@ -180,7 +180,7 @@ export async function renderPptx(review: Review, options: PptxOptions = {}): Pro
           const x = X + i * (w + 0.4);
           s.addText((side === 'before' ? t.before : t.after).toUpperCase(), { x, y: BODY_Y, w, h: 0.3, fontFace: body, fontSize: SIZE.small, bold: true, color: side === 'after' ? pal.accent : pal.faint, charSpacing: 3, margin: 0 });
           const pic = place(sc[side], { x, y: BODY_Y + 0.45, w, h: BODY_H - 0.45 }, sc.device === 'phone' ? 'fit' : 'cover');
-          s.addImage(pic);
+          s.addImage({ ...pic, altText: altOf(`${side === 'before' ? t.before : t.after}: ${sc.name}`, side === 'after' ? sc.about : undefined) });
           // The change, framed on the after picture where it falls inside what is shown.
           const f = side === 'after' ? sc.focus : undefined;
           const shown = 'sizing' in pic && pic.sizing ? pic.sizing.h : pic.h;
@@ -327,4 +327,9 @@ async function loadPptx(): Promise<PptxClass | null> {
 /** Whether a PowerPoint can be made here: pptxgenjs is an optional peer. */
 export async function pptxAvailable(): Promise<boolean> {
   return (await loadPptx()) !== null;
+}
+
+/** A picture's alt text in PowerPoint: its name, then what it shows when the model looked at it. */
+function altOf(name: string, about: string | undefined): string {
+  return about ? `${name}: ${about}` : name;
 }

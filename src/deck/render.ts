@@ -47,6 +47,11 @@ function fontStack(name: string): string {
 /** A clip for a video src: only an mp4 or webm data URI passes. */
 export const VIDEO_DATA_URI = /^data:video\/(mp4|webm);base64,[A-Za-z0-9+/=]+$/;
 export const IMAGE_DATA_URI = /^data:image\/(png|jpeg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
+/** A picture's alt text: its name, then what it shows when the model looked at it. */
+function withAbout(name: string, about: string | undefined): string {
+  return about ? `${name}: ${about}` : name;
+}
+
 /**
  * A before or after picture in a box with the after picture's shape, so both show the same size
  * and a frame around the change sits exactly on it at any size. A phone shows one screen around
@@ -148,7 +153,7 @@ export function renderDeck(review: Review, options: RenderOptions = {}): string 
       case 'theme': {
         const th = review.themes[p.index]!;
         const chip = th.value ? ` <span class="chip">${valueIcon(th.value)}${esc(t[`value_${th.value}` as keyof Labels] ?? th.value)}</span>` : '';
-        const alt = th.screen ? (p.layout === 'phone' ? fill(t.onPhone, { name: th.screen.name }) : th.screen.name) : '';
+        const alt = th.screen ? withAbout(p.layout === 'phone' ? fill(t.onPhone, { name: th.screen.name }) : th.screen.name, th.screen.about) : '';
         // A clip plays muted in a loop while its slide is open; the picture is its poster, and what prints.
         const media = !th.screen
           ? ''
@@ -204,7 +209,7 @@ export function renderDeck(review: Review, options: RenderOptions = {}): string 
     </figure>
     <figure class="after rise"${rise(3)}>
       <figcaption>${esc(t.after)}</figcaption>
-      ${shot(s.after, fill(t.afterAlt, { name: s.name }), s, true)}
+      ${shot(s.after, withAbout(fill(t.afterAlt, { name: s.name }), s.about), s, true)}
     </figure>
   </div>
 </section>`;

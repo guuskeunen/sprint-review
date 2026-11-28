@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { normalize } from '../../src/config.ts';
-import { checkPicks, describePictures, forModel } from '../../src/ai/pictures.ts';
+import { checkPicks, describeChanges, describePictures, forModel } from '../../src/ai/pictures.ts';
+import type { PictureMemory, Remembered } from '../../src/ai/picture-memory.ts';
 import type { ModelAnswer, ModelClient, ModelRequest } from '../../src/ai/model.ts';
 import type { WrittenTheme } from '../../src/types.ts';
 
@@ -77,4 +78,32 @@ test('a pick that could not be checked stays, with a warning', async () => {
   const { themes, checks } = await checkPicks(model, config, [theme('Planner', 'Planner (desktop)')], () => ({ name: 'Planner', png: Buffer.alloc(0) }));
   assert.equal(themes[0]!.screen, 'Planner (desktop)');
   assert.equal(checks[0]!.kind, 'warning');
+});
+
+test('a changed screen is compared before and after in one call; other data alone is no change', async () => {
+  const model = scripted((r) => (r.messages[0]!.includes('"Planner"') ? { visible: true, what: 'The planner got a bar of today.' } : r.messages[0]!.includes('"Repairs"') ? { visible: false, what: 'Only other repairs in the list' } : new Error('down')));
+  const before = await png(20, 20);
+  const after = await png(30, 20);
+  const seen = await describeChanges(model, config, [{ name: 'Planner', before, after }, { name: 'Repairs', before, after }, { name: 'Broken', before, after }]);
+  assert.deepEqual(seen.changes, { Planner: 'The planner got a bar of today.' });
+  assert.deepEqual(seen.unchanged, ['Repairs']);
+  assert.equal(seen.checks.length, 1, 'one warning for the pair it could not look at');
+  assert.match(seen.checks[0]!.text, /not compared/);
+  const sizes = await Promise.all(model.requests[0]!.images!.map(async (i) => (await sharp(Buffer.from(i.data, 'base64')).metadata()).width));
+  assert.deepEqual(sizes, [20, 30], 'before first, then after');
+});
+
+test('answers come in the language of the deck, and a remembered answer costs no call', async () => {
+  const dutch = normalize({ product: { name: 'Spoke' }, language: 'Dutch' }, '/tmp');
+  const model = scripted(() => ({ shows: 'De planner' }));
+  const memory = new Map<string, Remembered>();
+  const kept: PictureMemory = { get: (k) => memory.get(k), set: (k, v) => void memory.set(k, v), save: () => null };
+  const pictures = { planner: { name: 'Planner', png: await png(10, 10) } };
+  await describePictures(model, dutch, pictures, kept);
+  assert.match(model.requests[0]!.system, /Answer in Dutch\./);
+  const again = await describePictures(model, dutch, pictures, kept);
+  assert.equal(model.requests.length, 1);
+  assert.equal(again.descriptions.planner, 'De planner');
+  await describePictures(model, config, pictures, kept);
+  assert.equal(model.requests.length, 2, 'another language is another question');
 });

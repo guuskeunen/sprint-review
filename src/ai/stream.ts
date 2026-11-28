@@ -10,7 +10,7 @@ export interface AnthropicMessage {
   model?: string;
   stop_reason?: string | null;
   content?: Record<string, unknown>[];
-  usage?: { input_tokens?: number; output_tokens?: number };
+  usage?: { input_tokens?: number; output_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number };
 }
 
 interface StreamEvent {
@@ -19,7 +19,7 @@ interface StreamEvent {
   message?: AnthropicMessage;
   content_block?: Record<string, unknown>;
   delta?: { type?: string; text?: string; partial_json?: string; thinking?: string; signature?: string; stop_reason?: string | null };
-  usage?: { output_tokens?: number };
+  usage?: AnthropicMessage['usage'];
   error?: { type?: string; message?: string };
 }
 

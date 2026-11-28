@@ -152,6 +152,22 @@ model:
   baseUrl: https://my-gateway.example.com/v1
 ```
 
+## Prompt caching
+
+One run asks the model several times: the writer (and once more if its first answer was unusable), the reader, the rewrite, and one call per screenshot. Where a provider caches prompts, the part that is sent again is billed at a fraction of the input price.
+
+| Provider | How | What is marked |
+|---|---|---|
+| `anthropic` | `cache_control` breakpoints, cached for five minutes | The system prompt (with the tool before it) on every call; on the writer also the end of its messages, the commit log included, since a retry sends exactly the same |
+| `bedrock` | `cachePoint` blocks, in the same places | Only for Claude and Amazon Nova; other models reject them and get none. An application inference profile ARN does not name its model, so it gets none either |
+| OpenAI, Gemini, Azure and the other compatible services | Automatic, by prefix | Nothing to mark: the system prompt always comes first |
+
+The cache only works for a prefix that is long enough (about a thousand tokens or more, by model) and is identical up to the mark. The writer's system prompt and tool clear that; the reader's and the screenshot calls' prompts are short, so they are usually sent uncached at no extra charge. The calls use different tools and system prompts, so they don't share a cache with each other: the saving is on a writer retry, on a fallback to JSON mode, and on running the same range again within five minutes.
+
+The ledger prices cached input apart. Anthropic and Claude on Bedrock: writing to the cache costs 1.25 times the input price, reading 0.1 times. Amazon Nova: reading 0.25 times, writing at the input price. The OpenAI-compatible services charge nothing extra to write; reading is estimated at 0.25 times the input price for Gemini, 0.1 times for OpenAI and Azure and 0.5 times for the others, since it differs per model. Set `model.price.cacheRead` (and `cacheWrite`) for the exact price.
+
+Writing to the cache costs a little more than a plain call, so a run that never repeats a prefix pays slightly more (a quarter extra on the writer's input for Anthropic). Turn it off with `model.cache: false`, also for a gateway or an older Bedrock model that rejects cache marks.
+
 ## Settings for smaller and local models
 
 | Setting | What it does |
