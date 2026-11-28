@@ -82,6 +82,10 @@ npx @guuskeunen/sprint-review --slack --deck-url https://acme.github.io/spoke/re
 
 Or `slack: true` in the config. See [posting to Slack from CI](github-action.md#posting-to-slack).
 
+## n8n, Make, Zapier and other HTTP tools
+
+`sprint-review serve` (or the Docker image) answers `POST /reviews` with the review as JSON and links to the deck, the summary and the PowerPoint. An importable n8n workflow is in [`examples/n8n-sprint-review.json`](../examples/n8n-sprint-review.json). See [running it as a web service](server.md).
+
 ## GitLab, Bitbucket, Jenkins…
 
 Anywhere with Node 22 and a git history that reaches back to before the sprint: `npx --yes @guuskeunen/sprint-review generate --json`. A GitLab job is in [`examples/gitlab-ci.yml`](../examples/gitlab-ci.yml).

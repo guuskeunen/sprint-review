@@ -75,6 +75,10 @@ Everything from commits, pull requests, the model and a hand-edited `review.json
 
 `sprint-review edit` starts a web server on `127.0.0.1` only, so it can't be reached from other machines. Every request must carry a random token that only the page it opened knows, so other websites in your browser can't read or change the review, and its pages can't be framed by another site. It stops when you press Ctrl+C.
 
+## The web service
+
+`sprint-review serve` needs `SPRINT_REVIEW_TOKEN` to listen beyond this computer, and refuses to start without it. A request may only set how the sprint is told (product, audience, language and similar); the model and its key, screenshots, the brand website and anything else that is fetched or called are the server's own config. Local repositories come only from the `--repos` folder, by name. Review files are kept a day in a temporary folder. See [running it as a web service](server.md#security).
+
 ## The MCP server
 
 `sprint-review mcp` talks over stdio with the client that started it (Claude Code, Cursor…). It doesn't open a network port. Its tools read the git history and write the outputs in the folder you point it at; the model call uses the same provider and key as the CLI. An assistant picks the tool arguments, and text it read can steer it, so the folder must be a project (a git repository or a sprint-review config), files are read and written only inside it, and a ref that looks like a git option is refused.

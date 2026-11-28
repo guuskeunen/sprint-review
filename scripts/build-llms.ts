@@ -12,6 +12,7 @@ const files = [
   'docs/editing.md',
   'docs/design.md',
   'docs/integrations.md',
+  'docs/server.md',
   'docs/models.md',
   'docs/security.md',
   'docs/benchmark.md',

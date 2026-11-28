@@ -39,7 +39,7 @@ Every file has one obvious home: one folder per area, the entry points at the to
 | `src/review/` | The pipeline that puts it together (`generate.ts`), and the check on a stored `review.json`. |
 | `src/deck/` | The outputs: the slide plan (`plan.ts`, which slides in which order and layout), the HTML deck, Markdown, PowerPoint, colors, labels per language, icons. |
 | `src/brand/` | The brand from a website or a `.pptx` (and the zip reader it needs). |
-| `src/surfaces/` | The other ways in: the local editor, the MCP server, `doctor`, Slack. |
+| `src/surfaces/` | The other ways in: the local editor, the MCP server, the web service (`serve`), `doctor`, Slack. |
 | `assets/` | Files the code loads at run time: deck CSS, the editor's pages, the config template. |
 | `test/` | Mirrors `src/`: `src/ai/writer.ts` is tested in `test/ai/`. Shared fakes are in `test/helpers.ts`, the sample review in `test/fixtures/sample-review.json`; `test/security.test.ts` holds the cross-cutting security checks. |
 | `bench/` | The quality benchmark: cases, scoring, and results per model. |

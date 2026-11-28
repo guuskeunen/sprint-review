@@ -12,6 +12,7 @@ import { writeOutputs } from './review/output.ts';
 import { doctorChecks } from './surfaces/doctor.ts';
 import { startEditor, validReview } from './surfaces/editor.ts';
 import { serveMcp } from './surfaces/mcp.ts';
+import { startServer } from './surfaces/server.ts';
 import { capture, CaptureError } from './screens/capture.ts';
 import { postToSlack } from './surfaces/slack.ts';
 import { PptxError } from './deck/pptx.ts';
@@ -48,6 +49,7 @@ ${bold('Commands')}
   capture         Take today's screenshots of the pages in the config
   doctor          Check that everything is set up
   mcp             Run as an MCP server (for Claude Code, Cursor and others)
+  serve           Run as a web service: POST /reviews (for n8n, Make, Zapier, cron)
   icons           List the icons themes can use
 
 ${bold('Options for generate')}
@@ -73,12 +75,21 @@ ${bold('Options for init')}
   --force              Replace an existing config
   In a terminal, init asks for these; elsewhere it takes the options and guesses the rest.
 
+${bold('Options for serve')}
+  --port <n>         Port to listen on (default: 8080, or PORT)
+  --host <host>      Address to listen on (default: 127.0.0.1; 0.0.0.0 in Docker)
+  --repos <folder>   Local repositories a request may name by folder name
+  --parallel <n>     Reviews at the same time (default: 1)
+  -c, --config       The server's config: model, screenshots, brand
+  Needs SPRINT_REVIEW_TOKEN unless it listens on 127.0.0.1. See docs/server.md.
+
 ${bold('Environment')}
   ANTHROPIC_API_KEY   Your Anthropic API key. Other providers (model.provider in the config):
                       OPENAI_API_KEY, OPENROUTER_API_KEY, GEMINI_API_KEY, MISTRAL_API_KEY,
                       AZURE_OPENAI_API_KEY, AWS_BEARER_TOKEN_BEDROCK; none for ollama or lmstudio
   GITHUB_TOKEN        Optional: adds pull request descriptions as context
   SLACK_WEBHOOK_URL   Optional: where --slack posts
+  SPRINT_REVIEW_TOKEN For serve: the token requests send as Authorization: Bearer <token>
 
 Docs: https://github.com/guuskeunen/sprint-review#readme`;
 
@@ -97,6 +108,9 @@ async function main(argv: string[]): Promise<number> {
       'deck-url': { type: 'string' },
       port: { type: 'string' },
       config: { type: 'string', short: 'c' },
+      host: { type: 'string' },
+      repos: { type: 'string' },
+      parallel: { type: 'string' },
       'dry-run': { type: 'boolean' },
       'no-edit': { type: 'boolean' },
       quiet: { type: 'boolean', short: 'q' },
@@ -129,6 +143,8 @@ async function main(argv: string[]): Promise<number> {
     case 'mcp':
       serveMcp();
       return new Promise<number>(() => {});
+    case 'serve':
+      return serve(values);
     case 'generate':
       return run(values);
     default:
@@ -373,6 +389,27 @@ async function init(flags: { force?: boolean; preset?: string; website?: string;
   ].filter(Boolean);
   out(`Next:\n${steps.map((x, i) => `  ${i + 1}. ${x}`).join('\n')}`);
   return 0;
+}
+
+/** sprint-review serve: the web service, until it is stopped. */
+async function serve(flags: { port?: string; host?: string; repos?: string; parallel?: string; config?: string }): Promise<number> {
+  const port = Number(flags.port ?? process.env.PORT ?? 8080);
+  const parallel = Number(flags.parallel ?? 1);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new ConfigError('--port must be a port number.');
+  if (!Number.isInteger(parallel) || parallel < 1 || parallel > 8) throw new ConfigError('--parallel must be 1 to 8.');
+  const configFile = flags.config ? resolve(flags.config) : findConfigFile(process.cwd());
+  const reposRoot = flags.repos ? resolve(flags.repos) : null;
+  if (reposRoot && !existsSync(reposRoot)) throw new ConfigError(`--repos ${reposRoot} does not exist.`);
+  // A missing model key would fail every request: say so now, before anyone calls.
+  clientFor((configFile ? loadConfig(configFile) : configOrDefaults(undefined)).model);
+  const host = flags.host ?? process.env.HOST ?? '127.0.0.1';
+  const running = await startServer({ port, host, token: process.env.SPRINT_REVIEW_TOKEN || null, configFile, reposRoot, parallel, log: (l) => out(`  ${dim('›')} ${l}`) });
+  out(`${orange('●')} ${bold('sprint-review')} ${dim(`v${pkg.version}`)} serving on ${running.url}`);
+  out(dim(`  config: ${configFile ?? 'defaults'} · repos: ${reposRoot ?? 'GitHub URLs only'} · token: ${process.env.SPRINT_REVIEW_TOKEN ? 'required' : 'none (this computer only)'}`));
+  const stop = () => void running.close().then(() => process.exit(0));
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+  return new Promise<number>(() => {});
 }
 
 /** Works without a config: sensible defaults, the product named after the folder or package.json. */
