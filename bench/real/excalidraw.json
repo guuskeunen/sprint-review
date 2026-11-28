@@ -1,0 +1,12 @@
+{
+  "name": "excalidraw",
+  "about": "A small sprint of a drawing app: 16 commits, each with its pull request, a minimap among small fixes.",
+  "repo": "https://github.com/excalidraw/excalidraw",
+  "range": { "from": "2026-11-09", "until": "2026-11-22", "at": "9c2e462ec23e54c4cf0493328840d6a27191c674" },
+  "pinned": { "commits": 16, "newest": "9c2e462ec23e54c4cf0493328840d6a27191c674", "oldest": "1440f2d2f84af0d5e19df4d94653200a6064f1ed" },
+  "config": {
+    "product": { "name": "Excalidraw", "description": "a virtual whiteboard for hand-drawn-like diagrams" },
+    "productPaths": ["packages/", "excalidraw-app/"],
+    "audience": "business"
+  }
+}

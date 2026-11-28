@@ -180,26 +180,32 @@ function reviseTool() {
   };
 }
 
+/**
+ * The second reader on the text of the slides: the lines it got stuck on, at most MAX_COMPLAINTS.
+ * Throws when the reader gives no answer. Exported for the benchmark, which reads every way's
+ * final slides with this same reader.
+ */
+export async function readSlides(model: ModelClient, config: Config, written: WrittenReview): Promise<{ flagged: { text: string; why: string }[]; usage: { input: number; output: number } }> {
+  const answer = await model.ask({
+    system: readerSystem(config),
+    tool: readerTool(),
+    maxTokens: config.model.maxTokens,
+    messages: [untrusted(slideText(written), 'the text of the slides'), 'Read the text and point out where you get stuck.'],
+  });
+  const flagged: { text: string; why: string }[] = [];
+  const items = Array.isArray(answer.toolInput?.complaints) ? (answer.toolInput.complaints as unknown[]) : [];
+  for (const v of items) {
+    const c = v as Record<string, unknown>;
+    if (typeof c?.text === 'string' && c.text.trim() && flagged.length < MAX_COMPLAINTS) flagged.push({ text: c.text.trim(), why: typeof c.why === 'string' ? c.why.trim() : '' });
+  }
+  return { flagged, usage: answer.usage };
+}
+
 async function complaints(model: ModelClient, config: Config, written: WrittenReview): Promise<{ checks: Check[]; flagged: { text: string; why: string }[]; usage: { input: number; output: number } }> {
   try {
-    const answer = await model.ask({
-      system: readerSystem(config),
-      tool: readerTool(),
-      maxTokens: config.model.maxTokens,
-      messages: [untrusted(slideText(written), 'the text of the slides'), 'Read the text and point out where you get stuck.'],
-    });
-    const checks: Check[] = [];
-    const flagged: { text: string; why: string }[] = [];
-    const items = Array.isArray(answer.toolInput?.complaints) ? (answer.toolInput.complaints as unknown[]) : [];
-    for (const v of items) {
-      const c = v as Record<string, unknown>;
-      if (typeof c?.text === 'string' && c.text.trim() && checks.length < MAX_COMPLAINTS) {
-        const why = typeof c.why === 'string' ? c.why.trim() : '';
-        flagged.push({ text: c.text.trim(), why });
-        checks.push({ kind: 'warning', text: c.text.trim(), reason: `The reader got stuck here: ${why}`.trim() });
-      }
-    }
-    return { checks, flagged, usage: answer.usage };
+    const { flagged, usage } = await readSlides(model, config, written);
+    const checks: Check[] = flagged.map((f) => ({ kind: 'warning', text: f.text, reason: `The reader got stuck here: ${f.why}`.trim() }));
+    return { checks, flagged, usage };
   } catch {
     return { checks: [{ kind: 'warning', text: 'Not proofread', reason: 'The second reader gave no answer. Read the slides extra carefully.' }], flagged: [], usage: { input: 0, output: 0 } };
   }

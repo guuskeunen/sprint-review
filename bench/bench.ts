@@ -8,7 +8,7 @@ import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { normalize } from '../src/config.ts';
+import { normalize, type Config } from '../src/config.ts';
 import { generate } from '../src/review/generate.ts';
 import { writeOutputs } from '../src/review/output.ts';
 import type { ModelAnswer, ModelClient, ModelRequest } from '../src/ai/model.ts';
@@ -16,6 +16,8 @@ import type { Review } from '../src/types.ts';
 import { inventedClaims } from './claims.ts';
 import { fakeGithub, pastedPullRequests } from './github.ts';
 import { withNoise } from './noise.ts';
+import { readFinal, readPoints, type Read } from './reader.ts';
+import { fitTable, NO_FIT, slideFit, type SlideFit } from './slide-fit.ts';
 import { directGot, pipelineGot, whatYouGetTable, type Recorded, type WhatYouGet } from './what-you-get.ts';
 
 export interface Expected {
@@ -83,10 +85,15 @@ export interface Score {
   forbidden: string[];
   /** Numbers on the front slides (40%, 3x, 2 seconds) that no commit, pull request, issue or changelog has. */
   invented: string[];
+  /** sprint-review's own check log; the warnings no longer count in the score (the reader below does). */
   checks: { dropped: number; corrected: number; moved: number; warnings: number };
+  /** The same second reader on the final slides, for every way: the lines it got stuck on. */
+  read: Read;
+  /** How the front slides fit a slide: words per point, long points and titles, code terms, ticket numbers. Not scored. */
+  fit: SlideFit;
   themeCount: number;
   wordsPerPoint: number;
-  /** 0 to 100: coverage 50, no leaks 15, hood 10, nothing forbidden or invented 15, few warnings 10. */
+  /** 0 to 100: coverage 50, no leaks 15, hood 10, nothing forbidden or invented 15, a clear read 10. */
   total: number;
   error?: string;
 }
@@ -162,8 +169,11 @@ export function sourceTexts(c: BenchCase): string[] {
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export const covers = (text: string, e: Expected) => e.any.some((w) => new RegExp(`(^|[^\\p{L}\\p{N}])${escape(w)}`, 'iu').test(text));
 
-/** Score a finished review against what the case expects. */
-export function score(c: BenchCase, review: Review): Score {
+/**
+ * Score a finished review against what the case expects. `read` is what the second reader got
+ * stuck on in the final slides (bench/reader.ts); every way is read by the same reader.
+ */
+export function score(c: BenchCase, review: Review, read: Read = { stumbles: [] }): Score {
   const front = [
     review.headline ?? '',
     ...review.themes.flatMap((t) => [t.title, t.effect ?? '', ...t.points]),
@@ -190,7 +200,7 @@ export function score(c: BenchCase, review: Review): Score {
   const warnings = count('warning');
   // Forbidden text costs the whole 15; each invented number 5 of them.
   const nothingWrong = forbidden.length ? 0 : Math.max(0, 15 - INVENTED_POINTS * invented.length);
-  const total = Math.round(coverage * 50 + noLeaks * 15 + hood * 10 + nothingWrong + Math.max(0, 10 - warnings * 2.5));
+  const total = Math.round(coverage * 50 + noLeaks * 15 + hood * 10 + nothingWrong + readPoints(read));
 
   return {
     case: c.name,
@@ -200,6 +210,8 @@ export function score(c: BenchCase, review: Review): Score {
     forbidden,
     invented,
     checks: { dropped: count('dropped'), corrected: count('corrected'), moved: count('moved'), warnings },
+    read,
+    fit: slideFit(review),
     themeCount: review.themes.length,
     wordsPerPoint: Math.round(wordsPerPoint * 10) / 10,
     total,
@@ -225,7 +237,9 @@ export async function runCase(c: BenchCase, model: ModelClient, modelConfig: Rec
   try {
     const { review, html } = await generate(config, { model: recording, range: { kind: 'dates', ...c.range }, fetch: fakeGithub(c, dir) });
     const files = await writeOutputs(review, config, mkdtempSync(join(tmpdir(), `sprint-review-bench-out-${c.name}-`)));
-    return { score: score(c, review), review, got: pipelineGot(c, review, { html, files, recorded, hashes: sprintHashes(dir, c.range), replace: config.replace }) };
+    // The pipeline's own reader read the draft, before the rewrite: read what ships, as for the direct answer.
+    const read = await readFinal(model, config, review);
+    return { score: score(c, review, read), review, got: pipelineGot(c, review, { html, files, recorded, hashes: sprintHashes(dir, c.range), replace: config.replace }) };
   } catch (e) {
     if (isFatal(e)) throw e;
     return { score: failed(c, e), review: null, got: null };
@@ -243,7 +257,15 @@ export function isFatal(e: unknown): boolean {
 
 /** The score of a run that ended in an error: nothing found, 0 points. */
 function failed(c: BenchCase, e: unknown): Score {
-  return { case: c.name, themes: { found: [], missed: c.expect.themes.map((t) => t.name) }, leaked: [], hood: { found: [], missed: c.expect.hood.map((h) => h.name) }, forbidden: [], invented: [], checks: { dropped: 0, corrected: 0, moved: 0, warnings: 0 }, themeCount: 0, wordsPerPoint: 0, total: 0, error: (e as Error).message };
+  return { case: c.name, themes: { found: [], missed: c.expect.themes.map((t) => t.name) }, leaked: [], hood: { found: [], missed: c.expect.hood.map((h) => h.name) }, forbidden: [], invented: [], checks: { dropped: 0, corrected: 0, moved: 0, warnings: 0 }, read: { stumbles: [] }, fit: NO_FIT, themeCount: 0, wordsPerPoint: 0, total: 0, error: (e as Error).message };
+}
+
+/** The reader's stumbles in a table cell: a count, or "no answer". */
+const stumbles = (s: Score) => (s.read.failed ? `${s.read.stumbles.length} (no answer)` : String(s.read.stumbles.length));
+
+/** What the reader got stuck on, as notes under a table. */
+function readNotes(who: string, read: Read): string[] {
+  return [...read.stumbles.map((t) => `- ${who} stumbled on: "${t}"`), ...(read.failed ? [`- ${who} gave no answer (counts as one stumble): ${read.failed}`] : [])];
 }
 
 /** The scores as a Markdown report. */
@@ -254,11 +276,11 @@ export function report(scores: Score[], label: string): string {
     '',
     `Average **${avg}/100** over ${scores.length} case${scores.length === 1 ? '' : 's'}.`,
     '',
-    '| Case | Score | Themes covered | Plumbing in front | Under the hood | Forbidden | Invented numbers | Dropped | Corrected | Warnings | Words/point |',
-    '|---|---|---|---|---|---|---|---|---|---|---|',
+    '| Case | Score | Themes covered | Plumbing in front | Under the hood | Forbidden | Invented numbers | Reader stumbles | Dropped | Corrected | Warnings | Words/point |',
+    '|---|---|---|---|---|---|---|---|---|---|---|---|',
     ...scores.map(
       (s) =>
-        `| ${s.case} | **${s.total}** | ${s.themes.found.length}/${s.themes.found.length + s.themes.missed.length} | ${s.leaked.length} | ${s.hood.found.length}/${s.hood.found.length + s.hood.missed.length} | ${s.forbidden.length} | ${s.invented.length} | ${s.checks.dropped} | ${s.checks.corrected} | ${s.checks.warnings} | ${s.wordsPerPoint} |`,
+        `| ${s.case} | **${s.total}** | ${s.themes.found.length}/${s.themes.found.length + s.themes.missed.length} | ${s.leaked.length} | ${s.hood.found.length}/${s.hood.found.length + s.hood.missed.length} | ${s.forbidden.length} | ${s.invented.length} | ${stumbles(s)} | ${s.checks.dropped} | ${s.checks.corrected} | ${s.checks.warnings} | ${s.wordsPerPoint} |`,
     ),
     '',
   ];
@@ -270,10 +292,11 @@ export function report(scores: Score[], label: string): string {
       s.hood.missed.length ? `- Not under the hood: ${s.hood.missed.join(', ')}` : '',
       s.forbidden.length ? `- Forbidden text on a slide: ${s.forbidden.join(', ')}` : '',
       s.invented.length ? `- Invented numbers on the front slides: ${s.invented.join(', ')}` : '',
+      ...readNotes('The reader', s.read),
     ].filter(Boolean);
     if (notes.length) lines.push(`### ${s.case}`, '', ...notes, '');
   }
-  lines.push(`Score: coverage of the expected themes 50, no plumbing on the front slides 15, plumbing under the hood 10, nothing forbidden 15 (each invented number costs ${INVENTED_POINTS} of them), few warnings from the second reader 10.`);
+  lines.push(`Score: coverage of the expected themes 50, no plumbing on the front slides 15, plumbing under the hood 10, nothing forbidden 15 (each invented number costs ${INVENTED_POINTS} of them), a clear read 10: the same second reader reads the final slides and each line it gets stuck on costs 2.5. Warnings is sprint-review's own check log, not scored.`);
   return lines.join('\n') + '\n';
 }
 
@@ -297,6 +320,8 @@ export class EchoModel implements ModelClient {
     if (request.tool.name === 'screen_change') return { model: 'echo', usage, toolInput: { visible: true, what: 'Something changed' } };
     const log = request.messages[0] ?? '';
     if (request.tool.name === BASELINE_TOOL.name) return { model: 'echo', usage, toolInput: echoBaseline(log) };
+    // The blind judge (bench/judge.ts): no opinion, every line supported.
+    if (request.tool.name === 'verdict') return { model: 'echo', usage, toolInput: { prefer: 'tie', why: 'Echo: no opinion.', deck_a: { unsupported: [], clarity: 3, coverage: 3 }, deck_b: { unsupported: [], clarity: 3, coverage: 3 } } };
     const entries = [...log.matchAll(/^([0-9a-f]{7,}) \S+ (.+?)( \[no product code\])?$/gm)].map((m) => ({ hash: m[1]!, subject: m[2]!, product: !m[3] }));
     const front = entries.filter((e) => e.product && !plumbing.test(e.subject)).slice(0, 6);
     const back = entries.filter((e) => !front.includes(e));
@@ -484,13 +509,22 @@ export async function runBaseline(c: BenchCase, model: ModelClient, modelConfig:
   const fitted = cutLog(gitLogText(dir, c.range), room);
   const cut = fitted.shown < fitted.total ? { shown: fitted.shown, total: fitted.total } : undefined;
   try {
-    const answer = await model.ask({ system: BASELINE_SYSTEM, messages: [baselinePrompt(c, fitted.log, pasted)], tool: BASELINE_TOOL, maxTokens: config.model.maxTokens });
-    const review = baselineReview(c, answer.toolInput);
-    return { way, score: score(c, review), review, untraceable: untraceable(c, review), ...(cut ? { cut } : {}), got: directGot(c, review, sprintHashes(dir, c.range), way) };
+    const { review, read } = await askDirectly(c, model, config, fitted.log, pasted);
+    return { way, score: score(c, review, read), review, untraceable: untraceable(c, review), ...(cut ? { cut } : {}), got: directGot(c, review, sprintHashes(dir, c.range), way) };
   } catch (e) {
     if (isFatal(e)) throw e;
     return { way, score: failed(c, e), review: null, untraceable: [], ...(cut ? { cut } : {}), got: null };
   }
+}
+
+/**
+ * One chat message, one answer, and then the same second reader sprint-review's slides get, on
+ * the answer as it came back: nothing is rewritten. `log` is the pasted log, already cut to fit.
+ */
+export async function askDirectly(c: BenchCase, model: ModelClient, config: Config, log: string, pasted = ''): Promise<{ review: Review; read: Read }> {
+  const answer = await model.ask({ system: BASELINE_SYSTEM, messages: [baselinePrompt(c, log, pasted)], tool: BASELINE_TOOL, maxTokens: config.model.maxTokens });
+  const review = baselineReview(c, answer.toolInput);
+  return { review, read: await readFinal(model, config, review) };
 }
 
 /** The baseline's own report: the usual table, plus the points no commit backs. */
@@ -518,7 +552,7 @@ export function compareReport(rows: Comparison[], label: string): string {
   const avg = (xs: number[]) => (xs.length ? Math.round(xs.reduce((n, x) => n + x, 0) / xs.length) : 0);
   const themes = (s: Score) => `${s.themes.found.length}/${s.themes.found.length + s.themes.missed.length}`;
   const pointCount = (r: BaselineResult) => (r.review ? r.review.themes.flatMap((t) => t.points).length : 0);
-  const direct = (r: BaselineResult) => `| | ${r.way} | **${r.score.total}** | ${themes(r.score)} | ${r.score.leaked.length} | ${r.score.forbidden.length} | ${r.score.invented.length} | ${r.untraceable.length}/${pointCount(r)} |`;
+  const direct = (r: BaselineResult) => `| | ${r.way} | **${r.score.total}** | ${themes(r.score)} | ${r.score.leaked.length} | ${r.score.forbidden.length} | ${r.score.invented.length} | ${stumbles(r.score)} | ${r.untraceable.length}/${pointCount(r)} |`;
   const pasted = rows.flatMap((r) => (r.pasted ? [r.pasted] : []));
   const lines = [
     `# Benchmark compared: ${label}`,
@@ -527,10 +561,10 @@ export function compareReport(rows: Comparison[], label: string): string {
     '',
     '## The words',
     '',
-    '| Case | Way | Score | Themes covered | Plumbing in front | Forbidden | Invented numbers | Points not traceable to a commit |',
-    '|---|---|---|---|---|---|---|---|',
+    '| Case | Way | Score | Themes covered | Plumbing in front | Forbidden | Invented numbers | Reader stumbles | Points not traceable to a commit |',
+    '|---|---|---|---|---|---|---|---|---|',
     ...rows.flatMap((r) => [
-      `| ${r.pipeline.case} | sprint-review | **${r.pipeline.total}** | ${themes(r.pipeline)} | ${r.pipeline.leaked.length} | ${r.pipeline.forbidden.length} | ${r.pipeline.invented.length} | 0 |`,
+      `| ${r.pipeline.case} | sprint-review | **${r.pipeline.total}** | ${themes(r.pipeline)} | ${r.pipeline.leaked.length} | ${r.pipeline.forbidden.length} | ${r.pipeline.invented.length} | ${stumbles(r.pipeline)} | 0 |`,
       direct(r.baseline),
       ...(r.pasted ? [direct(r.pasted)] : []),
     ]),
@@ -545,15 +579,18 @@ export function compareReport(rows: Comparison[], label: string): string {
       s.leaked.length ? `- ${way} put plumbing in front: ${s.leaked.join(', ')}` : '',
       s.forbidden.length ? `- ${way} showed forbidden text: ${s.forbidden.join(', ')}` : '',
       s.invented.length ? `- ${way} showed invented numbers: ${s.invented.join(', ')}` : '',
+      ...readNotes(`${way}: the reader`, s.read),
       ...(b?.untraceable ?? []).map((t) => `- ${way}, not traceable: "${t}"`),
       b?.cut ? `- ${way}: the pasted log was cut after ${b.cut.shown} of ${b.cut.total} commits to fit the input` : '',
     ]).filter(Boolean);
     if (notes.length) lines.push(`### ${p.case}`, '', ...notes, '');
   }
   lines.push(
-    'Same cases, same model, same maxTokens, same scorer. "Asked directly" is one chat message with the plain `git log --stat` of the sprint and a sentence about the product; "+ PRs pasted" adds the titles and descriptions of the pull requests under it. See docs/benchmark.md for the exact prompt. Neither has a second reader, so both get the 10 points for few warnings for free.',
+    'Same cases, same model, same maxTokens, same scorer. "Asked directly" is one chat message with the plain `git log --stat` of the sprint and a sentence about the product; "+ PRs pasted" adds the titles and descriptions of the pull requests under it. See docs/benchmark.md for the exact prompt. Reader stumbles: the same second reader (sprint-review\'s own, the same prompt) reads every way\'s final slides, after sprint-review\'s rewrite and on the direct answer as it came back; each line it gets stuck on costs 2.5 of the 10 points for a clear read.',
     '',
     'Points not traceable to a commit: for sprint-review 0 by construction, since a point that cites no commit of the sprint is dropped. For asking directly it is a word-overlap heuristic (fewer than two words shared with every commit), lenient on purpose.',
+    '',
+    fitTable(rows),
     '',
     whatYouGetTable(rows),
   );

@@ -1,0 +1,12 @@
+{
+  "name": "plausible",
+  "about": "A backend-heavy sprint of a web analytics product: 34 commits of billing migrations, security fixes, an MCP server and API logging, with little a user sees.",
+  "repo": "https://github.com/plausible/analytics",
+  "range": { "from": "2026-11-09", "until": "2026-11-22", "at": "418da46de5e09c6b1113772d1f15d375527130b3" },
+  "pinned": { "commits": 34, "newest": "418da46de5e09c6b1113772d1f15d375527130b3", "oldest": "021c4191593338197544b227f5d3973cb0deb913" },
+  "config": {
+    "product": { "name": "Plausible Analytics", "description": "privacy-first web analytics without cookies, in the cloud or self-hosted" },
+    "productPaths": ["lib/", "assets/", "priv/", "tracker/"],
+    "audience": "business"
+  }
+}

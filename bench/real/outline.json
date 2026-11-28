@@ -1,0 +1,12 @@
+{
+  "name": "outline",
+  "about": "A busy sprint of a team knowledge base: 127 commits, a third of them dependency bumps and translation updates, with editor, notification and mobile work in between.",
+  "repo": "https://github.com/outline/outline",
+  "range": { "from": "2026-11-09", "until": "2026-11-22", "at": "ee3c88bc14a6f1bf91ce5230272d0b6d5062db89" },
+  "pinned": { "commits": 127, "newest": "ee3c88bc14a6f1bf91ce5230272d0b6d5062db89", "oldest": "3402c2a251558f370ec840630d4482eb03b1ebe1" },
+  "config": {
+    "product": { "name": "Outline", "description": "a knowledge base for growing teams, with realtime collaborative editing" },
+    "productPaths": ["app/", "server/", "shared/", "plugins/"],
+    "audience": "business"
+  }
+}

@@ -5,8 +5,13 @@ import { BASELINE_SYSTEM, BASELINE_TOOL, baselinePrompt, baselineReport, baselin
 import { inventedClaims } from '../bench/claims.ts';
 import { pastedPullRequests } from '../bench/github.ts';
 import { directGot, NOT_AVAILABLE, pipelineGot, tracedPoints } from '../bench/what-you-get.ts';
+import { readPoints, writtenOf } from '../bench/reader.ts';
+import { codeTerms, refsIn, slideFit } from '../bench/slide-fit.ts';
+import { readerSystem, readerTool, slideText } from '../src/ai/prompt.ts';
+import { POINT_WORDS_MAX } from '../src/ai/writer.ts';
 import type { ModelClient, ModelRequest } from '../src/ai/model.ts';
 import { sample } from './helpers.ts';
+import { normalize } from '../src/config.ts';
 
 /** The echo model, with every request it was sent kept. */
 function recordingEcho(): { model: ModelClient; asked: ModelRequest[] } {
@@ -126,7 +131,7 @@ test('the chat answer maps to a review the scorer reads, and invented points are
   assert.equal(baselineReview(bike!, null).themes.length, 0, 'no answer is an empty review, not a crash');
 });
 
-test('the baseline runs offline on the echo model: one call, the pipeline\'s model settings', async () => {
+test('the baseline runs offline on the echo model: one call, then the same reader, the pipeline\'s model settings', async () => {
   const asked: ModelRequest[] = [];
   const echo = new EchoModel();
   const model = { ask: (r: ModelRequest) => (asked.push(r), echo.ask(r)) };
@@ -136,9 +141,10 @@ test('the baseline runs offline on the echo model: one call, the pipeline\'s mod
     const r = await runBaseline(c, model, { maxTokens: 12000 });
     assert.equal(r.score.error, undefined, `${c.name}: ${r.score.error}`);
     assert.ok(r.review && r.review.themes.length > 0 && r.score.total > 0, c.name);
-    assert.equal(asked.length - before, 1, `${c.name}: one call`);
-    assert.equal(asked.at(-1)!.maxTokens, 12000);
-    assert.equal(asked.at(-1)!.tool.name, BASELINE_TOOL.name);
+    assert.equal(asked.length - before, 2, `${c.name}: one call, and the reader on its answer`);
+    assert.equal(asked[before]!.maxTokens, 12000);
+    assert.equal(asked[before]!.tool.name, BASELINE_TOOL.name);
+    assert.equal(asked.at(-1)!.tool.name, 'reading_report');
     results.push(r);
   }
   assert.match(baselineReport(results, 'echo'), /^# Benchmark: echo/);
@@ -158,11 +164,18 @@ test('the compare report puts the ways side by side per case, then what each del
   assert.match(md, /sprint-review averages \*\*\d+\/100\*\*, asking the model directly \*\*\d+\/100\*\*, over 3 cases\. On the 1 case with pull requests/);
   const [words, got] = md.split('## What you get');
   const table = words!.split('\n').filter((l) => l.startsWith('|'));
-  assert.equal(table[0], '| Case | Way | Score | Themes covered | Plumbing in front | Forbidden | Invented numbers | Points not traceable to a commit |');
-  assert.equal(table.length, 2 + 2 + 3 + 2, 'a header, a rule, and two rows per case, three for the case with pull requests');
-  assert.ok(table.slice(2).every((l) => l.split('|').length === 10), 'every row has all eight columns');
-  assert.match(table[2]!, /^\| bike-shop \| sprint-review \| \*\*\d+\*\* \| \d\/5 \| \d \| \d \| \d \| 0 \|$/);
-  assert.match(table[3]!, /^\| \| asked directly \| \*\*\d+\*\* \| \d\/5 \| \d \| \d \| \d \| 1\/\d+ \|$/);
+  assert.equal(table[0], '| Case | Way | Score | Themes covered | Plumbing in front | Forbidden | Invented numbers | Reader stumbles | Points not traceable to a commit |');
+  const fitAt = table.findIndex((l) => l.startsWith('| Case | Way | Words/point'));
+  const wordsTable = table.slice(0, fitAt);
+  assert.equal(wordsTable.length, 2 + 2 + 3 + 2, 'a header, a rule, and two rows per case, three for the case with pull requests');
+  assert.ok(wordsTable.slice(2).every((l) => l.split('|').length === 11), 'every row has all nine columns');
+  assert.match(table[2]!, /^\| bike-shop \| sprint-review \| \*\*\d+\*\* \| \d\/5 \| \d \| \d \| \d \| 0 \| 0 \|$/);
+  assert.match(table[3]!, /^\| \| asked directly \| \*\*\d+\*\* \| \d\/5 \| \d \| \d \| \d \| 0 \| 1\/\d+ \|$/);
+  // Fits on a slide: its own table, the same rows.
+  const fit = table.slice(fitAt);
+  assert.equal(fit[0], `| Case | Way | Words/point | Points over ${POINT_WORDS_MAX} words | Titles over the limit | Code terms | Ticket/PR numbers |`);
+  assert.equal(fit.length, wordsTable.length);
+  assert.match(fit[2]!, /^\| bike-shop \| sprint-review \| [\d.]+ \| 0\/\d+ \| \d+ \| \d+ \| \d+ \|$/);
   assert.match(table[6]!, /^\| \| asked directly \+ PRs pasted \| \*\*\d+\*\* \| \d\/6 /);
   assert.match(md, /Asked directly, not traceable: "Loyalty points for every repair"/);
   assert.match(md, /heuristic/);
@@ -171,7 +184,7 @@ test('the compare report puts the ways side by side per case, then what each del
   // What you get: its own table, the same rows, chat limits said as "not available" rather than 0.
   const gotTable = got!.split('\n').filter((l) => l.startsWith('|'));
   assert.equal(gotTable[0], '| Case | Way | Points tied to a commit | Theme pictures that fit | Before/after slides | Brand applied | Formats | Human steps |');
-  assert.equal(gotTable.length, table.length);
+  assert.equal(gotTable.length, wordsTable.length);
   assert.ok(gotTable.slice(2).every((l) => l.split('|').length === 10));
   assert.match(gotTable[2]!, /^\| bike-shop \| sprint-review \| (\d+)\/\1 \| no screenshots in the case \| no screenshots in the case \| none set \| deck\.html, deck\.pptx, review\.md, checks\.md \| 1 \(0 when scheduled\) \|$/);
   assert.match(gotTable[3]!, /^\| \| asked directly \| 0\/\d+ \| not available \| not available \| not available \| text \| 5 \(estimate\) \|$/);
@@ -334,4 +347,83 @@ test('a rejected key or used-up credits stops the benchmark, other failures only
   assert.ok(!isFatal(new Error('Gemini API 429: rate limited, try again')));
   assert.ok(!isFatal(new Error('Anthropic API 529: overloaded')));
   assert.ok(!isFatal(new Error('The model gave no usable themes')));
+});
+
+/** The echo model, but the reader gets stuck on the first point of whatever slides it reads. */
+function stumblingEcho(): { model: ModelClient; asked: ModelRequest[] } {
+  const asked: ModelRequest[] = [];
+  const echo = new EchoModel();
+  const model: ModelClient = {
+    ask: async (r: ModelRequest) => {
+      asked.push(r);
+      if (r.tool.name !== 'reading_report') return echo.ask(r);
+      const first = /^- (.+)$/m.exec(r.messages[0] ?? '')?.[1] ?? 'nothing';
+      return { model: 'echo', usage: { input: 0, output: 0 }, toolInput: { complaints: [{ text: first, kind: 'unclear', why: 'what changes?' }] } };
+    },
+  };
+  return { model, asked };
+}
+
+test('the same second reader reads both ways\' final slides, and its stumbles cost the same for both', async () => {
+  const [bike] = loadCases(['bike-shop']);
+  const pipeline = recordingEcho();
+  const run = await runCase(bike!, pipeline.model);
+  const pipelineReads = pipeline.asked.filter((r) => r.tool.name === 'reading_report');
+  assert.equal(pipelineReads.length, 2, 'the pipeline\'s own reader on the draft, then the same reader on what ships');
+  assert.ok(pipelineReads.at(-1)!.messages[0]!.includes(slideText(writtenOf(run.review!))), 'the last read is of the final slides');
+
+  const direct = recordingEcho();
+  const answer = await runBaseline(bike!, direct.model);
+  const directReads = direct.asked.filter((r) => r.tool.name === 'reading_report');
+  assert.equal(directReads.length, 1, 'the direct answer is read too');
+  assert.ok(directReads[0]!.messages[0]!.includes(slideText(writtenOf(answer.review!))), 'as it came back, nothing rewritten');
+  // The very same reader: its system prompt, its tool and its instruction.
+  assert.equal(directReads[0]!.system, pipelineReads.at(-1)!.system);
+  assert.deepEqual(directReads[0]!.tool, readerTool());
+  assert.equal(directReads[0]!.messages[1], pipelineReads.at(-1)!.messages[1]);
+  assert.match(directReads[0]!.system, new RegExp(readerSystem(normalizeBike()).slice(0, 60).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.deepEqual([run.score.read, answer.score.read], [{ stumbles: [] }, { stumbles: [] }]);
+
+  // A reader that gets stuck once costs both ways the same 2.5 of the 10 points.
+  const stuckPipeline = await runCase(bike!, stumblingEcho().model);
+  const stuckDirect = await runBaseline(bike!, stumblingEcho().model);
+  assert.equal(stuckPipeline.score.read.stumbles.length, 1, 'read again after the rewrite: still stuck');
+  assert.equal(stuckDirect.score.read.stumbles.length, 1);
+  assert.match(stuckDirect.score.read.stumbles[0]!, /\(what changes\?\)$/);
+  assert.equal(readPoints(stuckDirect.score.read), 7.5);
+  assert.equal(readPoints({ stumbles: [], failed: 'down' }), 7.5, 'no answer counts as one stumble, as the pipeline\'s "Not proofread" warning does');
+  assert.equal(readPoints({ stumbles: ['a', 'b', 'c', 'd', 'e'] }), 0);
+  assert.ok(Math.abs(answer.score.total - stuckDirect.score.total - 2.5) <= 0.5, 'the direct ask no longer gets the 10 points for free');
+  assert.match(compareReport([{ pipeline: stuckPipeline.score, got: stuckPipeline.got, baseline: stuckDirect }], 'echo'), /Asked directly: the reader stumbled on: "/);
+});
+
+function normalizeBike() {
+  const [bike] = loadCases(['bike-shop']);
+  return normalize({ ...bike!.config }, '.');
+}
+
+test('fits on a slide: the same measures on both ways\' front slides', () => {
+  const [bike] = loadCases(['bike-shop']);
+  const long = 'Mechanics can now photograph a handwritten repair ticket and every field of the repair fills itself in';
+  const points = [long, 'Customers get a text when the bike is ready', 'Fixed a bug in src/tickets/ocr.ts (#42)', 'useEffect cleanup in parseTicket() for SPOKE-12'];
+  const answer = { headline: 'Repair tickets read themselves from a photo', themes: [{ title: 'Tickets from a photo, finally here', points: points.slice(0, 2) }, { title: 'Fixes', points: points.slice(2) }], under_the_hood: ['Upgraded vite.config.ts'] };
+  const direct = baselineReview(bike!, answer);
+  const pipeline = sample();
+  pipeline.headline = answer.headline;
+  pipeline.themes = [{ ...pipeline.themes[0]!, title: answer.themes[0]!.title, effect: 'An effect sentence, not a front point', points: points.slice(0, 2) }, { ...pipeline.themes[0]!, title: 'Fixes', points: points.slice(2) }];
+  const fit = slideFit(direct);
+  assert.deepEqual(slideFit(pipeline), fit, 'the same text measures the same, whichever way made it');
+  assert.equal(fit.points, 4);
+  assert.deepEqual(fit.pointsOver, [long], `more than ${POINT_WORDS_MAX} words`);
+  assert.deepEqual(fit.titlesOver, ['Tickets from a photo, finally here']);
+  assert.deepEqual(fit.codeTerms.sort(), ['parseTicket()', 'src/tickets/ocr.ts', 'useEffect'].sort());
+  assert.deepEqual(fit.refs.sort(), ['#42', 'SPOKE-12']);
+  assert.ok(!fit.codeTerms.includes('vite.config.ts'), 'under the hood is not a front slide');
+  assert.equal(score(bike!, direct).fit.pointsOver.length, 1, 'the score carries the fit, unscored');
+
+  // Prose is not code.
+  for (const prose of ['Works on Node.js and Next.js', 'Light/dark mode and copy/paste', 'Open 24/7 for €5/month', 'Add user(s) from an iPhone or eBay', 'Covers 3/7/14 day reminders', 'See https://example.com/a/b.html']) assert.deepEqual(codeTerms(prose), [], prose);
+  assert.deepEqual(codeTerms('Edit `config.yml` in packages/excalidraw/ with snake_case and minimapEnabled'), ['`config.yml`', 'packages/excalidraw/', 'minimapEnabled', 'snake_case']);
+  assert.deepEqual(codeTerms('Calls fix(editor) and reads vite.config.ts'), ['fix(editor)', 'vite.config.ts']);
+  assert.deepEqual(refsIn('Fixes #12 and ENG-404, not COVID or e2e'), ['#12', 'ENG-404']);
 });

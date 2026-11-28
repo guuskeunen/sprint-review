@@ -6,25 +6,30 @@
 //   node scripts/bench.ts --baseline            # only the baseline: the git log pasted into a chat
 //   node scripts/bench.ts --compare             # sprint-review and the baseline side by side, then what each delivers
 //   node scripts/bench.ts --pictures            # the picture benchmark (screenshots.check), needs Chrome
+//   node scripts/bench.ts --judge [--repos excalidraw,outline] [--prs] [--yes]
+//                                               # the blind judge on real repositories (bench/real/): prints the cost, runs with --yes
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { baselineReport, compareReport, EchoModel, isFatal, loadCases, report, runBaseline, runCase, type BaselineResult, type Comparison, type Score } from '../bench/bench.ts';
 import { loadPictureCases, pictureReport, runPictureCase, type PictureScore } from '../bench/pictures.ts';
+import { loadRealCases, runJudge } from '../bench/judge.ts';
 import { launchOptions, loadPlaywright } from '../src/screens/capture.ts';
 import { normalize } from '../src/config.ts';
 import { clientFor } from '../src/ai/providers.ts';
+import type { ModelClient } from '../src/ai/model.ts';
 
-const { values } = parseArgs({ options: { provider: { type: 'string' }, model: { type: 'string' }, cases: { type: 'string' }, echo: { type: 'boolean' }, pictures: { type: 'boolean' }, baseline: { type: 'boolean' }, compare: { type: 'boolean' }, label: { type: 'string' } } });
+const { values } = parseArgs({ options: { provider: { type: 'string' }, model: { type: 'string' }, cases: { type: 'string' }, echo: { type: 'boolean' }, pictures: { type: 'boolean' }, baseline: { type: 'boolean' }, compare: { type: 'boolean' }, judge: { type: 'boolean' }, repos: { type: 'string' }, prs: { type: 'boolean' }, yes: { type: 'boolean' }, label: { type: 'string' } } });
 const modelConfig: Record<string, unknown> = { ...(values.provider ? { provider: values.provider } : {}), ...(values.model ? { name: values.model } : {}), fallback: null };
 const resolved = normalize({ model: modelConfig }, process.cwd()).model;
-const model = values.echo ? new EchoModel() : clientFor(resolved);
+// The judge without --yes only reads GitHub and prints the estimate: no key needed, and no model is asked.
+const model: ModelClient = values.echo ? new EchoModel() : values.judge && !values.yes ? { ask: async () => { throw new Error('The model is not asked without --yes.'); } } : clientFor(resolved);
 const label = values.label ?? (values.echo ? 'echo (harness check)' : `${resolved.provider} ${resolved.name}`);
 const names = values.cases ? values.cases.split(',') : [];
-const kind = values.pictures ? 'pictures-' : values.compare ? 'compare-' : values.baseline ? 'baseline-' : '';
+const kind = values.judge ? 'judge-' : values.pictures ? 'pictures-' : values.compare ? 'compare-' : values.baseline ? 'baseline-' : '';
 let md: string;
 try {
-  md = values.pictures ? await pictureBench() : values.compare ? await compareBench() : values.baseline ? await baselineBench() : await textBench();
+  md = values.judge ? await judgeBench() : values.pictures ? await pictureBench() : values.compare ? await compareBench() : values.baseline ? await baselineBench() : await textBench();
 } catch (e) {
   // A rejected key or used-up credits: say so once, and save no report of zeros.
   if (!isFatal(e)) throw e;
@@ -82,6 +87,18 @@ async function compareBench(): Promise<string> {
     rows.push({ pipeline, got, baseline, ...(pasted ? { pasted } : {}) });
   }
   return compareReport(rows, label);
+}
+
+/** The blind judge: reads the repositories first (GitHub only), prints the estimate, and asks the model only with --yes. */
+async function judgeBench(): Promise<string> {
+  const cases = loadRealCases(values.repos ? values.repos.split(',') : []);
+  if (!cases.length) throw new Error(`No real repositories called ${values.repos} in bench/real/.`);
+  const { report, message } = await runJudge(cases, model, modelConfig, { echo: !!values.echo, yes: !!values.yes, prs: !!values.prs, label, progress: (m) => process.stderr.write(m) });
+  if (!report) {
+    process.stderr.write(`${message}\n`);
+    process.exit(1);
+  }
+  return report;
 }
 
 /** The mock screens are rendered in the same browser screenshots are taken with. */
