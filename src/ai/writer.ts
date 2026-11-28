@@ -1,3 +1,4 @@
+import { withoutUnmeasured } from './results.ts';
 import { DENSITY, type Config } from '../config.ts';
 import { HOOD_KINDS, type Check, type Commit, type HoodItem, type HoodKind, type WrittenReview, type WrittenTheme } from '../types.ts';
 import type { ModelClient } from './model.ts';
@@ -83,6 +84,8 @@ export async function write(model: ModelClient, config: Config, commits: Commit[
     const fixed = new Set(revised.fixed);
     readChecks = [...readChecks.filter((c) => !fixed.has(c.text)), ...revised.checks];
   }
+  // Last, after any rewrite: a business result nothing in the sprint measures never reaches a slide.
+  written = withoutUnmeasured(written);
   written.checks = [...unread(skipped, commits.length), ...readChecks, ...written.checks];
   return {
     written,

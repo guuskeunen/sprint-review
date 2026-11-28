@@ -1,0 +1,35 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { unmeasuredResult, withoutUnmeasured } from '../../src/ai/results.ts';
+import type { WrittenReview } from '../../src/types.ts';
+
+test('a business result with a size is an unmeasured claim; naming the metric is not', () => {
+  for (const claim of ['This sprint cut churn by half.', 'Revenue grew 20% after the new checkout', 'Conversion doubled', 'twice as many sign-ups', 'Support tickets dropped 3x']) assert.ok(unmeasuredResult(claim), claim);
+  for (const fine of ['Managers see churn per month', 'Reduced the orders that fail at checkout', 'Search is 2 seconds faster in the test', 'Sales can export a list of leads', 'Revenue reports load faster']) assert.ok(!unmeasuredResult(fine), fine);
+});
+
+test('such a claim is taken off every place it can go on a slide, and logged', () => {
+  const w: WrittenReview = {
+    headline: 'This sprint cut churn by half',
+    summaryNotes: 'A calm sprint. Sales can say churn halved. Thanks to the team.',
+    themes: [
+      { title: 'Forwarding', icon: 'other', screen: null, device: 'desktop', value: null, effect: 'Attachments stay when forwarding', points: ['Forwarded mails keep their files', 'Retention is up 30%'], notes: 'Show a forward. This doubled conversion for trials.' },
+      { title: 'Revenue up 50%', icon: 'other', screen: null, device: 'desktop', value: null, effect: null, points: ['Something'], notes: null },
+    ],
+    underTheHood: [{ text: 'Upgraded the mail library', kind: 'maintenance' }],
+    questions: ['Did churn drop by half for you?', 'What do you forward most?'],
+    screenCaptions: {},
+    roadmap: [],
+    answered: [],
+    checks: [],
+  };
+  const out = withoutUnmeasured(w);
+  assert.equal(out.headline, null);
+  assert.equal(out.summaryNotes, 'A calm sprint. Thanks to the team.');
+  assert.deepEqual(out.themes.map((t) => t.title), ['Forwarding'], 'a title that is a claim takes its theme off');
+  assert.deepEqual(out.themes[0]!.points, ['Forwarded mails keep their files']);
+  assert.equal(out.themes[0]!.notes, 'Show a forward.');
+  assert.deepEqual(out.questions, ['What do you forward most?']);
+  assert.equal(out.checks.length, 6, "headline, a summary sentence, a point, a notes sentence, a title, a question");
+  assert.ok(out.checks.every((c) => c.kind === 'dropped' && /nothing in the sprint measures/.test(c.reason)));
+});
