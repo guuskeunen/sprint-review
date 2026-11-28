@@ -172,11 +172,20 @@ screenshots:
   check: false   # keep the screenshots on this machine
 ```
 
-Before writing, the model says in a line what each picture shows, so the writer chooses by what is on it. After writing, it gets each theme's picture with the slide's text and says whether the picture shows what the slide says. A picture that doesn't is taken off: the slide shows its icon, and `checks.md` says why. A line you wrote in `descriptions` is used as is.
+Before writing, the model does two things:
+
+- **It says in a line what each picture shows**, so the writer chooses by what is on it.
+- **It compares each changed screen's before and after picture**, and says what a viewer sees changed. The writer writes the before-and-after slide from that, not from a guess based on the commit text. A screen whose pictures differ only in their data (other names, numbers, dates, more rows) gets no slide, and `checks.md` says so.
+
+After writing, it gets each theme's picture with the slide's text and says whether the picture shows what the slide says. A picture that doesn't is taken off: the slide shows its icon, and `checks.md` says why. A line you wrote in `descriptions` is used as is.
+
+The model answers in the deck's `language`. Its lines are also the pictures' alt text, in the deck and the PowerPoint, so a screen reader says what a screenshot shows.
+
+**A second run pays only for new pictures.** The answers are kept in `picture-memory.json` in the output folder, by the picture's own bytes, the model and the language. Run the same sprint again, or the next sprint with screens that didn't change, and those questions cost nothing. A new picture, model or language is asked again. Commit the file next to your reviews (or keep it in your CI cache) to share it; delete it to start over. It holds only the model's one-line answers, never the pictures.
 
 What it costs and sends:
 
-- **One small call per screen, and one per theme with a picture.** Each picture is scaled down to 1280 pixels wide (the top of a long page). With Gemini or Claude, a few cents per review.
+- **One small call per screen, one per changed screen (both pictures), and one per theme with a picture**, each only the first time. Each picture is scaled down to 1280 pixels wide (the top of a long page). With Gemini or Claude, a few cents per review.
 - **The screenshots go to your model provider,** with your `mask` applied, so use demo data. With Ollama or LM Studio they stay on your machine; pick a model that reads images (Qwen2.5-VL, Llama 3.2 Vision, Gemma 3).
 - **A model that can't read images** leaves the pictures as they are, with a warning in `checks.md`.
 

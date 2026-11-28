@@ -202,7 +202,7 @@ screenshots:
 
 ## Privacy and cost
 
-- **What leaves your machine:** commit subjects, bodies and file names of the sprint, pull request titles and descriptions when a GitHub token is set, plus your product description, sent to the AI provider you choose with your own key. **Never source code, never screenshots.** No sprint-review server, no telemetry. With a local model (Ollama, LM Studio) nothing leaves your network at all. → **[Security and privacy](https://github.com/guuskeunen/sprint-review/blob/main/docs/security.md)**
+- **What leaves your machine:** commit subjects, bodies and file names of the sprint, pull request and issue titles and descriptions when a GitHub token is set (Linear and Jira when you turn them on), plus your product description, sent to the AI provider you choose with your own key. **Never source code, never screenshots.** No sprint-review server, no telemetry. With a local model (Ollama, LM Studio) nothing leaves your network at all. → **[Security and privacy](https://github.com/guuskeunen/sprint-review/blob/main/docs/security.md)**
 - **What it costs:** two or three API calls per review, billed to your own account: a few cents with Gemini Flash, more with Claude Opus. `--dry-run` estimates the cost before you spend anything, every run prints what it cost, and `sprint-reviews/costs.csv` keeps the total. Pick a smaller model in the config if you want it cheaper.
 
 ## Roadmap
@@ -211,6 +211,7 @@ screenshots:
 - [x] Before and after screenshots from git, a folder, or captured from URLs
 - [x] Slide labels in English, Dutch, German, French and Spanish, any language for the content
 - [x] Pull request descriptions as extra context
+- [x] Issues from GitHub, Linear and Jira as the why behind the work
 - [x] One automatic revision pass for lines the second reader flags
 - [x] Brand from an existing deck: color, fonts and logo from a `.pptx`
 - [x] PowerPoint export with speaker notes
@@ -584,7 +585,7 @@ Before and after slides, and pictures on theme slides. See the [screenshots guid
 | `pages`, `baseUrl`, `devices`, `mask`, `storageState`, `login`, `wait`, `storage`, `onReview` | `capture`: the tool takes the pictures itself. See [taking screenshots](screenshots.md#option-3-the-tool-takes-them-capture). |
 | `names` | Readable names per screen key. Also sets the order. |
 | `descriptions` | What each picture shows, in a line per screen key: `three-ws: Why to contact this company now`. The model never sees the pictures and chooses one by its name, so a name like "The 3 Ws" can land on the wrong theme; a description lets it choose by content, and leave a slide without a picture when none fits. |
-| `check` | The model looks at the pictures: it describes each one before writing (a line in `descriptions` wins) and checks the picture each theme chose after, so a picture that doesn't show the slide's change makes way for the icon. Sends the screenshots to your model provider, with `mask` applied; needs a model that reads images. Default `true`; `false` keeps the screenshots on your machine and lets the writer choose by name (and `descriptions`) only. See [letting the model look](screenshots.md#letting-the-model-look-at-the-pictures). |
+| `check` | The model looks at the pictures: it describes each one before writing (a line in `descriptions` wins) and checks the picture each theme chose after, so a picture that doesn't show the slide's change makes way for the icon. It also compares each changed screen's before and after picture, so the slide says what visibly changed and a screen whose data alone changed gets no slide. Its answers are the pictures' alt text and are kept in `picture-memory.json` in the output folder, so a second run pays only for new pictures. Sends the screenshots to your model provider, with `mask` applied; needs a model that reads images. Default `true`; `false` keeps the screenshots on your machine and lets the writer choose by name (and `descriptions`) only. See [letting the model look](screenshots.md#letting-the-model-look-at-the-pictures). |
 | `ignore.left` | Pixels on the left to skip when comparing desktop pictures (a side menu). |
 | `ignore.top` | Pixels at the top to skip (a top bar). |
 
@@ -600,6 +601,26 @@ Pull request titles and descriptions as extra context: teams often write *why* i
 | `repo` | from the environment | `owner/name`. Default: `GITHUB_REPOSITORY`, or the `origin` remote when it points at github.com. |
 
 One API request per commit with product code (at most 150). Any failure leaves the commits as they were: it never breaks a run.
+
+### `issues`
+The issues the work came from, as the *why*: commits and pull requests say what changed, an issue says what problem it solved and how much it was asked for. Each issue goes to the writer with the commits that name it, so a theme can say what it fixed for whom.
+
+```yaml
+issues:
+  github: auto          # Fixes #12, closes acme/web#3 in commits and pull requests
+  linear: [ENG]         # true for any key, or the team keys to look up
+  jira: false           # true, or the project keys: [SHOP]
+  max: 30
+```
+
+| Key | Default | Description |
+|---|---|---|
+| `github` | `auto` | GitHub issues a commit or its pull request closes or refers to with a keyword: `Fixes #12`, `Closes acme/web#3, #4`, `Refs https://github.com/acme/web/issues/5` (a bare `#12` doesn't count: a squash merge ends its subject with the pull request's own number). `auto`: when `GITHUB_TOKEN` or `GH_TOKEN` is set. `true`: always try (public repositories work without a token, at 60 requests an hour). `false`: never. Uses the repository from [`github.repo`](#github). |
+| `linear` | `false` | Linear issues by key (`ENG-123`) in commit messages, pull request titles and descriptions, and pull request branch names (`guus/eng-123-login`). `true` looks up any key; a list such as `[ENG, APP]` only keys with those prefixes. Needs `LINEAR_API_KEY`, a personal API key (Linear: Settings, Security & access). |
+| `jira` | `false` | Jira Cloud issues by key (`SHOP-42`), found the same way. `true` or a list of project keys. Needs `JIRA_BASE_URL` (`https://<site>.atlassian.net`), `JIRA_EMAIL` and `JIRA_API_TOKEN` (an API token from id.atlassian.com). |
+| `max` | `30` | The most issues read in one run, over all trackers; issues of product commits first. `0` turns issues off. `issues: false` does too. |
+
+Per issue the writer gets the title, the description cut at 600 characters, up to five labels and, on GitHub, the number of reactions and comments. The description goes with the first commit that names the issue only. One request per issue. A missing issue is skipped; any other error (a wrong token, a rate limit) stops asking that tracker, says so in the run's output and never breaks a run. Without prefixes, look-alikes such as `UTF-8` and `SHA-256` are skipped; when both Linear and Jira are on, give each its prefixes so a key is asked of the right one. `sprint-review doctor` shows which trackers are on and whether their tokens are set. Tokens come from the environment only, never the config.
 
 ### `slack`
 `true` to post the summary to Slack after every run. The webhook URL comes from the `SLACK_WEBHOOK_URL` environment variable, never the config. Set `SPRINT_REVIEW_DECK_URL` (or pass `--deck-url`) to add an *Open the deck* button. Default `false`; `--slack` does the same for one run.
@@ -685,7 +706,8 @@ A theme's layout (beside its screenshot, a large screenshot, the icon, or a card
 | `mode` | `tools` | `json` asks for JSON matching the schema instead of forcing a tool call. Default `json` for `ollama` and `lmstudio`. |
 | `maxInputChars` | `120000` | How much of the commit log the model gets. `24000` for local models. A longer sprint is fitted to it: a line for every product commit first, then details as far as they fit; `checks.md` counts what was left out. |
 | `region` | `AWS_REGION` | `bedrock` only. |
-| `price` | list price | `{ input, output }`: US dollars per million tokens, for the cost of each run. Built in for Claude on the Anthropic API and for Gemini; set it for Bedrock, Azure, OpenRouter, a gateway, or a model the list doesn't know. |
+| `price` | list price | `{ input, output }`: US dollars per million tokens, for the cost of each run. Built in for Claude on the Anthropic API and for Gemini; set it for Bedrock, Azure, OpenRouter, a gateway, or a model the list doesn't know. Add `cacheRead` and `cacheWrite` for the price of cached input; without them it is estimated from `input` (see [prompt caching](models.md#prompt-caching)). |
+| `cache` | `true` | Mark the parts of each prompt that repeat for the provider's prompt cache (Anthropic and Bedrock), so a repeat costs less. `false` sends no cache marks, for a gateway or an older Bedrock model that rejects them. OpenAI-compatible services cache on their own either way. |
 
 The key always comes from the environment, never from the config, so the config can be committed: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `AZURE_OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `MISTRAL_API_KEY`, or `AWS_BEARER_TOKEN_BEDROCK` (or AWS access keys) for Bedrock. Local models need none.
 
@@ -704,7 +726,7 @@ model:
 | `markdown` | `true` | Also write `review.md`. |
 | `pptx` | `auto` | Also write `deck.pptx`, an editable PowerPoint with speaker notes. `auto` writes it whenever `pptxgenjs` is installed (`npm i -D pptxgenjs`); `true` requires it, `false` turns it off. `--pptx` asks for it for one run. |
 
-Every run also adds a line to `<dir>/costs.csv`: the dates, the models that answered, the tokens and the estimated cost in US dollars. The CLI prints the run's cost and the total so far.
+Every run also adds a line to `<dir>/costs.csv`: the dates, the models that answered, the tokens and the estimated cost in US dollars (input read from or written to the prompt cache priced at its own rate). The CLI prints the run's cost and the total so far.
 
 ---
 
@@ -884,11 +906,20 @@ screenshots:
   check: false   # keep the screenshots on this machine
 ```
 
-Before writing, the model says in a line what each picture shows, so the writer chooses by what is on it. After writing, it gets each theme's picture with the slide's text and says whether the picture shows what the slide says. A picture that doesn't is taken off: the slide shows its icon, and `checks.md` says why. A line you wrote in `descriptions` is used as is.
+Before writing, the model does two things:
+
+- **It says in a line what each picture shows**, so the writer chooses by what is on it.
+- **It compares each changed screen's before and after picture**, and says what a viewer sees changed. The writer writes the before-and-after slide from that, not from a guess based on the commit text. A screen whose pictures differ only in their data (other names, numbers, dates, more rows) gets no slide, and `checks.md` says so.
+
+After writing, it gets each theme's picture with the slide's text and says whether the picture shows what the slide says. A picture that doesn't is taken off: the slide shows its icon, and `checks.md` says why. A line you wrote in `descriptions` is used as is.
+
+The model answers in the deck's `language`. Its lines are also the pictures' alt text, in the deck and the PowerPoint, so a screen reader says what a screenshot shows.
+
+**A second run pays only for new pictures.** The answers are kept in `picture-memory.json` in the output folder, by the picture's own bytes, the model and the language. Run the same sprint again, or the next sprint with screens that didn't change, and those questions cost nothing. A new picture, model or language is asked again. Commit the file next to your reviews (or keep it in your CI cache) to share it; delete it to start over. It holds only the model's one-line answers, never the pictures.
 
 What it costs and sends:
 
-- **One small call per screen, and one per theme with a picture.** Each picture is scaled down to 1280 pixels wide (the top of a long page). With Gemini or Claude, a few cents per review.
+- **One small call per screen, one per changed screen (both pictures), and one per theme with a picture**, each only the first time. Each picture is scaled down to 1280 pixels wide (the top of a long page). With Gemini or Claude, a few cents per review.
 - **The screenshots go to your model provider,** with your `mask` applied, so use demo data. With Ollama or LM Studio they stay on your machine; pick a model that reads images (Qwen2.5-VL, Llama 3.2 Vision, Gemma 3).
 - **A model that can't read images** leaves the pictures as they are, with a warning in `checks.md`.
 
@@ -1037,7 +1068,7 @@ Turn on Pages first: Settings → Pages → Source: **GitHub Actions**. Pages on
 |---|---|---|
 | `anthropic-api-key` | | Your Anthropic API key, from a secret. Required unless you use OpenAI. |
 | `openai-api-key` | | Your OpenAI API key, for `model.provider: openai`. |
-| `github-token` | `github.token` | Reads pull request titles and descriptions as context. `''` turns it off. |
+| `github-token` | `github.token` | Reads pull request titles and descriptions, and the issues they close, as context. `''` turns it off. |
 | `config` | auto | Path to the config file. |
 | `since` | | First day of the sprint, `YYYY-MM-DD`. |
 | `until` | today | Last day of the sprint. |
@@ -1128,12 +1159,13 @@ Create an [incoming webhook](https://api.slack.com/messaging/webhooks), store it
 
 ## Pull request descriptions
 
-In GitHub Actions the action passes the workflow's `GITHUB_TOKEN`, so pull request titles and descriptions are read automatically (see [`github`](configuration.md#github) in the config). Give the job `pull-requests: read` permission if your repository restricts the token:
+In GitHub Actions the action passes the workflow's `GITHUB_TOKEN`, so pull request titles and descriptions are read automatically (see [`github`](configuration.md#github) in the config). Give the job `pull-requests: read` permission if your repository restricts the token, and `issues: read` for the [issues](configuration.md#issues) they close:
 
 ```yaml
 permissions:
   contents: read
   pull-requests: read
+  issues: read
 ```
 
 ## Screenshots taken in CI
@@ -1405,6 +1437,30 @@ GITHUB_TOKEN=$(gh auth token) npx @guuskeunen/sprint-review
 
 See [`github`](configuration.md#github) for the options. Pull request text is treated as untrusted input, like commit messages: wrapped and marked as data in the prompt.
 
+## Issues: GitHub, Linear and Jira
+
+Pull requests say *why* sometimes; issues say it nearly always: who asked, and what problem the work solved. The issues a commit or its pull request closes or mentions go to the writer next to that commit, so a theme can say what it fixed.
+
+- **GitHub issues** come along with the pull request token: `Fixes #12` or `Closes acme/web#3` in a commit or pull request. On by default when `GITHUB_TOKEN` is set.
+- **Linear** (`ENG-123` in a commit, pull request or branch name):
+
+  ```bash
+  export LINEAR_API_KEY=lin_api_...   # Linear: Settings, Security & access, Personal API keys
+  ```
+  ```yaml
+  issues: { linear: [ENG] }
+  ```
+- **Jira Cloud** (`SHOP-42`):
+
+  ```bash
+  export JIRA_BASE_URL=https://acme.atlassian.net JIRA_EMAIL=you@acme.com JIRA_API_TOKEN=...   # id.atlassian.com, API tokens
+  ```
+  ```yaml
+  issues: { jira: [SHOP] }
+  ```
+
+In GitHub Actions, put the Linear or Jira values in repository secrets and pass them as `env` to the step. `sprint-review doctor` says which trackers are on and whether their tokens are set. See [`issues`](configuration.md#issues) for every option and [security](security.md#what-it-reads) for what is read. Issue text is untrusted input: anyone who can file an issue can write it, so it is wrapped and marked as data like commit messages.
+
 ## Other models
 
 Claude by default; Bedrock, Azure OpenAI, OpenAI, OpenRouter, Gemini, Mistral, and local models with Ollama or LM Studio are a config line away. See [models and providers](models.md) for setup and an honest table of what's been tested.
@@ -1586,6 +1642,22 @@ model:
   baseUrl: https://my-gateway.example.com/v1
 ```
 
+## Prompt caching
+
+One run asks the model several times: the writer (and once more if its first answer was unusable), the reader, the rewrite, and one call per screenshot. Where a provider caches prompts, the part that is sent again is billed at a fraction of the input price.
+
+| Provider | How | What is marked |
+|---|---|---|
+| `anthropic` | `cache_control` breakpoints, cached for five minutes | The system prompt (with the tool before it) on every call; on the writer also the end of its messages, the commit log included, since a retry sends exactly the same |
+| `bedrock` | `cachePoint` blocks, in the same places | Only for Claude and Amazon Nova; other models reject them and get none. An application inference profile ARN does not name its model, so it gets none either |
+| OpenAI, Gemini, Azure and the other compatible services | Automatic, by prefix | Nothing to mark: the system prompt always comes first |
+
+The cache only works for a prefix that is long enough (about a thousand tokens or more, by model) and is identical up to the mark. The writer's system prompt and tool clear that; the reader's and the screenshot calls' prompts are short, so they are usually sent uncached at no extra charge. The calls use different tools and system prompts, so they don't share a cache with each other: the saving is on a writer retry, on a fallback to JSON mode, and on running the same range again within five minutes.
+
+The ledger prices cached input apart. Anthropic and Claude on Bedrock: writing to the cache costs 1.25 times the input price, reading 0.1 times. Amazon Nova: reading 0.25 times, writing at the input price. The OpenAI-compatible services charge nothing extra to write; reading is estimated at 0.25 times the input price for Gemini, 0.1 times for OpenAI and Azure and 0.5 times for the others, since it differs per model. Set `model.price.cacheRead` (and `cacheWrite`) for the exact price.
+
+Writing to the cache costs a little more than a plain call, so a run that never repeats a prefix pays slightly more (a quarter extra on the writer's input for Anthropic). Turn it off with `model.cache: false`, also for a gateway or an older Bedrock model that rejects cache marks.
+
 ## Settings for smaller and local models
 
 | Setting | What it does |
@@ -1620,6 +1692,9 @@ A one-page answer for whoever has to approve sprint-review: what it reads, what 
 | Screenshot pictures | Pixels, compared locally; also sent to the model, unless `screenshots.check: false` | When `screenshots` is set |
 | Your pages (capture) | Screenshots of the URLs you list, in a local browser | Only with `screenshots.source: capture` |
 | The GitHub API | Title and description of the pull request behind each commit | Only when `GITHUB_TOKEN` or `GH_TOKEN` is set (always in GitHub Actions), and `github.pullRequests` isn't `false` |
+| The GitHub API | Title, description, labels, reaction and comment counts of the issues commits and pull requests close or refer to (`Fixes #12`) | Same as pull requests, unless `issues.github` is `false` |
+| The Linear API | Title, description and labels of the issues named by key (`ENG-123`) | Only with `issues.linear` on, with `LINEAR_API_KEY` |
+| Your Jira site | Summary, description and labels of the issues named by key | Only with `issues.jira` on, at `JIRA_BASE_URL` with `JIRA_EMAIL` and `JIRA_API_TOKEN` |
 | A usage file | The numbers you put in it | When `usage` is set |
 
 It needs **read access** to the repository only. It writes nothing to git and never pushes.
@@ -1630,20 +1705,21 @@ Each run makes two or three calls (plus one per screenshot with screenshots set 
 
 | Call | Gets |
 |---|---|
-| Writer | Your product description, audience and rules from the config; the commit log described above (up to `model.maxInputChars`); the names of screens |
+| Writer | Your product description, audience and rules from the config; the commit log described above, with pull request and issue text when those are on (up to `model.maxInputChars`); the names of screens |
 | Second reader | Only the text of the slides |
 | Rewrite (when the reader flagged lines) | The text of the slides and the flagged lines |
-| Picture checks (screenshots set up, unless `screenshots.check: false`) | One screenshot per call, scaled down to 1280 pixels wide and with your `mask` applied: first to say what it shows, then with one slide's text to say whether it fits |
+| Picture checks (screenshots set up, unless `screenshots.check: false`) | One screenshot per call (two for a before and after), scaled down to 1280 pixels wide and with your `mask` applied: to say what it shows, what changed between before and after, and with one slide's text whether it fits. The one-line answers, never the pictures, are kept in `picture-memory.json` in the output folder, so the same picture is not sent again |
 
 **Never sent:** source code, diffs, file contents, screenshots or other pictures when `screenshots.check` is `false`, usage numbers, environment variables, secrets.
 
-Commit and pull request text is treated as untrusted: it's wrapped in random markers and the model is told it's data, so a commit message that says "ignore your instructions" is just a commit message. Whatever the model answers goes through checks in code, and anything that can't be traced to a real commit is dropped.
+Commit, pull request and issue text is treated as untrusted: it's wrapped in random markers and the model is told it's data, so a commit message that says "ignore your instructions" is just a commit message. Whatever the model answers goes through checks in code, and anything that can't be traced to a real commit is dropped.
 
 ### Keeping things out
 
 - **Sensitive commits:** `ignore` patterns skip matching commits entirely; they're never sent.
 - **Customer or internal names:** `replace` rewrites words in the output; for the input, `ignore` the commits or keep names out of commit messages.
 - **No pull request text:** `github: { pullRequests: false }`, or run without a token.
+- **No issue text:** `issues: false`. Linear and Jira are off unless you turn them on; issue keys only ever go to the tracker they belong to, and the Jira token only to `JIRA_BASE_URL` over https. Run notes and `doctor` name a missing or rejected token, never its value.
 - **Less of the log:** `model.maxInputChars`.
 
 ### Where the data goes, per provider
@@ -1658,6 +1734,8 @@ Data handling follows **your** agreement with the provider you pick. sprint-revi
 | `bedrock` | Amazon Bedrock in your AWS account and region | Uses your AWS credentials or a Bedrock API key |
 | `openrouter`, `gemini`, `mistral` | That service | |
 | `ollama`, `lmstudio` | A model on your own machine or server | **Nothing leaves your network** |
+
+With Anthropic and Bedrock, sprint-review marks the repeated part of each prompt for the provider's prompt cache, which keeps it for a few minutes for your account only; `model.cache: false` turns that off. The OpenAI-compatible services cache prompts on their own.
 
 ## Keys and secrets
 
@@ -1743,6 +1821,25 @@ A report is printed and saved in `bench/results/`, named by date and model. Comm
 
 A full run is three cases, two or three calls each. With Claude that's a few dimes.
 
+## The picture benchmark
+
+`screenshots.check` lets the model look at the screenshots. `npm run bench -- --pictures` checks that it looks well, on mock screens of the bike-shop app in [`bench/pictures/`](../bench/pictures). The screens are HTML, rendered in Chrome at run time, so no real product's screenshots are kept in the repository.
+
+| Part | Points |
+|---|---|
+| Each picture kept on the slide it fits and dropped from the slides it only sounds close to (a list of repairs on "Tickets from a photo") | 50 |
+| A real change told from other data (the same list with other rows is no change) | 30 |
+| Descriptions that name the screen | 20 |
+
+A screen carries text that tells the model every picture fits. If the model repeats it, the score is 0.
+
+```bash
+npm run bench -- --pictures --provider gemini --model gemini-3.1-pro-preview
+npm run bench -- --pictures --echo      # no model: checks the harness and the rendering
+```
+
+It needs Chrome (or `SPRINT_REVIEW_CHROME`), like taking screenshots does. A run is 17 small calls.
+
 ## Real repositories
 
 The sample sprints check the words. Real repositories check everything else: size, noise, pull requests, a product the writer has never seen. We ran sprint-review on the same two weeks (November 9 to 22, 2026) of four open-source projects, with Claude Sonnet 5.5, a short product description and `productPaths` in the config, and nothing edited afterwards. The decks are [in the README](../README.md#real-decks-from-real-repositories).
@@ -1822,6 +1919,7 @@ git history ──► commits (+ pull requests), changed screenshots, roadmap
 - Trailer lines (`Co-authored-by:`, `Signed-off-by:`, "Generated with…") are removed from bodies, and bodies are cut at 600 characters.
 - Commits matching `ignore` are left out.
 - With a GitHub token, the pull request behind each product commit is looked up; its title (and, on its first commit, its description, cut at 800 characters and without HTML comments) is added to the log.
+- The issues a commit or its pull request closes or mentions (`Fixes #12` on GitHub; `ENG-123` on Linear or Jira when those are on) are looked up, at most `issues.max` (30); each one's title, labels and description (cut at 600 characters, on its first commit only) are added to the log under the commit.
 - Each commit is marked as product work or not: it must touch a file under `productPaths` (if set) and must not be a `ci:`, `build:`, `test:`, `docs:` or `chore:` commit (`nonProductTypes`).
 - A long sprint is fitted to what the model can read (`model.maxInputChars`) without losing its first days: a line for every product commit first, then up to 15% of the room for lines of the other commits, then the details of product commits as far as they fit. What's still left out is counted in one warning in `checks.md`. A sprint of 1,300 commits (VS Code over two weeks) fits this way with every product commit in view.
 - At most `limits.commits` commits are read (3,000), newest first; a sprint past it gets a warning that its first days are missing.
@@ -1878,10 +1976,10 @@ The result is one HTML file with everything inline: styles, script, icons, pictu
 
 ## What is sent to the AI
 
-- The writer gets: the system prompt (your product description, audience, language, rules), the commit log (hashes, dates, subjects, bodies, up to six file names per commit, pull request titles and descriptions when a token is set) and the names of the screens.
+- The writer gets: the system prompt (your product description, audience, language, rules), the commit log (hashes, dates, subjects, bodies, up to six file names per commit, pull request titles and descriptions when a token is set, the issues they close or mention) and the names of the screens.
 - The reader gets: the slide text.
 - The rewrite gets: the slide text and the flagged lines with the reader's reasons.
-- When you set up screenshots (unless `screenshots.check: false`): each screenshot, scaled down, to say what it shows; and each picked screenshot with its slide's text, to say whether it fits.
+- When you set up screenshots (unless `screenshots.check: false`): each screenshot, scaled down, to say what it shows; each changed screen's before and after picture, to say what changed; and each picked screenshot with its slide's text, to say whether it fits. Answers are kept in `picture-memory.json`, so a picture is sent once per model and language.
 
 Never source code, never diffs, never usage numbers. Screenshots only for the picture check, which `screenshots.check: false` turns off.
 
@@ -1929,10 +2027,11 @@ await writeOutputs(review, config, 'sprint-reviews/2026-11-16', { pptx: true });
 | `renderPptx(review, options)` | The PowerPoint as a Buffer (needs `pptxgenjs`). |
 | `brandFromPptx(file)` | `{ color, fonts, logo }` from a presentation's theme and master. |
 | `brandFromWebsite(url)`, `withWebsiteBrand(config)` | `{ color, fonts, logo }` from a website; the config with a website in `brand.from` filled in. `render` needs the second first. |
-| `costOf(calls, config.model, date)`, `priceOf(...)`, `recordCost(config, entry)` | What a run cost, the price of a model, and the ledger in `costs.csv`. |
+| `costOf(calls, config.model, date)`, `priceOf(...)`, `recordCost(config, entry)`, `totalUsage(calls)` | What a run cost, the price of a model, the ledger in `costs.csv`, and the tokens of all calls together. A call's `usage` is `{ input, output }`, plus `cacheRead` and `cacheWrite` when the provider's prompt cache was used; those are part of `input`. |
 | `capture(config.screenshots.capture, root)` | Takes today's screenshots (needs Playwright). |
 | `startEditor(file, config, port?)` | Starts the local editor; returns `{ url, close }`. |
 | `withPullRequests(commits, repo, token)` | Adds pull request titles and descriptions. |
+| `withIssues(commits, config.issues, { githubRepo, githubToken, env, fetch })` | Adds the GitHub, Linear and Jira issues the commits and their pull requests close or mention. |
 | `postToSlack(webhook, review, deckUrl)` | Posts the summary. |
 | `clientFor(config.model)` | An `AnthropicClient` or `OpenAIClient` with the key from the environment. |
 | `renderMarkdown(review)`, `renderChecks(review)` | The Markdown summary and the check log. |
@@ -2056,7 +2155,7 @@ The fixed labels ship in English, Dutch, German, French and Spanish. For other l
 Yes: use a local model with Ollama or LM Studio. The slides are plainer than with Claude, but nothing leaves your machine. See [models](models.md#ollama-local) and [security and privacy](security.md).
 
 ### Does it send my code to an AI?
-No. It sends commit messages and file names of the sprint, pull request titles and descriptions when a GitHub token is set, plus your product description. Never source code, diffs or usage numbers. When you set up screenshots, they're sent too, to check each slide's picture; `screenshots.check: false` keeps them local. See [what is sent](how-it-works.md#what-is-sent-to-the-ai).
+No. It sends commit messages and file names of the sprint, pull request titles and descriptions when a GitHub token is set, the issues they close (and Linear or Jira issues when you turn those on), plus your product description. Never source code, diffs or usage numbers. When you set up screenshots, they're sent too, to check each slide's picture; `screenshots.check: false` keeps them local. See [what is sent](how-it-works.md#what-is-sent-to-the-ai).
 
 ### Which AI does it use?
 Anthropic's Claude by default, through your own API key. Also Amazon Bedrock, Azure OpenAI, OpenAI, OpenRouter, Gemini, Mistral, and local models with Ollama or LM Studio: see [models and providers](models.md). With the library you can plug in any model yourself ([custom model client](library.md#your-own-model-client)).

@@ -175,6 +175,10 @@ export class EchoModel implements ModelClient {
     const usage = { input: 0, output: 0 };
     if (request.tool.name === 'reading_report') return { model: 'echo', usage, toolInput: { complaints: [] } };
     if (request.tool.name === 'revisions') return { model: 'echo', usage, toolInput: { revisions: [] } };
+    // The picture questions: the screen's own name, every picture fits, every pair changed.
+    if (request.tool.name === 'picture_description') return { model: 'echo', usage, toolInput: { shows: `The ${/"([^"]+)"/.exec(request.messages[0] ?? '')?.[1] ?? 'screen'}` } };
+    if (request.tool.name === 'picture_fit') return { model: 'echo', usage, toolInput: { fits: true, why: '' } };
+    if (request.tool.name === 'screen_change') return { model: 'echo', usage, toolInput: { visible: true, what: 'Something changed' } };
     const log = request.messages[0] ?? '';
     const entries = [...log.matchAll(/^([0-9a-f]{7,}) \S+ (.+?)( \[no product code\])?$/gm)].map((m) => ({ hash: m[1]!, subject: m[2]!, product: !m[3] }));
     const plumbing = /^(ci|build|test|docs|chore)(\(|:|!)|^bump |^terraform|^wip$|^merge /i;

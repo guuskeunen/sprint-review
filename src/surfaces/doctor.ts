@@ -2,7 +2,9 @@ import { loadPlaywright } from '../screens/capture.ts';
 import { missedWork, onBranch, sprintRange } from '../review/generate.ts';
 import { existsSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
-import type { Config } from '../config.ts';
+import type { Config, TrackerConfig } from '../config.ts';
+import { githubToken } from '../git/github.ts';
+import { jiraAccess } from '../issues/jira.ts';
 import { History } from '../git/history.ts';
 import { bedrockAuth, clientFor, isLocal, keyEnvFor, PRESETS } from '../ai/providers.ts';
 import { ModelError, refusesTools, type ModelClient, type ModelRequest } from '../ai/model.ts';
@@ -99,10 +101,36 @@ export async function doctorChecks(config: Config, cwd = process.cwd(), env = pr
   }
   if (options.live) lines.push(...(await liveChecks(config, env, fetchImpl)));
   if (config.slack) add(!!env.SLACK_WEBHOOK_URL, 'SLACK_WEBHOOK_URL is set', 'Create an incoming webhook in Slack and export SLACK_WEBHOOK_URL=...');
-  const token = env.GITHUB_TOKEN || env.GH_TOKEN;
+  const token = githubToken(env);
   if (config.github.pullRequests === 'on') add(!!token, 'GITHUB_TOKEN is set for pull requests', 'Export GITHUB_TOKEN, or set github.pullRequests: auto.');
+  lines.push(...issueChecks(config, env));
   const major = Number(process.versions.node.split('.')[0]);
   add(major >= 22, `Node ${process.versions.node}`, 'sprint-review needs Node 22 or newer.');
+  return lines;
+}
+
+/** Which trackers issues are read from, and whether each has its token. Only presence: the trackers are not asked. */
+export function issueChecks(config: Config, env = process.env): DoctorLine[] {
+  const i = config.issues;
+  if (i.max === 0) return [];
+  const token = githubToken(env);
+  const prefixes = (t: TrackerConfig) => (t.prefixes.length ? ` (${t.prefixes.join(', ')})` : '');
+  const on = [
+    i.github === 'on' || (i.github === 'auto' && token) ? 'GitHub' : '',
+    i.linear.on ? `Linear${prefixes(i.linear)}` : '',
+    i.jira.on ? `Jira${prefixes(i.jira)}` : '',
+  ].filter(Boolean);
+  const lines: DoctorLine[] = [];
+  if (on.length) {
+    const where = isLocal(config.model.provider) ? 'it stays on this machine' : `it is sent to ${config.model.provider}`;
+    lines.push({ ok: true, text: `Issues are read from ${on.join(', ')}, at most ${i.max} a run; their titles and descriptions go to the writer, so ${where}` });
+  }
+  if (i.github === 'on' && !token) lines.push({ ok: false, text: 'GITHUB_TOKEN is set for GitHub issues', fix: 'Export GITHUB_TOKEN (public repositories work without one, at 60 requests an hour), or set issues.github: auto.' });
+  if (i.linear.on) lines.push(env.LINEAR_API_KEY ? { ok: true, text: 'LINEAR_API_KEY is set for Linear issues' } : { ok: false, text: 'LINEAR_API_KEY is set for Linear issues', fix: 'Create a personal API key in Linear (Settings, Security & access) and export LINEAR_API_KEY=..., or set issues.linear: false.' });
+  if (i.jira.on) {
+    const { problem } = jiraAccess(env);
+    lines.push(problem ? { ok: false, text: `Jira access for issues: ${problem}`, fix: 'export JIRA_BASE_URL=https://<site>.atlassian.net JIRA_EMAIL=... JIRA_API_TOKEN=... (an API token from id.atlassian.com), or set issues.jira: false.' } : { ok: true, text: 'JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN are set for Jira issues' });
+  }
   return lines;
 }
 

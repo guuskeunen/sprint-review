@@ -71,6 +71,10 @@ revise: true
 # Pull request descriptions as context: auto uses GITHUB_TOKEN when it's set.
 # github: { pullRequests: auto }
 
+# The issues commits and pull requests close (Fixes #12), as the why: GitHub with the same token.
+# Linear (LINEAR_API_KEY) and Jira (JIRA_BASE_URL, JIRA_EMAIL, JIRA_API_TOKEN) are off until you list your keys.
+# issues: { github: auto, linear: false, jira: false }
+
 # Post the summary to Slack after each run (webhook from SLACK_WEBHOOK_URL).
 # slack: true
 

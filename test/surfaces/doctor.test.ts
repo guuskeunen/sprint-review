@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalize } from '../../src/config.ts';
-import { doctorChecks, type DoctorLine } from '../../src/surfaces/doctor.ts';
+import { doctorChecks, issueChecks, type DoctorLine } from '../../src/surfaces/doctor.ts';
 import { demoRepo } from '../helpers.ts';
 
 test('doctor counts playwright-core with the installed Chrome as Playwright, as capture does', async () => {
@@ -100,4 +100,21 @@ test('doctor --live says when the model does not read images', async () => {
   const [, guess] = liveLines(await doctorChecks(geminiConfig(dir, { screenshots: { source: 'git', dir: 'shots' } }), dir, ENV, blind.fetchImpl, { live: true }));
   assert.equal(guess!.ok, false);
   assert.match(guess!.text, /called a red picture white/);
+});
+
+test('doctor says which trackers issues come from and whether their tokens are set, never their values', async () => {
+  const dir = demoRepo();
+  const check = (issues: unknown, env: NodeJS.ProcessEnv) => issueChecks(normalize({ issues }, dir), env);
+  assert.deepEqual(check(undefined, {}), [], 'GitHub issues wait for a token, and Linear and Jira are off');
+  const gh = check(undefined, { GITHUB_TOKEN: 'gh-secret' });
+  assert.match(gh[0]!.text, /^Issues are read from GitHub, at most 30 a run; .* sent to anthropic$/);
+  const missing = check({ github: true, linear: ['ENG'], jira: true }, {});
+  assert.match(missing[0]!.text, /GitHub, Linear \(ENG\), Jira/);
+  assert.deepEqual(missing.filter((l) => !l.ok).map((l) => l.text), ['GITHUB_TOKEN is set for GitHub issues', 'LINEAR_API_KEY is set for Linear issues', 'Jira access for issues: JIRA_BASE_URL, JIRA_EMAIL, JIRA_API_TOKEN are not set']);
+  const set = check({ linear: true, jira: true }, { LINEAR_API_KEY: 'lin-secret', JIRA_BASE_URL: 'https://acme.atlassian.net', JIRA_EMAIL: 'me@acme.test', JIRA_API_TOKEN: 'jira-secret' });
+  assert.ok(set.every((l) => l.ok));
+  assert.doesNotMatch(JSON.stringify([gh, set]), /secret/);
+  assert.deepEqual(check({ max: 0, linear: true }, {}), [], 'max 0 turns issues off');
+  const all = await doctorChecks(normalize({ issues: { linear: true } }, dir), dir, {});
+  assert.ok(all.some((l) => !l.ok && l.text === 'LINEAR_API_KEY is set for Linear issues'), 'doctor includes the issue lines');
 });

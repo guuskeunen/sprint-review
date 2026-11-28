@@ -17,13 +17,14 @@ test('pull request titles and descriptions are added, the description once per P
   const calls: string[] = [];
   const fake = (async (url: string) => {
     calls.push(String(url));
-    return response(200, [{ number: 42, title: 'Customer timeline', body: 'Front desk asked for one page.<!-- template -->', merged_at: '2026-11-10T10:00:00Z' }]);
+    return response(200, [{ number: 42, title: 'Customer timeline', body: 'Front desk asked for one page.<!-- template -->', merged_at: '2026-11-10T10:00:00Z', head: { ref: 'eng-12-timeline' } }]);
   }) as unknown as typeof fetch;
   const { commits, found } = await withPullRequests([commit('aaaaaaa'), commit('bbbbbbb'), commit('ccccccc', false)], 'acme/spoke', 'token', fake);
   assert.equal(found, 1);
   assert.equal(calls.length, 2, 'commits without product code are not looked up');
   assert.equal(commits[0]!.pullRequest?.body, 'Front desk asked for one page.<!-- template -->');
   assert.equal(commits[1]!.pullRequest?.body, '');
+  assert.equal(commits[0]!.pullRequest?.branch, 'eng-12-timeline', 'the branch can name a Linear or Jira issue');
   const log = commitLog(commits);
   assert.match(log, /Pull request: Customer timeline\nFront desk asked for one page\./);
   assert.doesNotMatch(log, /template/);
