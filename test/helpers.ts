@@ -85,14 +85,15 @@ export function backendRepo(): string {
 /** A model that answers like a good writer, using the real hashes from the commit log it is sent. */
 export class FakeModel implements ModelClient {
   requests: ModelRequest[] = [];
-  private readonly options: { failReader?: boolean; revision?: string; misfit?: string; unchanged?: string };
+  private readonly options: { failReader?: boolean; revision?: string; misfit?: string; unchanged?: string; area?: { theme: string; box: { x: number; y: number; w: number; h: number } } };
 
   /**
    * revision: what the writer answers when asked to rewrite a flagged line. Without it the rewrite call fails, as a model outage would.
    * misfit: the theme whose picked picture the model, looking at it, says does not fit.
+   * area: the theme whose fitting picture the model finds the change on, in that box.
    * unchanged: the changed screen whose before and after the model, comparing them, says differ only in data.
    */
-  constructor(options: { failReader?: boolean; revision?: string; misfit?: string; unchanged?: string } = {}) {
+  constructor(options: { failReader?: boolean; revision?: string; misfit?: string; unchanged?: string; area?: { theme: string; box: { x: number; y: number; w: number; h: number } } } = {}) {
     this.options = options;
   }
 
@@ -113,7 +114,8 @@ export class FakeModel implements ModelClient {
     }
     if (request.tool.name === 'picture_fit') {
       const misfit = this.options.misfit !== undefined && (request.messages[0] ?? '').includes(`Theme: ${this.options.misfit}`);
-      return { model: 'fake', usage, toolInput: { fits: !misfit, why: misfit ? 'It shows a list of repairs, not the colors.' : '' } };
+      const area = this.options.area && (request.messages[0] ?? '').includes(`Theme: ${this.options.area.theme}`) ? this.options.area.box : { x: 0, y: 0, w: 1, h: 1 };
+      return { model: 'fake', usage, toolInput: { fits: !misfit, why: misfit ? 'It shows a list of repairs, not the colors.' : '', area } };
     }
     if (request.tool.name === 'revisions') {
       if (!this.options.revision) throw new Error('no revision');

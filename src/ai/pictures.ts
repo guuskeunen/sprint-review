@@ -1,6 +1,6 @@
 import sharp from 'sharp';
 import type { Config } from '../config.ts';
-import type { Check, WrittenTheme } from '../types.ts';
+import type { Check, Focus, WrittenTheme } from '../types.ts';
 import type { ModelClient, ModelImage, ModelRequest } from './model.ts';
 import { memoryKey, NO_MEMORY, type PictureMemory, type Remembered } from './picture-memory.ts';
 import { UNTRUSTED_RULE, untrusted } from './prompt.ts';
@@ -55,22 +55,65 @@ export interface CheckedPicks {
   checks: Check[];
 }
 
+/** What the passes over the pictures of one run share: the memory, and when to stop asking. */
+export interface Looking {
+  memory?: PictureMemory;
+  breaker?: Breaker;
+}
+
+/** Calls that fail in a row, none answered, after which a run stops asking about pictures. */
+export const STOP_AFTER = 3;
+
+/**
+ * Stops a run's picture questions once the model has failed the first few and answered none: a
+ * wrong model name or a model that can't read images would otherwise fail every call, one by one.
+ */
+export class Breaker {
+  private failures = 0;
+  private answers = 0;
+  /** The first error, said once in the warning. */
+  first: string | null = null;
+  /** Questions not asked because the breaker was open. */
+  skipped = 0;
+
+  get open(): boolean {
+    return this.failures >= STOP_AFTER && this.answers === 0;
+  }
+
+  answered(): void {
+    this.answers++;
+  }
+
+  failed(message: string): void {
+    this.failures++;
+    this.first ??= message;
+  }
+
+  /** The one warning for a run that stopped asking, or null. */
+  warning(c: Config): Check | null {
+    if (!this.open) return null;
+    return {
+      kind: 'warning',
+      text: 'Stopped looking at the pictures',
+      reason: `${c.model.name} failed the first ${STOP_AFTER} questions about pictures (${this.first}), so the other ${this.skipped} were not asked and the pictures were used as chosen. Check the model with sprint-review doctor --live, use a model that reads images, or set screenshots.check: false.`,
+    };
+  }
+}
+
 /** Says in one line what each picture shows. A picture the model could not look at gets no line, and a warning. */
-export async function describePictures(model: ModelClient, config: Config, pictures: Record<string, Picture>, memory: PictureMemory = NO_MEMORY): Promise<Described> {
+export async function describePictures(model: ModelClient, config: Config, pictures: Record<string, Picture>, look: Looking = {}): Promise<Described> {
   const descriptions: Record<string, string> = {};
   const failed: string[] = [];
   await inBatches(Object.entries(pictures), async ([key, picture]) => {
-    try {
-      const answer = await remembered(memory, memoryKey(DESCRIBE_TOOL.name, config, picture.png), async () => {
-        const said = await askAbout(model, config, DESCRIBE_TOOL, [picture.png], [`This screenshot is called "${oneLine(picture.name)}". What does it show?`]);
-        const shows = typeof said?.shows === 'string' ? clip(said.shows, DESCRIPTION_WORDS) : '';
-        return shows ? { shows } : null;
-      });
-      if (typeof answer?.shows === 'string') descriptions[key] = answer.shows;
-      else failed.push(picture.name);
-    } catch (e) {
-      failed.push(`${picture.name} (${(e as Error).message.slice(0, 120)})`);
-    }
+    const answer = await lookUp(look, memoryKey(DESCRIBE_TOOL.name, config, picture.png), async () => {
+      const said = await askAbout(model, config, DESCRIBE_TOOL, [picture.png], [`This screenshot is called "${oneLine(picture.name)}". What does it show?`]);
+      const shows = typeof said?.shows === 'string' ? clip(said.shows, DESCRIPTION_WORDS) : '';
+      return shows ? { shows } : null;
+    });
+    if (answer === SKIPPED) return;
+    if (answer instanceof Error) failed.push(`${picture.name} (${answer.message})`);
+    else if (typeof answer?.shows === 'string') descriptions[key] = answer.shows;
+    else failed.push(picture.name);
   });
   return { descriptions, checks: failed.length ? [notLookedAt('described', failed, config)] : [] };
 }
@@ -80,34 +123,33 @@ export async function describePictures(model: ModelClient, config: Config, pictu
  * Pictures that differ only in their data (other names, numbers, dates) are no change. A pair the
  * model could not look at keeps its slide, with a warning.
  */
-export async function describeChanges(model: ModelClient, config: Config, pairs: ScreenPair[], memory: PictureMemory = NO_MEMORY): Promise<SeenChanges> {
+export async function describeChanges(model: ModelClient, config: Config, pairs: ScreenPair[], look: Looking = {}): Promise<SeenChanges> {
   const changes: Record<string, string> = {};
   const unchanged: string[] = [];
   const failed: string[] = [];
   await inBatches(pairs, async (pair) => {
-    try {
-      const answer = await remembered(memory, memoryKey(CHANGE_TOOL.name, config, pair.before, pair.after), async () => {
-        const said = await askAbout(model, config, CHANGE_TOOL, [pair.before, pair.after], [`These are two screenshots of the screen "${oneLine(pair.name)}": the first from before the sprint, the second from after it. What changed?`]);
-        if (typeof said?.visible !== 'boolean') return null;
-        const what = typeof said.what === 'string' ? clip(said.what, DESCRIPTION_WORDS) : '';
-        return said.visible && what ? { visible: true, what } : { visible: false, what: '' };
-      });
-      if (!answer) failed.push(pair.name);
-      else if (answer.visible === true && typeof answer.what === 'string') changes[pair.name] = answer.what;
-      else unchanged.push(pair.name);
-    } catch (e) {
-      failed.push(`${pair.name} (${(e as Error).message.slice(0, 120)})`);
-    }
+    const answer = await lookUp(look, memoryKey(CHANGE_TOOL.name, config, pair.before, pair.after), async () => {
+      const said = await askAbout(model, config, CHANGE_TOOL, [pair.before, pair.after], [`These are two screenshots of the screen "${oneLine(pair.name)}": the first from before the sprint, the second from after it. What changed?`]);
+      if (typeof said?.visible !== 'boolean') return null;
+      const what = typeof said.what === 'string' ? clip(said.what, DESCRIPTION_WORDS) : '';
+      return said.visible && what ? { visible: true, what } : { visible: false, what: '' };
+    });
+    if (answer === SKIPPED) return;
+    if (answer instanceof Error) failed.push(`${pair.name} (${answer.message})`);
+    else if (!answer) failed.push(pair.name);
+    else if (answer.visible === true && typeof answer.what === 'string') changes[pair.name] = answer.what;
+    else unchanged.push(pair.name);
   });
   return { changes, unchanged, checks: failed.length ? [notLookedAt('compared', failed, config)] : [] };
 }
 
 /**
  * Checks the picture each theme chose against the slide's own words. A picture that does not show
- * the change is taken off: the slide shows its icon, which is better than the wrong screen.
+ * the change is taken off: the slide shows its icon, which is better than the wrong screen. One that
+ * does gets the part of it where the change is (`screenArea`), for a close-up.
  * A picture the model could not look at stays, with a warning.
  */
-export async function checkPicks(model: ModelClient, config: Config, themes: WrittenTheme[], pictureOf: (label: string) => Picture | null, memory: PictureMemory = NO_MEMORY): Promise<CheckedPicks> {
+export async function checkPicks(model: ModelClient, config: Config, themes: WrittenTheme[], pictureOf: (label: string) => Picture | null, look: Looking = {}): Promise<CheckedPicks> {
   const checks: Check[] = [];
   const failed: string[] = [];
   const out = [...themes];
@@ -116,24 +158,69 @@ export async function checkPicks(model: ModelClient, config: Config, themes: Wri
     async ([i, theme]) => {
       const picture = theme.screen ? pictureOf(theme.screen) : null;
       if (!theme.screen || !picture) return;
-      try {
-        const slide = slideOf(theme);
-        const answer = await remembered(memory, memoryKey(`${FIT_TOOL.name}|${slide}`, config, picture.png), async () => {
-          const said = await askAbout(model, config, FIT_TOOL, [picture.png], [untrusted(slide, 'the slide this screenshot would go on'), `Does the screenshot "${oneLine(picture.name)}" show what this slide is about?`]);
-          if (typeof said?.fits !== 'boolean') return null;
-          return said.fits ? { fits: true, why: '' } : { fits: false, why: typeof said.why === 'string' ? clip(said.why, REASON_WORDS) : '' };
-        });
-        if (answer?.fits !== false) return;
-        const why = typeof answer.why === 'string' ? answer.why : '';
-        out[i] = { ...theme, screen: null };
-        checks.push({ kind: 'dropped', text: `Picture ${picture.name} on ${theme.title}`, reason: `It does not show what the slide says${why ? `: ${why.replace(/[.\s]+$/, '')}` : ''}. The slide shows its icon instead.` });
-      } catch (e) {
-        failed.push(`${picture.name} (${(e as Error).message.slice(0, 120)})`);
+      const slide = slideOf(theme);
+      const answer = await lookUp(look, memoryKey(`${FIT_TOOL.name}|${slide}`, config, picture.png), async () => {
+        const said = await askAbout(model, config, FIT_TOOL, [picture.png], [untrusted(slide, 'the slide this screenshot would go on'), `Does the screenshot "${oneLine(picture.name)}" show what this slide is about? If it does, where on it is the change?`]);
+        if (typeof said?.fits !== 'boolean') return null;
+        return said.fits ? { fits: true, why: '', area: areaText(said.area) } : { fits: false, why: typeof said.why === 'string' ? clip(said.why, REASON_WORDS) : '', area: '' };
+      });
+      if (answer === SKIPPED || answer === null) return;
+      if (answer instanceof Error) return void failed.push(`${picture.name} (${answer.message})`);
+      if (answer.fits !== false) {
+        const area = typeof answer.area === 'string' ? await onPicture(answer.area, picture.png) : null;
+        if (area) out[i] = { ...theme, screenArea: area };
+        return;
       }
+      const why = typeof answer.why === 'string' ? answer.why : '';
+      out[i] = { ...theme, screen: null };
+      checks.push({ kind: 'dropped', text: `Picture ${picture.name} on ${theme.title}`, reason: `It does not show what the slide says${why ? `: ${why.replace(/[.\s]+$/, '')}` : ''}. The slide shows its icon instead.` });
     },
   );
   if (failed.length) checks.push(notLookedAt('checked', failed, config));
   return { themes: out, checks };
+}
+
+/** An answer the breaker kept from being asked. */
+const SKIPPED = Symbol('skipped');
+
+/** The answer from the memory, else from `ask`, kept for the next run; the error when the call failed. */
+async function lookUp(look: Looking, key: string, ask: () => Promise<Remembered | null>): Promise<Remembered | null | Error | typeof SKIPPED> {
+  const memory = look.memory ?? NO_MEMORY;
+  const known = memory.get(key);
+  if (known) return known;
+  if (look.breaker?.open) return look.breaker.skipped++, SKIPPED;
+  try {
+    const answer = await ask();
+    look.breaker?.answered();
+    if (answer) memory.set(key, answer);
+    return answer;
+  } catch (e) {
+    const message = (e as Error).message.slice(0, 120);
+    look.breaker?.failed(message);
+    return new Error(message);
+  }
+}
+
+/** The model's box as text for the memory: "x,y,w,h" in fractions of the picture it saw, or "" without one. */
+function areaText(v: unknown): string {
+  const a = v as Partial<Focus> | null;
+  const n = (k: keyof Focus) => (typeof a?.[k] === 'number' && Number.isFinite(a[k]) ? Math.min(1, Math.max(0, a[k])) : NaN);
+  const box = [n('x'), n('y'), n('w'), n('h')];
+  return box.some(Number.isNaN) || box[2]! <= 0 || box[3]! <= 0 ? '' : box.map((x) => Math.round(x * 1000) / 1000).join(',');
+}
+
+/**
+ * The box on the whole picture: the model saw only the top of a long page (MAX_HEIGHT pixels at
+ * MAX_WIDTH), so its fractions of height shrink by the share of the page it saw.
+ */
+async function onPicture(text: string, png: Buffer): Promise<Focus | null> {
+  const [x, y, w, h] = text.split(',').map(Number);
+  if ([x, y, w, h].some((n) => n === undefined || Number.isNaN(n))) return null;
+  const meta = await sharp(png).metadata();
+  if (!meta.width || !meta.height) return null;
+  const shownHeight = meta.height * Math.min(1, MAX_WIDTH / meta.width);
+  const share = Math.min(1, MAX_HEIGHT / shownHeight);
+  return { x: x!, y: y! * share, w: Math.min(w!, 1 - x!), h: Math.min(h! * share, 1 - y! * share) };
 }
 
 /** A screenshot as the model gets it: at most 1280 wide, the top 2000 pixels of a long page, as JPEG. */
@@ -149,15 +236,6 @@ export async function forModel(png: Buffer): Promise<ModelImage> {
 async function askAbout(model: ModelClient, config: Config, tool: ModelRequest['tool'], pngs: Buffer[], messages: string[]): Promise<Record<string, unknown> | null> {
   const answer = await model.ask({ system: lookerSystem(config), tool, maxTokens: config.model.maxTokens, images: await Promise.all(pngs.map(forModel)), messages });
   return answer.toolInput ?? null;
-}
-
-/** The answer from the memory, else from `ask`; a usable answer is kept for the next run. */
-async function remembered(memory: PictureMemory, key: string, ask: () => Promise<Remembered | null>): Promise<Remembered | null> {
-  const known = memory.get(key);
-  if (known) return known;
-  const answer = await ask();
-  if (answer) memory.set(key, answer);
-  return answer;
 }
 
 function lookerSystem(c: Config): string {
@@ -207,8 +285,15 @@ const FIT_TOOL = {
     properties: {
       fits: { type: 'boolean', description: "true only when the screenshot shows the slide's change itself, so the audience sees what the title says. A nearby screen, another part of the product, or a screen where the change can't be seen does not fit." },
       why: { type: 'string', description: `What the screenshot shows instead, when it does not fit; one sentence of at most ${REASON_WORDS} words.` },
+      area: {
+        type: 'object',
+        description: "Where on the screenshot the slide's change is, as fractions of its width and height from the top left: the card, panel or part a viewer should look at. The whole picture (0, 0, 1, 1) when the change fills most of it or does not fit.",
+        properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } },
+        required: ['x', 'y', 'w', 'h'],
+        additionalProperties: false,
+      },
     },
-    required: ['fits', 'why'],
+    required: ['fits', 'why', 'area'],
     additionalProperties: false,
   },
 };

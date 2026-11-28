@@ -435,7 +435,7 @@ function userContent(request: ModelRequest): string | Record<string, unknown>[] 
 }
 
 /** A 400 that says the endpoint or model takes no tool calls (or not with its settings). */
-function refusesTools(message: string): boolean {
+export function refusesTools(message: string): boolean {
   return / API 400/.test(message) && /\btools?\b|function|tool_choice/i.test(message) && /not supported|unsupported|does not support/i.test(message);
 }
 

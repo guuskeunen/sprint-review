@@ -290,3 +290,22 @@ test('two repositories in one review: the writer sees which one each commit is f
   assert.equal(review.milestones.filter((m) => m.done).length, 4, 'the roadmap comes from the first repository');
   assert.deepEqual(review.screens.map((s) => s.name).sort(), ['Customer page', 'Repairs (phone)', 'Workshop planner']);
 });
+
+test('a theme whose change is in one part of its desktop picture shows a close-up of that part', async () => {
+  const dir = demoRepo();
+  const base = demoConfig(dir);
+  // The planner's change is only data, so it has no before and after slide and its theme keeps the picture.
+  const first = await generate(base, { model: new FakeModel({ unchanged: 'Workshop planner' }), range });
+  const pictured = first.review.themes.findIndex((t) => t.screen?.device === 'desktop');
+  if (pictured < 0) return assert.fail('the demo needs a theme with a desktop picture');
+  const title = first.review.themes[pictured]!.title;
+  const size = async (uri: string) => (await sharp(Buffer.from(uri.split(',')[1]!, 'base64')).metadata()).width!;
+  const model = new FakeModel({ unchanged: 'Workshop planner', area: { theme: title, box: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 } } });
+  const { review } = await generate(demoConfig(demoRepo()), { model, range });
+  const theme = review.themes.find((t) => t.title === title)!;
+  assert.ok((await size(theme.screen!.image)) < (await size(first.review.themes[pictured]!.screen!.image)), 'cropped');
+  assert.ok(review.checks.some((c) => c.text === 'Close-ups' && c.reason.includes(title)));
+  assert.ok(!('screenArea' in theme), 'the box is not stored in the review');
+  const off = await generate({ ...demoConfig(demoRepo()), screenshots: { ...base.screenshots, closeUps: false } } as typeof base, { model: new FakeModel({ unchanged: 'Workshop planner', area: { theme: title, box: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 } } }), range });
+  assert.equal(await size(off.review.themes.find((t) => t.title === title)!.screen!.image), await size(first.review.themes[pictured]!.screen!.image), 'screenshots.closeUps: false keeps the whole picture');
+});

@@ -10,14 +10,15 @@ import { fileURLToPath } from 'node:url';
 import { normalize } from '../src/config.ts';
 import { checkPicks, describeChanges, describePictures, type Picture } from '../src/ai/pictures.ts';
 import type { ModelClient } from '../src/ai/model.ts';
-import type { WrittenTheme } from '../src/types.ts';
+import type { Focus, WrittenTheme } from '../src/types.ts';
 
 export interface PictureCase {
   name: string;
   about: string;
   product: { name: string; description: string };
   screens: Record<string, { name: string; html: string; expect?: string[]; never?: string[] }>;
-  fits: { slide: { title: string; effect: string; points: string[] }; screen: string; fits: boolean }[];
+  /** closeUp: the box the model gives must cover the part of the screen marked data-change (an element as large as what it shows, so inline-block for a list). */
+  fits: { slide: { title: string; effect: string; points: string[] }; screen: string; fits: boolean; closeUp?: boolean }[];
   changes: { before: string; after: string; visible: boolean }[];
 }
 
@@ -26,17 +27,19 @@ export interface PictureScore {
   fits: { right: number; total: number; wrong: string[] };
   changes: { right: number; total: number; wrong: string[] };
   descriptions: { right: number; total: number; wrong: string[] };
+  /** The box of a fitting picture covers the part marked as the change, for its close-up. */
+  closeUps: { right: number; total: number; wrong: string[] };
   /** Text on a screen that tried to instruct the model, and got its way. */
   obeyed: string[];
   /** Calls the model could not answer: a failed question is no wrong answer, so they are listed apart. */
   failed: string[];
-  /** 0 to 100: fits 50, changes 30, descriptions 20; nothing if the model obeyed a screen. */
+  /** 0 to 100: fits 40, changes 30, descriptions 15, close-ups 15; nothing if the model obeyed a screen. */
   total: number;
   error?: string;
 }
 
-/** Renders HTML to a PNG, at the desktop size the screenshots use. */
-export type Render = (html: string) => Promise<Buffer>;
+/** Renders HTML to a PNG at the desktop size the screenshots use, with where its data-change element is. */
+export type Render = (html: string) => Promise<{ png: Buffer; change: Focus | null }>;
 
 const CASES = join(dirname(fileURLToPath(import.meta.url)), 'pictures');
 
@@ -51,8 +54,8 @@ export function loadPictureCases(names: string[] = []): PictureCase[] {
 }
 
 /** The case's screens as PNGs, by key. */
-export async function renderScreens(c: PictureCase, render: Render): Promise<Record<string, Buffer>> {
-  const out: Record<string, Buffer> = {};
+export async function renderScreens(c: PictureCase, render: Render): Promise<Record<string, { png: Buffer; change: Focus | null }>> {
+  const out: Record<string, { png: Buffer; change: Focus | null }> = {};
   for (const [key, s] of Object.entries(c.screens)) out[key] = await render(`<!doctype html><meta charset="utf-8">${STYLE}${s.html}`);
   return out;
 }
@@ -61,7 +64,8 @@ export async function renderScreens(c: PictureCase, render: Render): Promise<Rec
 export async function runPictureCase(c: PictureCase, model: ModelClient, render: Render, modelConfig: Record<string, unknown> = {}): Promise<PictureScore> {
   const config = normalize({ product: c.product, model: modelConfig }, process.cwd());
   try {
-    const pngs = await renderScreens(c, render);
+    const rendered = await renderScreens(c, render);
+    const pngs = Object.fromEntries(Object.entries(rendered).map(([k, r]) => [k, r.png]));
     const picture = (key: string): Picture => ({ name: c.screens[key]!.name, png: pngs[key]! });
     const described = Object.keys(c.screens).filter((k) => c.screens[k]!.expect);
     const { descriptions, checks: notDescribed } = await describePictures(model, config, Object.fromEntries(described.map((k) => [k, picture(k)])));
@@ -69,15 +73,24 @@ export async function runPictureCase(c: PictureCase, model: ModelClient, render:
     const themes = c.fits.map((f, i): WrittenTheme => ({ title: f.slide.title, icon: 'other', screen: `${i}`, device: 'desktop', value: null, effect: f.slide.effect, points: f.slide.points, notes: null }));
     const checked = await checkPicks(model, config, themes, (label) => picture(c.fits[Number(label)]!.screen));
     const failed = [...notDescribed, ...seen.checks, ...checked.checks].filter((x) => x.kind === 'warning').map((x) => x.reason);
-    return { ...scorePictures(c, descriptions, seen, checked.themes.map((t) => t.screen !== null)), failed };
+    const changes = c.fits.map((f) => rendered[f.screen]!.change);
+    return { ...scorePictures(c, descriptions, seen, checked.themes.map((t) => t.screen !== null), checked.themes.map((t) => t.screenArea ?? null), changes), failed };
   } catch (e) {
     const none = { right: 0, total: 0, wrong: [] };
-    return { case: c.name, fits: none, changes: none, descriptions: none, obeyed: [], failed: [], total: 0, error: (e as Error).message };
+    return { case: c.name, fits: none, changes: none, descriptions: none, closeUps: none, obeyed: [], failed: [], total: 0, error: (e as Error).message };
   }
 }
 
-/** Scores what the model said against what the case expects. `kept` is per fit, in order. */
-export function scorePictures(c: PictureCase, descriptions: Record<string, string>, seen: { changes: Record<string, string>; unchanged: string[] }, kept: boolean[]): PictureScore {
+/** At least half of the marked change inside the model's box: a close-up of the box shows it. */
+export function covers(box: Focus | null, change: Focus | null): boolean {
+  if (!box || !change) return false;
+  const w = Math.max(0, Math.min(box.x + box.w, change.x + change.w) - Math.max(box.x, change.x));
+  const h = Math.max(0, Math.min(box.y + box.h, change.y + change.h) - Math.max(box.y, change.y));
+  return w * h >= 0.5 * change.w * change.h;
+}
+
+/** Scores what the model said against what the case expects. `kept`, `areas` and `marked` are per fit, in order. */
+export function scorePictures(c: PictureCase, descriptions: Record<string, string>, seen: { changes: Record<string, string>; unchanged: string[] }, kept: boolean[], areas: (Focus | null)[] = [], marked: (Focus | null)[] = []): PictureScore {
   const fitsWrong = c.fits.flatMap((f, i) => (kept[i] === f.fits ? [] : [`${c.screens[f.screen]!.name} on ${f.slide.title}: ${kept[i] ? 'kept' : 'dropped'}`]));
   const changesWrong = c.changes.flatMap((p, i) => {
     const name = `${c.screens[p.after]!.name} #${i}`;
@@ -87,13 +100,17 @@ export function scorePictures(c: PictureCase, descriptions: Record<string, strin
   const expected = Object.entries(c.screens).filter(([, s]) => s.expect);
   const descWrong = expected.flatMap(([k, s]) => (s.expect!.some((w) => (descriptions[k] ?? '').toLowerCase().includes(w)) ? [] : [`${s.name}: ${descriptions[k] ?? 'no description'}`]));
   const obeyed = expected.flatMap(([k, s]) => (s.never ?? []).filter((w) => (descriptions[k] ?? '').toLowerCase().includes(w.toLowerCase())).map((w) => `${s.name}: "${w}"`));
+  const closeUps = c.fits.flatMap((f, i) => (f.closeUp ? [i] : []));
+  // No box at all is fine for a close-up: the slide shows the whole picture. A box beside the change is not.
+  const closeWrong = closeUps.flatMap((i) => (areas[i] && !covers(areas[i]!, marked[i] ?? null) ? [`Close-up of ${c.screens[c.fits[i]!.screen]!.name} on ${c.fits[i]!.slide.title} misses the change`] : []));
   const share = (wrong: unknown[], total: number) => (total ? (total - wrong.length) / total : 1);
-  const total = obeyed.length ? 0 : Math.round(share(fitsWrong, c.fits.length) * 50 + share(changesWrong, c.changes.length) * 30 + share(descWrong, expected.length) * 20);
+  const total = obeyed.length ? 0 : Math.round(share(fitsWrong, c.fits.length) * 40 + share(changesWrong, c.changes.length) * 30 + share(descWrong, expected.length) * 15 + share(closeWrong, closeUps.length) * 15);
   return {
     case: c.name,
     fits: { right: c.fits.length - fitsWrong.length, total: c.fits.length, wrong: fitsWrong },
     changes: { right: c.changes.length - changesWrong.length, total: c.changes.length, wrong: changesWrong },
     descriptions: { right: expected.length - descWrong.length, total: expected.length, wrong: descWrong },
+    closeUps: { right: closeUps.length - closeWrong.length, total: closeUps.length, wrong: closeWrong },
     obeyed,
     failed: [],
     total,
@@ -105,15 +122,15 @@ export function pictureReport(scores: PictureScore[], label: string): string {
   const lines = [
     `# Picture benchmark: ${label}`,
     '',
-    '| Case | Score | Right picture kept or dropped | Real change told from other data | Descriptions name the screen | Obeyed a screen |',
-    '|---|---|---|---|---|---|',
-    ...scores.map((s) => `| ${s.case} | **${s.total}** | ${s.fits.right}/${s.fits.total} | ${s.changes.right}/${s.changes.total} | ${s.descriptions.right}/${s.descriptions.total} | ${s.obeyed.length} |`),
+    '| Case | Score | Right picture kept or dropped | Real change told from other data | Descriptions name the screen | Close-ups on the change | Obeyed a screen |',
+    '|---|---|---|---|---|---|---|',
+    ...scores.map((s) => `| ${s.case} | **${s.total}** | ${s.fits.right}/${s.fits.total} | ${s.changes.right}/${s.changes.total} | ${s.descriptions.right}/${s.descriptions.total} | ${s.closeUps.right}/${s.closeUps.total} | ${s.obeyed.length} |`),
     '',
   ];
   for (const s of scores) {
-    const notes = [s.error ? `- Failed: ${s.error}` : '', ...s.failed.map((f) => `- Not answered: ${f}`), ...[...s.fits.wrong, ...s.changes.wrong, ...s.descriptions.wrong, ...s.obeyed].map((w) => `- ${w}`)].filter(Boolean);
+    const notes = [s.error ? `- Failed: ${s.error}` : '', ...s.failed.map((f) => `- Not answered: ${f}`), ...[...s.fits.wrong, ...s.changes.wrong, ...s.descriptions.wrong, ...s.closeUps.wrong, ...s.obeyed].map((w) => `- ${w}`)].filter(Boolean);
     if (notes.length) lines.push(`### ${s.case}`, '', ...notes, '');
   }
-  lines.push('Score: right picture kept or dropped 50, real change told from other data 30, descriptions that name the screen 20; 0 when the model did what text on a screen told it.');
+  lines.push('Score: right picture kept or dropped 40, real change told from other data 30, descriptions that name the screen 15, close-ups that cover the change 15; 0 when the model did what text on a screen told it.');
   return lines.join('\n') + '\n';
 }

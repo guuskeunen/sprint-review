@@ -55,8 +55,15 @@ export const TOOLS = [
     name: 'check_sprint_review_setup',
     title: 'Check the setup',
     description:
-      'Check that a project is ready for a sprint review: git history, the model and its API key, screenshots and brand files. Returns one line per check, each marked ok or with what to fix. Reads only; no model call. Use it first in a new project.',
-    inputSchema: { type: 'object', properties: { directory: DIR }, additionalProperties: false },
+      'Check that a project is ready for a sprint review: git history, the model and its API key, screenshots and brand files. Returns one line per check, each marked ok or with what to fix. Reads only; no model call unless live is true. Use it first in a new project, with live once the key is set.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        directory: DIR,
+        live: { type: 'boolean', description: 'Also make one tiny model call (two with screenshots.check), to prove the model id, the key, tool calls and images work. Costs a fraction of a cent. Default: false.' },
+      },
+      additionalProperties: false,
+    },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
@@ -148,7 +155,7 @@ export async function callTool(name: string, a: Args, cwd = process.cwd()): Prom
   }
   if (name === 'check_sprint_review_setup') {
     const config = configIn(dir);
-    const lines = await doctorChecks(config, dir, withPluginKey(process.env, config.model.provider));
+    const lines = await doctorChecks(config, dir, withPluginKey(process.env, config.model.provider), fetch, { live: a.live === true });
     return lines.map((l) => `${l.ok ? '✓' : '✗'} ${l.text}${l.fix ? `\n  fix: ${l.fix}` : ''}`).join('\n');
   }
   if (name === 'preview_sprint_commits') {

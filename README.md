@@ -110,7 +110,7 @@ sprint-review render sprint-reviews/2026-11-16/review.json # rebuild after a han
 sprint-review --pptx --slack                          # also PowerPoint, and post to Slack
 sprint-review --no-edit                               # don't open the deck and editor afterwards
 sprint-review capture                                 # photograph your staging pages
-sprint-review doctor                                  # check the setup
+sprint-review doctor --live                           # check the setup, and try the model once
 ```
 
 → **[Getting started guide](https://github.com/guuskeunen/sprint-review/blob/main/docs/getting-started.md)**

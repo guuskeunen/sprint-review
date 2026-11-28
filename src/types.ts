@@ -101,6 +101,8 @@ export interface WrittenTheme {
   icon: string;
   /** The label of the screenshot the model chose, or null. */
   screen: string | null;
+  /** Where on that screenshot the change is, when the model looked: the slide shows a close-up of it. */
+  screenArea?: Focus;
   device: Device;
   value: string | null;
   /** The slide's title: one full sentence that says what a user can do or notices now. */

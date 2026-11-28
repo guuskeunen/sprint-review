@@ -7,7 +7,11 @@ import type { Config, TrackerConfig } from '../config.ts';
 import { githubToken } from '../git/github.ts';
 import { jiraAccess } from '../issues/jira.ts';
 import { History } from '../git/history.ts';
-import { bedrockAuth, isLocal, keyEnvFor, PRESETS } from '../ai/providers.ts';
+import { bedrockAuth, clientFor, isLocal, keyEnvFor, PRESETS } from '../ai/providers.ts';
+import { ModelError, refusesTools, type ModelClient, type ModelRequest } from '../ai/model.ts';
+import { forModel } from '../ai/pictures.ts';
+import { dollars, priceOf } from '../ai/costs.ts';
+import sharp from 'sharp';
 import { brandFromWebsite, isWebsite } from '../brand/website.ts';
 
 export interface DoctorLine {
@@ -16,8 +20,13 @@ export interface DoctorLine {
   fix?: string;
 }
 
+export interface DoctorOptions {
+  /** Also make one or two tiny model calls (a fraction of a cent), to prove the model answers. */
+  live?: boolean;
+}
+
 /** Everything that has to be right before generate can work, as a list the CLI and the MCP server both show. */
-export async function doctorChecks(config: Config, cwd = process.cwd(), env = process.env, fetchImpl: typeof fetch = fetch): Promise<DoctorLine[]> {
+export async function doctorChecks(config: Config, cwd = process.cwd(), env = process.env, fetchImpl: typeof fetch = fetch, options: DoctorOptions = {}): Promise<DoctorLine[]> {
   const lines: DoctorLine[] = [];
   const add = (ok: boolean, text: string, fix?: string) => lines.push({ ok, text, ...(ok || !fix ? {} : { fix }) });
   // The sprint a review would cover now, in every repository: a shallow clone that reaches back far enough is fine.
@@ -99,6 +108,7 @@ export async function doctorChecks(config: Config, cwd = process.cwd(), env = pr
       }
     }
   }
+  if (options.live) lines.push(...(await liveChecks(config, env, fetchImpl)));
   if (config.slack) add(!!env.SLACK_WEBHOOK_URL, 'SLACK_WEBHOOK_URL is set', 'Create an incoming webhook in Slack and export SLACK_WEBHOOK_URL=...');
   if (config.github.pullRequests === 'on') add(!!token, 'GITHUB_TOKEN is set for pull requests', 'Export GITHUB_TOKEN, or set github.pullRequests: auto.');
   lines.push(...issueChecks(config, env));
@@ -174,4 +184,97 @@ async function compatibleKey(provider: 'openai' | 'openrouter' | 'gemini' | 'mis
 
 function rejected(label: string, keyEnv: string): DoctorLine {
   return { ok: false, text: `${label} rejects ${keyEnv}`, fix: 'The key is wrong, revoked or from another account. An MCP server reads the key from the environment it was started in (or the key you gave the Claude Code plugin); restart the client after changing it.' };
+}
+
+/** The test answers are a few words; the limit leaves room for a thinking model's short thought. */
+const LIVE_TOKENS = 512;
+
+const PING_TOOL = {
+  name: 'setup_check',
+  description: 'Confirms that the model answers through a tool.',
+  input_schema: { type: 'object', properties: { ok: { type: 'boolean', description: 'Always true.' } }, required: ['ok'], additionalProperties: false },
+};
+
+const COLORS = ['red', 'green', 'blue', 'white', 'black'];
+const COLOR_TOOL = {
+  name: 'picture_color',
+  description: 'The color that fills the picture.',
+  input_schema: { type: 'object', properties: { color: { type: 'string', enum: COLORS } }, required: ['color'], additionalProperties: false },
+};
+
+/**
+ * doctor --live: the calls a real run makes, as small as they get. One tool call proves the model
+ * id, the key and tool calls; with screenshots.check on, one 64x64 picture proves the model reads
+ * images. The configured model only, without the fallback, so a wrong id can't hide behind it.
+ */
+async function liveChecks(config: Config, env: NodeJS.ProcessEnv = process.env, fetchImpl: typeof fetch = fetch): Promise<DoctorLine[]> {
+  const name = config.model.name;
+  const free = isLocal(config.model.provider);
+  let client: ModelClient;
+  try {
+    client = clientFor({ ...config.model, fallback: null }, env, fetchImpl);
+  } catch (e) {
+    return [{ ok: false, text: `Live check: ${name} could not be called`, fix: (e as Error).message }];
+  }
+  const lines: DoctorLine[] = [];
+  const ask = async (request: Omit<ModelRequest, 'maxTokens' | 'system'>) => {
+    const started = Date.now();
+    const answer = await client.ask({ system: 'You check that a tool works. Answer through the tool, in as few tokens as you can.', maxTokens: LIVE_TOKENS, ...request });
+    const seconds = ((Date.now() - started) / 1000).toFixed(1);
+    const price = free ? null : priceOf(config.model, answer.model, new Date().toISOString().slice(0, 10));
+    const cost = free ? 'free' : price ? `cost ${dollars((answer.usage.input * price.input + answer.usage.output * price.output) / 1_000_000)}` : 'a fraction of a cent';
+    return { answer, how: `${seconds} s, ${cost}` };
+  };
+  try {
+    const { answer, how } = await ask({ tool: PING_TOOL, messages: ['Call the tool with ok set to true.'] });
+    if (answer.toolInput?.ok === undefined) {
+      lines.push({ ok: false, text: `Live check: ${name} answered, but not through the tool (${how})`, fix: 'Use a model that supports tool calls (function calling), or set model.mode: json.' });
+      return lines;
+    }
+    lines.push({ ok: true, text: `Live check: ${answer.model} answers through the tool (${how})` });
+  } catch (e) {
+    lines.push(liveFailure(config, e, 'tool'));
+    return lines;
+  }
+  if (config.screenshots.source === 'none' || !config.screenshots.check) return lines;
+  const notImages = 'Use a model that reads images, or set screenshots.check: false to let it choose pictures by name only.';
+  try {
+    const red = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#ff0000' } }).png().toBuffer();
+    const { answer, how } = await ask({ tool: COLOR_TOOL, images: [await forModel(red)], messages: ['Which color fills this picture?'] });
+    const color = answer.toolInput?.color;
+    lines.push(color === 'red'
+      ? { ok: true, text: `Live check: ${answer.model} reads images (${how})` }
+      : { ok: false, text: `Live check: ${answer.model} called a red picture ${typeof color === 'string' ? color : 'nothing'}: it doesn't seem to read images (${how})`, fix: notImages });
+  } catch (e) {
+    lines.push(liveFailure(config, e, 'image'));
+  }
+  return lines;
+}
+
+/** What a failed live call means, in the words of the fix: the status and text the clients put in their errors. */
+function liveFailure(config: Config, e: unknown, call: 'tool' | 'image'): DoctorLine {
+  const message = e instanceof Error ? e.message : String(e);
+  const status = Number(/ API (\d{3})/.exec(message)?.[1] ?? 0);
+  const name = config.model.name;
+  const keyEnv = keyEnvFor(config.model.provider);
+  const short = message.replace(/\s+/g, ' ').slice(0, 200);
+  if (status === 401 || status === 403 || /invalid.{0,10}api.?key|api key not valid|API_KEY_INVALID|unauthorized/i.test(message)) {
+    return { ok: false, text: `Live check: the key was rejected (${short})`, fix: `Check ${keyEnv ?? 'the credentials'}: the key is wrong, revoked or from another account. An MCP server reads the key from the environment it was started in; restart the client after changing it.` };
+  }
+  if (status === 404 || /model.{0,40}(not found|does not exist|not exist|unknown|invalid)|(unknown|invalid) model|model_not_found/i.test(message)) {
+    return { ok: false, text: `Live check: the provider doesn't know the model ${name}`, fix: 'Check model.name in the config: use the exact id the provider lists (a preview model often ends in -preview, such as gemini-3.1-pro-preview).' };
+  }
+  if (status === 429 || /rate.?limit|quota|RESOURCE_EXHAUSTED/i.test(message)) {
+    return { ok: false, text: `Live check: rate limit or quota reached for ${name}`, fix: 'Wait a minute and try again. If it stays, check the plan, billing or quota of the account behind the key.' };
+  }
+  if (call === 'image') {
+    return { ok: false, text: `Live check: ${name} could not read a picture (${short})`, fix: 'Use a model that reads images, or set screenshots.check: false to let it choose pictures by name only.' };
+  }
+  if (refusesTools(message)) {
+    return { ok: false, text: `Live check: ${name} takes no tool calls`, fix: 'Use a model that supports tool calls (function calling), or set model.mode: json.' };
+  }
+  if (e instanceof ModelError && /cut off/.test(message)) {
+    return { ok: true, text: `Live check: ${name} answers, but thought past ${LIVE_TOKENS} tokens before calling the tool; real runs get model.maxTokens` };
+  }
+  return { ok: false, text: `Live check: ${name} failed (${short})`, fix: 'Check the network and the provider\'s status page, then run doctor --live again.' };
 }

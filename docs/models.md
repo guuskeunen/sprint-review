@@ -110,6 +110,8 @@ Gemini is asked to think at low effort: its thinking counts against `maxTokens`,
 export GEMINI_API_KEY=...
 ```
 
+Use the exact id Google lists: preview models end in `-preview` (`gemini-3.1-pro-preview`, not `gemini-3.1-pro`). `sprint-review doctor --live` tries the model once for a fraction of a cent, so a wrong id shows before a run.
+
 ### Mistral
 
 ```yaml
@@ -131,7 +133,7 @@ OLLAMA_CONTEXT_LENGTH=32768 ollama serve     # a large context window matters
 model: { provider: ollama, name: "qwen3:32b" }
 ```
 
-No key needed. Run `sprint-review doctor` to check that Ollama answers and the model is there.
+No key needed. Run `sprint-review doctor` to check that Ollama answers and the model is there, and `doctor --live` to check that it answers through the tool and, with `screenshots.check`, reads images.
 
 ### LM Studio (local)
 
