@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { basename, dirname } from 'node:path';
 import { startServer, repoOf, requestConfig } from '../../src/surfaces/server.ts';
-import { demoRepo, FakeModel } from '../helpers.ts';
+import { demoRepo, fakeGitHub, FakeModel } from '../helpers.ts';
+import { readSprint } from '../../src/review/sprint.ts';
+import { openHistory } from '../../src/git/remote.ts';
 
 const TOKEN = 'test-token-123';
 const body = (repo: string, extra: Record<string, unknown> = {}) => ({ repo, since: '2026-11-03', until: '2026-11-16', config: { product: { name: 'Spoke', description: 'a bike repair app' } }, ...extra });
@@ -90,4 +92,15 @@ test('clear answers for bad input and for a sprint without commits', async () =>
     assert.match(((await empty.json()) as { error: string }).error, /No commits found/);
     assert.equal((await call('/reviews/00000000-0000-0000-0000-000000000000')).status, 404);
   });
+});
+
+test('a GitHub URL in a request is a repository read through the API, with no clone on the server', async () => {
+  const config = requestConfig(body('github.com/acme/spoke'), { configFile: null, reposRoot: null });
+  assert.equal(config.repo, 'https://github.com/acme/spoke');
+  assert.ok(openHistory(config.repo, null).remote);
+  const { fetch, calls } = fakeGitHub(demoRepo());
+  const sprint = await readSprint(config, { kind: 'dates', from: '2026-11-03', until: '2026-11-16' }, { fetch });
+  assert.ok(sprint.history.remote);
+  assert.ok(sprint.commits.some((c) => c.subject.startsWith('feat(customers)')));
+  assert.ok(calls.length > 0 && calls.every((c) => c.url.startsWith('https://api.github.com/repos/acme/spoke')));
 });

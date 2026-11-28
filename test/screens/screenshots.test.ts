@@ -28,13 +28,13 @@ test('the dark deck compares the dark pair where both ends have one, and never m
   const dir = folders();
   const config = normalize({ screenshots: { source: 'folder', before: 'before', after: 'after' } }, dir);
   const open = (scheme: 'light' | 'dark') => screens(config.screenshots, dir, new History(dir), { kind: 'dates', from: '2026-11-01', until: '2026-11-14' }, { phone: 'phone', desktop: 'desktop' }, scheme);
-  const [light] = await open('light').changed();
-  const [dark] = await open('dark').changed();
+  const [light] = await (await open('light')).changed();
+  const [dark] = await (await open('dark')).changed();
   assert.equal(light!.name, 'Planner');
   assert.equal(dark!.name, 'Planner');
   assert.ok(!light!.after.equals(dark!.after), 'the dark deck got the dark pictures');
-  assert.equal((await open('dark').changed()).length, 1, 'the customer page has no dark picture at the start: no comparison');
-  const picture = open('dark').picture('customer-page', 'desktop');
+  assert.equal((await (await open('dark')).changed()).length, 1, 'the customer page has no dark picture at the start: no comparison');
+  const picture = (await open('dark')).picture('customer-page', 'desktop');
   assert.ok(picture?.equals(await import('node:fs').then((fs) => fs.readFileSync(join(dir, 'after', 'customer-page-desktop-dark.png')))), 'a single picture prefers dark');
 });
 
@@ -48,6 +48,6 @@ test('a phone picture of a screen whose desktop picture changed too gets no slid
     copyFileSync(fixture(`planner-desktop.${side}`), join(dir, side, 'customer-page-phone.png'));
   }
   const config = normalize({ screenshots: { source: 'folder', before: 'before', after: 'after' } }, dir);
-  const changed = await screens(config.screenshots, dir, new History(dir), { kind: 'dates', from: '2026-11-01', until: '2026-11-14' }, { phone: 'phone', desktop: 'desktop' }).changed();
+  const changed = await (await screens(config.screenshots, dir, new History(dir), { kind: 'dates', from: '2026-11-01', until: '2026-11-14' }, { phone: 'phone', desktop: 'desktop' })).changed();
   assert.deepEqual(changed.map((s) => `${s.key} ${s.device}`).sort(), ['customer-page phone', 'planner desktop']);
 });

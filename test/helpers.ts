@@ -62,6 +62,26 @@ export function demoRepo(): string {
   return dir;
 }
 
+/** A second repository for a review over several: the bike shop's API, with three commits in the sprint and one before it. */
+export function backendRepo(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'sprint-review-backend-'));
+  const git = (args: string[], date?: string) =>
+    execFileSync('git', args, { cwd: dir, stdio: 'pipe', env: { ...process.env, GIT_AUTHOR_NAME: 'Api', GIT_AUTHOR_EMAIL: 'api@example.test', GIT_COMMITTER_NAME: 'Api', GIT_COMMITTER_EMAIL: 'api@example.test', ...(date ? { GIT_AUTHOR_DATE: `${date}T09:00:00Z`, GIT_COMMITTER_DATE: `${date}T09:00:00Z` } : {}) } });
+  git(['init', '-q', '-b', 'main']);
+  for (const [date, file, message] of [
+    ['2026-10-01', 'api/server.ts', 'feat: first version of the API'],
+    ['2026-11-05', 'api/sms.ts', 'feat(sms): send a text message when a repair is done'],
+    ['2026-11-10', 'api/stock.ts', 'feat(stock): parts stock per branch'],
+    ['2026-11-12', 'docs/api.md', 'docs: describe the stock endpoint'],
+  ] as const) {
+    mkdirSync(dirname(join(dir, file)), { recursive: true });
+    writeFileSync(join(dir, file), `// ${message}\n`);
+    git(['add', '-A']);
+    git(['commit', '-q', '-m', message], date);
+  }
+  return dir;
+}
+
 /** A model that answers like a good writer, using the real hashes from the commit log it is sent. */
 export class FakeModel implements ModelClient {
   requests: ModelRequest[] = [];
@@ -186,3 +206,93 @@ export class FakeModel implements ModelClient {
 
 /** A complete review to render, edit and check (test/fixtures/sample-review.json, once the demo deck's content). */
 export const sample = (): Review => JSON.parse(readFileSync(new URL('./fixtures/sample-review.json', import.meta.url), 'utf8')) as Review;
+
+/** A request the fake GitHub API answered: its URL and whether it carried a token. */
+export interface GitHubCall {
+  url: string;
+  token: string | null;
+  accept: string;
+}
+
+/**
+ * A fake GitHub REST API (fetch) that answers from a local git repository, the way GitHub would
+ * for owner/name: commits (with since, until, sha, path and pages), one commit with its files (and
+ * a patch, which must never be kept), refs as hashes, compare, contents and pull requests (none).
+ */
+export function fakeGitHub(dir: string, repo = 'acme/spoke'): { fetch: typeof fetch; calls: GitHubCall[] } {
+  const calls: GitHubCall[] = [];
+  const git = (args: string[]) => {
+    try {
+      return execFileSync('git', args, { cwd: dir, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
+    } catch {
+      return null;
+    }
+  };
+  const text = (args: string[]) => git(args)?.toString('utf8') ?? null;
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  const notFound = () => json({ message: 'Not Found' }, 404);
+  const commitsOf = (args: string[]) =>
+    (text(['log', '--format=%H%x1f%P%x1f%aI%x1f%cI%x1f%B%x1e', ...args]) ?? '')
+      .split('\x1e')
+      .map((r) => r.replace(/^\n/, ''))
+      .filter(Boolean)
+      .map((r) => {
+        const [sha = '', parents = '', authored = '', committed = '', message = ''] = r.split('\x1f');
+        return { sha, parents: parents.split(' ').filter(Boolean).map((p) => ({ sha: p })), commit: { message: message.trim(), author: { date: authored }, committer: { date: committed } } };
+      });
+  const paged = <T,>(list: T[], q: URLSearchParams) => {
+    const per = Number(q.get('per_page') ?? 30);
+    const page = Number(q.get('page') ?? 1);
+    return list.slice((page - 1) * per, page * per);
+  };
+  const answer = (path: string, q: URLSearchParams, accept: string): Response => {
+    if (path === '') return json({ full_name: repo });
+    if (path === '/commits') {
+      const args = [...(q.get('since') ? [`--since=${q.get('since')}`] : []), ...(q.get('until') ? [`--until=${q.get('until')}`] : []), q.get('sha') ?? 'HEAD', ...(q.get('path') ? ['--', q.get('path')!] : [])];
+      return json(paged(commitsOf(args), q));
+    }
+    let m = /^\/commits\/([^/]+)\/pulls$/.exec(path);
+    if (m) return json([]);
+    m = /^\/commits\/([^/]+)$/.exec(path);
+    if (m) {
+      const sha = text(['rev-parse', '--verify', '--quiet', `${decodeURIComponent(m[1]!)}^{commit}`])?.trim();
+      if (!sha) return json({ message: 'No commit found' }, 422);
+      if (accept === 'application/vnd.github.sha') return new Response(sha);
+      const files = (text(['show', '--name-only', '--format=', sha]) ?? '').split('\n').filter(Boolean);
+      return json({ ...commitsOf(['-1', sha])[0], files: files.map((filename) => ({ filename, patch: '@@ -1 +1 @@ secret code' })) });
+    }
+    m = /^\/compare\/(.+)\.\.\.(.+)$/.exec(path);
+    if (m) {
+      const [from, to] = [decodeURIComponent(m[1]!), decodeURIComponent(m[2]!)];
+      if (!text(['rev-parse', '--verify', '--quiet', from]) || !text(['rev-parse', '--verify', '--quiet', to])) return notFound();
+      const all = commitsOf(['--reverse', `${from}..${to}`]);
+      const files = (text(['diff', '--name-only', `${from}...${to}`]) ?? '').split('\n').filter(Boolean);
+      return json({ total_commits: all.length, commits: paged(all, q), files: files.map((filename) => ({ filename, patch: 'secret code' })) });
+    }
+    m = /^\/contents\/(.*)$/.exec(path);
+    if (m) {
+      const file = decodeURIComponent(m[1]!);
+      const ref = q.get('ref') ?? 'HEAD';
+      if (accept === 'application/vnd.github.raw+json') {
+        const data = git(['show', `${ref}:${file}`]);
+        return data ? new Response(new Uint8Array(data)) : notFound();
+      }
+      const listing = text(['ls-tree', ref, `${file}/`]);
+      if (!listing) return notFound();
+      return json(listing.split('\n').filter(Boolean).map((l) => {
+        const [meta = '', p = ''] = l.split('\t');
+        return { type: meta.split(' ')[1] === 'tree' ? 'dir' : 'file', path: p };
+      }));
+    }
+    return notFound();
+  };
+  const fake = (async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    calls.push({ url: url.toString(), token: headers.authorization ?? null, accept: headers.accept ?? '' });
+    const prefix = `/repos/${repo}`;
+    if (url.hostname !== 'api.github.com' || !url.pathname.startsWith(prefix)) return notFound();
+    return answer(url.pathname.slice(prefix.length), url.searchParams, headers.accept ?? '');
+  }) as unknown as typeof fetch;
+  return { fetch: fake, calls };
+}

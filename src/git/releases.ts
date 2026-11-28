@@ -1,4 +1,4 @@
-import type { History } from './history.ts';
+import type { RepoHistory } from './history.ts';
 
 /** One released version with its notes, grouped by section ("Features", "Bug Fixes"). */
 export interface Release {
@@ -21,15 +21,16 @@ const BODY_CHARS = 4000;
 export const NOTES_CHARS = 6000;
 
 /** The first of the files that exists at a revision, or null. */
-export function findChangelog(history: History, revision: string | null, files: string[] | null): string | null {
+export async function findChangelog(history: RepoHistory, revision: string | null, files: string[] | null): Promise<string | null> {
   if (!revision || !files) return null;
-  return files.find((f) => history.show(revision, f) !== null) ?? null;
+  for (const f of files) if ((await history.show(revision, f)) !== null) return f;
+  return null;
 }
 
 /** The versions of the changelog file at a revision (the end of the range), newest first as written. */
-export function changelogReleases(history: History, revision: string | null, files: string[] | null): Release[] {
-  const file = findChangelog(history, revision, files);
-  const text = file && revision ? history.show(revision, file)?.toString('utf8') : null;
+export async function changelogReleases(history: RepoHistory, revision: string | null, files: string[] | null): Promise<Release[]> {
+  const file = await findChangelog(history, revision, files);
+  const text = file && revision ? (await history.show(revision, file))?.toString('utf8') : null;
   return text ? parseChangelog(text) : [];
 }
 

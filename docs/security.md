@@ -21,9 +21,14 @@ A one-page answer for whoever has to approve sprint-review: what it reads, what 
 | The Linear API | Title, description and labels of the issues named by key (`ENG-123`) | Only with `issues.linear` on, with `LINEAR_API_KEY` |
 | Your Jira site | Summary, description and labels of the issues named by key | Only with `issues.jira` on, at `JIRA_BASE_URL` with `JIRA_EMAIL` and `JIRA_API_TOKEN` |
 | The GitHub API | Tag, date and notes of the releases published in the sprint, without drafts | The same, with `github.releases` |
+| The GitHub API, for a repository URL | Instead of a checkout: the same commit text and changed file names, and the roadmap, feedback file and screenshot files in git | Only when `repo` (or an entry of `repos`) is a GitHub URL |
 | A usage file | The numbers you put in it | When `usage` is set |
 
 It needs **read access** to the repository only. It writes nothing to git and never pushes.
+
+### A repository read through the GitHub API
+
+With a GitHub URL as `repo`, there is no checkout: it reads the repository with `GET` requests to `api.github.com` only. The token comes from `GITHUB_TOKEN` or `GH_TOKEN` and needs read access to the repository's **contents** (a fine-grained token with *Contents: read*; add *Pull requests: read* for the pull request text; for a classic token, `repo` for a private repository, none for a public one). The token goes only in the `Authorization` header to `api.github.com`, never in a URL, a log line or an error message. GitHub's answer about a commit includes its diff; only the file names are kept, and the diff is dropped right away, so the same commit text and file names go to the model as from a checkout. File contents are read for the roadmap, the feedback file and the screenshots, as from a checkout. Every request has a timeout, and listings stop at a hard cap (30 pages of commits, 300 commits with file names).
 
 ## What it sends, and where
 

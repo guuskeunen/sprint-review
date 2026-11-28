@@ -1,11 +1,12 @@
 import { loadPlaywright } from '../screens/capture.ts';
-import { missedWork, onBranch, sprintRange } from '../review/generate.ts';
+import { sprintRange } from '../review/generate.ts';
+import { missedWork, sourcesOf } from '../review/sprint.ts';
 import { existsSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import type { Config, TrackerConfig } from '../config.ts';
 import { githubToken } from '../git/github.ts';
 import { jiraAccess } from '../issues/jira.ts';
-import { History } from '../git/history.ts';
+import { History, type RepoHistory } from '../git/history.ts';
 import { findChangelog } from '../git/releases.ts';
 import { bedrockAuth, clientFor, isLocal, keyEnvFor, PRESETS } from '../ai/providers.ts';
 import { ModelError, refusesTools, type ModelClient, type ModelRequest } from '../ai/model.ts';
@@ -29,18 +30,27 @@ export interface DoctorOptions {
 export async function doctorChecks(config: Config, cwd = process.cwd(), env = process.env, fetchImpl: typeof fetch = fetch, options: DoctorOptions = {}): Promise<DoctorLine[]> {
   const lines: DoctorLine[] = [];
   const add = (ok: boolean, text: string, fix?: string) => lines.push({ ok, text, ...(ok || !fix ? {} : { fix }) });
+  // The sprint a review would cover now, in every repository: a shallow clone that reaches back far enough is fine.
+  const token = githubToken(env);
+  let sources: ReturnType<typeof sourcesOf> = [];
   try {
-    // The sprint a review would cover now: a shallow clone that reaches back far enough is fine.
-    const history = new History(config.repo);
-    const range = onBranch(sprintRange(config.sprint.days), config, history);
-    history.assertUsable(range);
-    const at = range.kind === 'dates' && range.at ? `, sprint read on ${range.at}` : '';
-    add(true, `Git history readable in ${relative(cwd, config.repo) || '.'}${at}`);
-    add(true, releaseNotesLine(config, history, range.kind === 'dates' ? (range.at ?? 'HEAD') : 'HEAD', env));
-    const missed = missedWork(range, config, history);
-    if (missed) add(false, missed.replace(/ Pass --to.*$/, ''), 'Set sprint.branch in the config, or pass --to with that branch.');
+    sources = sourcesOf(config, sprintRange(config.sprint.days), { token, fetch: fetchImpl });
   } catch (e) {
-    add(false, (e as Error).message, 'Run inside a git repository, or set repo in the config.');
+    add(false, (e as Error).message);
+  }
+  for (const { history, range, name } of sources) {
+    try {
+      await history.assertUsable(range);
+      const at = range.kind === 'dates' && range.at ? `, sprint read on ${range.at}` : '';
+      const where = history.remote ? `${history.label} through the GitHub API${token ? '' : ' (no GITHUB_TOKEN: public repositories only, with a low rate limit)'}` : relative(cwd, history.label) || '.';
+      add(true, `Git history readable in ${name ? `${name}, ` : ''}${where}${at}`);
+      // Release notes come from the first repository only.
+      if (history === sources[0]!.history) add(true, await releaseNotesLine(config, history, history.remote ? ((await history.ends(range)).end ?? 'HEAD') : range.kind === 'dates' ? (range.at ?? 'HEAD') : 'HEAD', env));
+      const missed = history instanceof History ? missedWork(range, config, history) : null;
+      if (missed) add(false, missed.replace(/ Pass --to.*$/, ''), 'Set sprint.branch in the config, or pass --to with that branch.');
+    } catch (e) {
+      add(false, (e as Error).message, history.remote ? 'Check the repository URL, and that GITHUB_TOKEN can read its contents.' : 'Run inside a git repository, or set repo in the config.');
+    }
   }
   const s = config.screenshots;
   if (s.source === 'folder') add(existsSync(resolve(config.root, s.before)) && existsSync(resolve(config.root, s.after)), 'Screenshot folders exist', 'Check screenshots.before and screenshots.after.');
@@ -103,7 +113,6 @@ export async function doctorChecks(config: Config, cwd = process.cwd(), env = pr
   }
   if (options.live) lines.push(...(await liveChecks(config, env, fetchImpl)));
   if (config.slack) add(!!env.SLACK_WEBHOOK_URL, 'SLACK_WEBHOOK_URL is set', 'Create an incoming webhook in Slack and export SLACK_WEBHOOK_URL=...');
-  const token = githubToken(env);
   if (config.github.pullRequests === 'on') add(!!token, 'GITHUB_TOKEN is set for pull requests', 'Export GITHUB_TOKEN, or set github.pullRequests: auto.');
   lines.push(...issueChecks(config, env));
   const major = Number(process.versions.node.split('.')[0]);
@@ -112,10 +121,10 @@ export async function doctorChecks(config: Config, cwd = process.cwd(), env = pr
 }
 
 /** Where release notes come from: the changelog file found, and whether GitHub releases are read. */
-function releaseNotesLine(config: Config, history: History, revision: string, env: NodeJS.ProcessEnv): string {
-  const file = findChangelog(history, revision, config.changelog);
+async function releaseNotesLine(config: Config, history: RepoHistory, revision: string, env: NodeJS.ProcessEnv): Promise<string> {
+  const file = await findChangelog(history, revision, config.changelog);
   const changelog = config.changelog === null ? 'changelog off' : file ? `changelog ${file}` : `no changelog (looked for ${config.changelog.join(', ')})`;
-  const token = env.GITHUB_TOKEN || env.GH_TOKEN;
+  const token = githubToken(env);
   const g = config.github.releases;
   const releases = g === 'off' ? 'GitHub releases off' : g === 'on' || token ? 'GitHub releases on' : 'GitHub releases off (no GITHUB_TOKEN)';
   return `Release notes: ${changelog}, ${releases}`;

@@ -1,6 +1,8 @@
-export { loadConfig, normalize, AUDIENCES, ConfigError, type Config, type ScreenshotConfig, type CaptureConfig, type Area } from './config.ts';
+export { loadConfig, normalize, AUDIENCES, ConfigError, type Config, type RepoConfig, type ScreenshotConfig, type CaptureConfig, type Area } from './config.ts';
 export { generate, render, resolvedBrand, sprintRange, NothingToReview, type Generated, type GenerateOptions } from './review/generate.ts';
-export { History, GitError, type Range } from './git/history.ts';
+export { History, GitError, type Range, type RepoHistory } from './git/history.ts';
+export { GitHubHistory, openHistory, githubUrl } from './git/remote.ts';
+export { readSprint, type Sprint, type Source } from './review/sprint.ts';
 export { AnthropicClient, OpenAIClient, extractJson, ModelError, type ModelClient, type ModelRequest, type ModelAnswer, type ToolSpec, type Usage } from './ai/model.ts';
 export { write, parse, clean, WriterError } from './ai/writer.ts';
 export { compareScreens } from './screens/compare.ts';

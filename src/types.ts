@@ -12,6 +12,8 @@ export interface Commit {
   pullRequest?: { number: number; title: string; body: string; branch?: string };
   /** The issues the commit or its pull request closes or mentions, from GitHub, Linear or Jira. */
   issues?: Issue[];
+  /** The repository's name, when the review reads several (repos in the config). */
+  repo?: string;
 }
 
 /** An issue from a tracker: what problem the work solved, in the words of whoever asked. */

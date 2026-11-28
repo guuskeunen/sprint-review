@@ -70,3 +70,9 @@ test('under the hood is one change per point, and the questions are ones the aud
   const system = writerSystem(normalize({}, '/tmp'));
   assert.match(system, /answer from their own work/);
 });
+
+test("the repository name goes before the subject only when the review reads several, so one repository's log is unchanged", () => {
+  const one: Commit = { hash: 'abc1234', date: '2026-11-10', subject: 'feat: stock per branch', body: 'Why.', files: ['api/stock.ts'], product: true };
+  assert.equal(commitLog([one]), 'abc1234 2026-11-10 feat: stock per branch\nFiles: api/stock.ts\nWhy.');
+  assert.equal(commitLog([{ ...one, repo: 'Backend' }]), 'abc1234 2026-11-10 [Backend] feat: stock per branch\nFiles: api/stock.ts\nWhy.');
+});

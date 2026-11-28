@@ -1,18 +1,17 @@
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
 import type { Config } from '../config.ts';
-import type { ChangedScreen, Commit, Milestone, Review, ReviewScreen, ReviewTheme, UsageMetric, WrittenTheme } from '../types.ts';
-import { History, type Range } from '../git/history.ts';
+import type { ChangedScreen, Milestone, Review, ReviewScreen, ReviewTheme, UsageMetric, WrittenTheme } from '../types.ts';
+import type { Range, RepoHistory } from '../git/history.ts';
 import { rangeDays, screens as openScreens, type Screens } from '../screens/screenshots.ts';
 import { capture } from '../screens/capture.ts';
 import { write } from '../ai/writer.ts';
 import { Breaker, checkPicks, describeChanges, describePictures, type Looking, type Picture } from '../ai/pictures.ts';
 import { closeUp } from '../screens/close-ups.ts';
 import { NO_MEMORY, pictureMemory } from '../ai/picture-memory.ts';
-import { githubRepo, githubToken, wantsGithub, withPullRequests } from '../git/github.ts';
-import { withIssues } from '../issues/issues.ts';
+import { readSprint, withContext } from './sprint.ts';
 import type { ModelClient, Usage } from '../ai/model.ts';
-import { githubReleases } from '../git/github.ts';
+import { githubReleases, githubRepo, githubToken, wantsGithub } from '../git/github.ts';
 import { changelogReleases, inRange, merged, notesText, releasedVersions, type Release } from '../git/releases.ts';
 import { fill, labelsFor, longDate, shortDate } from '../deck/i18n.ts';
 import { renderDeck } from '../deck/render.ts';
@@ -25,6 +24,8 @@ import { lastTime, previousReview } from './previous.ts';
 import { fontFaces } from '../brand/fonts.ts';
 
 export class NothingToReview extends Error {}
+
+export { onBranch, missedWork } from './sprint.ts';
 
 export interface GenerateOptions {
   /** The range to cover. Default: the sprint ending today. */
@@ -72,54 +73,11 @@ function isDay(value: string): boolean {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
 }
 
-/** A date range read on the configured branch (its origin/ copy when fetched), unless the range names its own. */
-export function onBranch(range: Range, config: Config, history: History): Range {
-  if (range.kind !== 'dates' || range.at || !config.sprint.branch) return range;
-  const branch = config.sprint.branch;
-  return { ...range, at: history.exists(`origin/${branch}`) ? `origin/${branch}` : branch };
-}
-
-/**
- * Work of the sprint on a main branch that what is read lacks: a feature branch behind develop.
- * Only when no branch was chosen; null when nothing is missing.
- */
-export function missedWork(range: Range, config: Config, history: History): string | null {
-  if (range.kind !== 'dates' || range.at || config.sprint.branch) return null;
-  // The branch that misses most; on a tie, the one with the most work of the sprint (develop ahead of main).
-  let most: { ref: string; n: number; all: number } | null = null;
-  for (const ref of new Set([history.remoteDefault(), 'origin/develop', 'origin/development'])) {
-    const n = ref ? history.missingFrom(range, ref) : null;
-    if (!ref || !n) continue;
-    const all = history.countIn(range, ref);
-    if (!most || n > most.n || (n === most.n && all > most.all)) most = { ref, n, all };
-  }
-  return most ? `${most.n} commit${most.n === 1 ? '' : 's'} of this sprint on ${most.ref} ${most.n === 1 ? 'is' : 'are'} not in what is checked out. Pass --to ${most.ref}, or set sprint.branch in the config.` : null;
-}
-
 /** The sprint that ends on a day (default today): `days` days, both ends included. */
 export function sprintRange(days: number, until = today()): Extract<Range, { kind: 'dates' }> {
   const end = new Date(`${until}T00:00:00Z`);
   const start = new Date(end.getTime() - (days - 1) * 86_400_000);
   return { kind: 'dates', from: iso(start), until: iso(end) };
-}
-
-/** The commits with the pull requests and issues they came with, when those are on. Never fails a run. */
-async function withContext(commits: Commit[], config: Config, history: History, fetchImpl: typeof fetch, step: (message: string) => void): Promise<Commit[]> {
-  const token = githubToken();
-  const wantPrs = wantsGithub(config.github.pullRequests, token);
-  const wantIssues = wantsGithub(config.issues.github, token);
-  const repo = wantPrs || wantIssues ? githubRepo(history, config.github.repo) : null;
-  if (repo && wantPrs) {
-    step(`Reading pull requests from ${repo}`);
-    const withPrs = await withPullRequests(commits, repo, token, fetchImpl);
-    commits = withPrs.commits;
-    step(`${withPrs.found} pull request${withPrs.found === 1 ? '' : 's'} found`);
-  }
-  if (config.issues.max === 0) return commits;
-  const read = await withIssues(commits, config.issues, { githubRepo: wantIssues ? repo : null, githubToken: token, env: process.env, fetch: fetchImpl });
-  for (const note of read.notes) step(note);
-  if (read.found) step(`${read.found} issue${read.found === 1 ? '' : 's'} found`);
-  return read.commits;
 }
 
 /**
@@ -129,26 +87,22 @@ async function withContext(commits: Commit[], config: Config, history: History, 
 export async function generate(config: Config, options: GenerateOptions): Promise<Generated> {
   config = await withWebsiteBrand(config, options.fetch);
   const step = options.onStep ?? (() => {});
-  const history = new History(config.repo);
-  const range = onBranch(options.range ?? sprintRange(config.sprint.days), config, history);
-  history.assertUsable(range);
-  const missed = missedWork(range, config, history);
-  if (missed) step(missed);
-
-  step('Reading the git history');
-  let commits = history.commits(range, config.productPaths, config.ignore, config.limits.commits, config.nonProductTypes);
+  const sprint = await readSprint(config, options.range ?? sprintRange(config.sprint.days), { token: githubToken(), fetch: options.fetch, onStep: step });
+  const { history, range, missed } = sprint;
+  let commits = sprint.commits;
   if (!commits.length) throw new NothingToReview(`No commits found ${describe(range)}.`);
   // Nothing a user would notice: say so before paying for a model call.
-  if (config.productPaths.length && !commits.some((c) => c.product)) {
-    throw new NothingToReview(`None of the ${commits.length} commit${commits.length === 1 ? '' : 's'} ${describe(range)} touch the product code (productPaths: ${config.productPaths.join(', ')}). Check productPaths in the config, or pick another range.`);
+  const productPaths = [...new Set(sprint.sources.flatMap((s) => s.productPaths))];
+  if (productPaths.length && !commits.some((c) => c.product)) {
+    throw new NothingToReview(`None of the ${commits.length} commit${commits.length === 1 ? '' : 's'} ${describe(range)} touch the product code (productPaths: ${productPaths.join(', ')}). Check productPaths in the config, or pick another range.`);
   }
   step(`Found ${commits.length} commit${commits.length === 1 ? '' : 's'} ${describe(range)}`);
 
-  commits = await withContext(commits, config, history, options.fetch ?? fetch, step);
+  commits = await withContext({ ...sprint, commits }, config, options.fetch ?? fetch, step);
 
   await captureToday(config, history, range, step);
   const t = labelsFor(config.language, config.labels);
-  const shots = openScreens(config.screenshots, config.root, history, range, { phone: t.phone, desktop: t.desktop }, config.brand.theme);
+  const shots = await openScreens(config.screenshots, config.root, history, range, { phone: t.phone, desktop: t.desktop }, config.brand.theme);
   if (config.screenshots.source !== 'none') step('Comparing screenshots');
   const changed = await shots.changed();
   const available = shots.available();
@@ -167,13 +121,13 @@ export async function generate(config: Config, options: GenerateOptions): Promis
   config = looked.config;
 
   step(`Writing the slides with ${config.model.name}${config.model.provider === 'anthropic' ? '' : ` via ${config.model.provider}`}`);
-  const { end } = history.ends(range);
+  const { end } = await history.ends(range);
   const until = range.kind === 'dates' ? range.until : (commits[0]?.date ?? today());
   const from = range.kind === 'dates' ? range.from : (commits.at(-1)?.date ?? until);
   const releases = await sprintReleases(config, history, { end, from, until, token: githubToken() }, options.fetch ?? fetch, step);
-  const roadmap = history.milestones(end, config.roadmap);
+  const roadmap = await history.milestones(end, config.roadmap);
   const staged = roadmap.filter((m) => m.stage);
-  const requests = history.requests(end, config.feedback);
+  const requests = await history.requests(end, config.feedback);
   const { written } = await write(meter, config, commits, compared.shown.map((c) => c.name), [...available.keys()], staged.map((m) => `${m.stage === 'now' ? 'Now' : 'Next'}: ${m.text}`), requests, staged.length ? [] : roadmap.map((m) => `${m.done ? '[x]' : '[ ]'} ${m.text}`), { changes: compared.changes }, notesText(releases));
   const lookedChecks = [...looked.checks, ...compared.checks];
   if (looking && written.themes.some((t) => t.screen)) {
@@ -220,7 +174,7 @@ export async function generate(config: Config, options: GenerateOptions): Promis
     // git gives the newest first: a sprint past the limit loses its first days, so say so.
     checks: [
       ...(missed ? [{ kind: 'warning' as const, text: 'Not the whole sprint', reason: missed }] : []),
-      ...(commits.length >= config.limits.commits ? [{ kind: 'warning' as const, text: `Only the newest ${commits.length} commits were read`, reason: `The sprint has more commits than limits.commits, so its first days are missing. Raise limits.commits, or narrow ignore.` }] : []),
+      ...(sprint.truncated ? [{ kind: 'warning' as const, text: `Only the newest ${commits.length} commits were read`, reason: `The sprint has more commits than limits.commits, so its first days are missing. Raise limits.commits, or narrow ignore.` }] : []),
       ...written.checks,
     ],
     ...(releases.length ? { released: releasedVersions(releases) } : {}),
@@ -235,8 +189,8 @@ export async function generate(config: Config, options: GenerateOptions): Promis
  * The versions released in the sprint with their notes: the changelog file as it was at the end
  * of the range, and the GitHub releases published in it that the changelog doesn't have.
  */
-async function sprintReleases(config: Config, history: History, at: { end: string | null; from: string; until: string; token: string | null }, fetchImpl: typeof fetch, step: (m: string) => void): Promise<Release[]> {
-  const own = inRange(changelogReleases(history, at.end, config.changelog), at.from, at.until);
+async function sprintReleases(config: Config, history: RepoHistory, at: { end: string | null; from: string; until: string; token: string | null }, fetchImpl: typeof fetch, step: (m: string) => void): Promise<Release[]> {
+  const own = inRange(await changelogReleases(history, at.end, config.changelog), at.from, at.until);
   const repo = wantsGithub(config.github.releases, at.token) ? githubRepo(history, config.github.repo) : null;
   const published = repo ? await githubReleases(repo, at.token, at.from, at.until, fetchImpl) : [];
   const releases = merged(own, published);
@@ -440,11 +394,11 @@ function describe(range: Range): string {
  * this review's "after" and the next review's "before", so nobody has to remember to take them.
  * A failure is reported and the review goes on with the pictures there are.
  */
-export async function captureToday(config: Config, history: History, range: Range, step: (m: string) => void, take = capture): Promise<void> {
+export async function captureToday(config: Config, history: RepoHistory, range: Range, step: (m: string) => void, take = capture): Promise<void> {
   const s = config.screenshots;
   if (s.source !== 'capture' || !s.capture.onReview) return;
   const day = today();
-  if (rangeDays(range, history).until < day) return;
+  if ((await rangeDays(range, history)).until < day) return;
   const folder = resolve(config.root, s.capture.dir, day);
   if (existsSync(folder) && readdirSync(folder).some((f) => f.endsWith('.png'))) return;
   step("Taking today's screenshots");

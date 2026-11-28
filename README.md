@@ -228,7 +228,9 @@ screenshots:
 - [ ] GitLab and Azure DevOps without a clone, with their merge requests and issues as context
 - [ ] A one-page data statement for security reviews: what is read, what is sent where, what never leaves
 - [ ] A Slack app: make and post the review from a channel
+- [ ] The n8n workflow in n8n's template library (examples/n8n-sprint-review.json, with its setup notes)
 - [ ] An n8n community node: "Create sprint review", with the deck as a file for the next node
+- [ ] A Make app and a Zapier app, so sprint-review is a step to pick instead of an HTTP request
 - [ ] The tracker's sprint as the range: a Jira sprint or Linear cycle instead of dates
 - [ ] More places to deliver: Microsoft Teams, email, Confluence, Notion, GitHub Pages, Google Slides
 - [ ] A scheduled GitHub Action template that builds, publishes and posts the review on the sprint's last day

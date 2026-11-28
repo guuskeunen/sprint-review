@@ -112,7 +112,7 @@ test('GitHub releases only add versions the changelog does not have', () => {
   assert.deepEqual(merged(own, github).map((r) => [r.version, r.sections.length]), [['0.6.0', 0], ['0.5.1', 0]]);
 });
 
-test('the changelog is read at the end of the range, from the first known file that exists there', () => {
+test('the changelog is read at the end of the range, from the first known file that exists there', async () => {
   const dir = demoRepo();
   const history = new History(dir);
   const before = history.git(['rev-parse', 'HEAD']).trim();
@@ -120,9 +120,9 @@ test('the changelog is read at the end of the range, from the first known file t
   execFileSync('git', ['-C', dir, 'add', '-A']);
   execFileSync('git', ['-C', dir, '-c', 'user.name=Demo', '-c', 'user.email=demo@example.test', 'commit', '-q', '-m', 'chore: release 1.2.0']);
   const after = history.git(['rev-parse', 'HEAD']).trim();
-  assert.equal(findChangelog(history, after, CHANGELOG_FILES), 'CHANGES.md');
-  assert.equal(changelogReleases(history, after, CHANGELOG_FILES).length, 3);
-  assert.deepEqual(changelogReleases(history, before, CHANGELOG_FILES), [], 'not there yet at the earlier commit');
-  assert.deepEqual(changelogReleases(history, after, null), [], 'changelog: false');
-  assert.deepEqual(changelogReleases(history, after, ['CHANGELOG.md']), [], 'only the configured file');
+  assert.equal(await findChangelog(history, after, CHANGELOG_FILES), 'CHANGES.md');
+  assert.equal((await changelogReleases(history, after, CHANGELOG_FILES)).length, 3);
+  assert.deepEqual(await changelogReleases(history, before, CHANGELOG_FILES), [], 'not there yet at the earlier commit');
+  assert.deepEqual(await changelogReleases(history, after, null), [], 'changelog: false');
+  assert.deepEqual(await changelogReleases(history, after, ['CHANGELOG.md']), [], 'only the configured file');
 });

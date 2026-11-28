@@ -81,7 +81,40 @@ output:
 ## Options
 
 ### `repo`
-The git repository to read. Default: the config's folder.
+The git repository to read: a folder, or a GitHub URL. Default: the config's folder.
+
+```yaml
+repo: ../spoke                        # a checkout, relative to the config's folder
+repo: https://github.com/acme/spoke   # or github.com/acme/spoke: no clone needed
+```
+
+A GitHub URL is read through the GitHub REST API: the commits of the range and the names of the files they changed, and the roadmap, feedback file and screenshots in git (`screenshots.source: git`) as they were at the end of the sprint. Nothing is cloned. Set `GITHUB_TOKEN` (or `GH_TOKEN`) to a token with read access to the repository's contents; a public repository works without one, but GitHub then allows 60 requests an hour, and a review takes about one per commit. A date range is read on `sprint.branch`, or on the repository's default branch. Other hosts (GitLab, Bitbucket): clone the repository and give its folder.
+
+Reading through the API takes a request per commit for its file names, for the first 300 commits; later ones have no file list and count as product work. Checks that need a checkout are skipped: a shallow clone, and work on another branch (`origin/develop`) that the checkout lacks.
+
+### `repos`
+Several repositories in one review, such as a backend and a frontend. Use it instead of `repo`, not with it.
+
+```yaml
+productPaths: [src/]                  # for every repository that sets none
+repos:
+  - repo: .
+    name: Web
+  - repo: ../backend
+    name: Backend
+    productPaths: [api/]
+    ignore: ['^docs']
+  - repo: https://github.com/acme/mobile   # a GitHub URL works here too
+```
+
+| Key | Default | Description |
+|---|---|---|
+| `repo` | required | A folder or a GitHub URL, as for [`repo`](#repo). A list item can also be just this text. |
+| `name` | the folder's or the repository's name | What the AI sees before each commit of this repository: `[Backend] feat: stock per branch`. Each name must be different. |
+| `productPaths` | the top-level `productPaths` | This repository's product folders. |
+| `ignore` | the top-level `ignore` | This repository's ignore patterns. |
+
+The commits of all repositories are merged, newest first. [`limits.commits`](#limits) is shared fairly: each repository gets an equal part, and what one doesn't need goes to the others. Pull requests are read per repository: from its GitHub URL, else its `origin` remote (`github.repo` and `GITHUB_REPOSITORY` apply to the first repository only). The roadmap, the feedback file, the changelog, GitHub releases and screenshots in git come from the **first** repository. A range of tags (`--from`, `--to`) works on one repository only, since tags differ per repository; with `repos`, review a range of dates. With a single repository, the commit log the AI reads has no names in it, exactly as before.
 
 ### `product`
 
@@ -203,7 +236,7 @@ Pull request titles and descriptions as extra context: teams often write *why* i
 |---|---|---|
 | `pullRequests` | `auto` | `auto`: when `GITHUB_TOKEN` or `GH_TOKEN` is set (always true in GitHub Actions). `true`: always try. `false`: never. |
 | `releases` | `auto` | The same for GitHub releases: their tag and notes, for the releases published inside the sprint. Drafts are skipped. |
-| `repo` | from the environment | `owner/name`. Default: `GITHUB_REPOSITORY`, or the `origin` remote when it points at github.com. |
+| `repo` | from the environment | `owner/name`. Default: `GITHUB_REPOSITORY`, or the `origin` remote when it points at github.com. Not needed when [`repo`](#repo) is a GitHub URL: that repository is used. |
 
 Pull requests: one API request per commit with product code (at most 150). Releases: one request per 100 releases, at most three. Any failure leaves the run as it was: it never breaks a run.
 
@@ -246,6 +279,8 @@ The team's changelog, read as it was at the end of the sprint. Default: the firs
 Only the versions dated inside the sprint count. Their entries go to the writer (without links and commit references, each cut at 240 characters, 25 per version, 6,000 characters in all), next to the GitHub releases of the sprint (see [`github`](#github)) that the changelog doesn't have. Release notes are already written for users, so the writer takes their wording where it fits, and their split into features, fixes and breaking changes. A change that is only in the release notes is no theme: every point still has to name real commits.
 
 The versions released show as a small line on the headline slide and in `review.md`: *Released 0.6.0*, or *3 releases: 0.5.1 → 0.6.0*. Without release notes in the sprint, nothing changes.
+
+With a GitHub URL as [`repo`](#repo), the changelog is read through the API; with [`repos`](#repos), the changelog and the GitHub releases come from the first repository.
 
 ```yaml
 changelog: docs/RELEASES.md
@@ -308,7 +343,7 @@ A theme's layout (beside its screenshot, a large screenshot, the icon, or a card
 | `themes` | `6` | The most themes. The first ones get a slide each (see [`deck.density`](#deck)), the rest share a slide of cards. |
 | `themeScreens` | `4` | The most theme slides with a screenshot. |
 | `changedScreens` | `4` | The most before and after slides. |
-| `commits` | `3000` | The most commits read, newest first; past it, `checks.md` says the sprint's first days are missing. What the AI reads is fitted to `model.maxInputChars`: a line for every product commit first, then details as far as they fit; `checks.md` counts what was left out. |
+| `commits` | `3000` | The most commits read, newest first (with [`repos`](#repos), shared fairly between them); past it, `checks.md` says the sprint's first days are missing. What the AI reads is fitted to `model.maxInputChars`: a line for every product commit first, then details as far as they fit; `checks.md` counts what was left out. |
 
 ### `model`
 

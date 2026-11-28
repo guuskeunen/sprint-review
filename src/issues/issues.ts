@@ -36,6 +36,8 @@ function textsOf(c: Commit): { text: string; branch: string } {
 export interface IssueSources {
   /** The GitHub repository a bare #12 belongs to; null leaves GitHub issues out. */
   githubRepo: string | null;
+  /** With several repositories: the GitHub repository of each commit's own #12, instead of githubRepo. */
+  githubRepoOf?: (c: Commit) => string | null;
   githubToken: string | null;
   env: NodeJS.ProcessEnv;
   fetch: typeof fetch;
@@ -44,7 +46,8 @@ export interface IssueSources {
 function mentionsOf(c: Commit, config: IssuesConfig, sources: IssueSources): Mention[] {
   const { text, branch } = textsOf(c);
   const out: Mention[] = [];
-  if (sources.githubRepo) for (const ref of githubRefs(text, sources.githubRepo)) out.push({ tracker: 'github', ref });
+  const repo = sources.githubRepoOf ? sources.githubRepoOf(c) : sources.githubRepo;
+  if (repo) for (const ref of githubRefs(text, repo)) out.push({ tracker: 'github', ref });
   const keyed: [Tracker, TrackerConfig][] = [['linear', config.linear], ['jira', config.jira]];
   for (const [tracker, t] of keyed) {
     if (!t.on) continue;

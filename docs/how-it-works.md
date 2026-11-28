@@ -43,6 +43,8 @@ git history ──► commits (+ pull requests), changed screenshots, roadmap, r
 - A long sprint is fitted to what the model can read (`model.maxInputChars`) without losing its first days: a line for every product commit first, then up to 15% of the room for lines of the other commits, then the details of product commits as far as they fit. What's still left out is counted in one warning in `checks.md`. A sprint of 1,300 commits (VS Code over two weeks) fits this way with every product commit in view.
 - At most `limits.commits` commits are read (3,000), newest first; a sprint past it gets a warning that its first days are missing.
 - A shallow clone is fine when its history reaches back to before the sprint starts.
+- A GitHub URL as `repo` is read through the GitHub REST API instead of `git log`: the commits of the range (or, for tags, GitHub's compare), each commit's changed file names, and the roadmap, feedback and screenshot files at the end of the sprint. The commits look exactly as they do from a checkout.
+- With `repos`, each repository is read with its own `productPaths` and `ignore`, its commits get its name (`[Backend]` before the subject, only then), and all are merged newest first, sharing `limits.commits` fairly. Two short hashes that start the same get longer, so every point still traces to one commit. The roadmap, feedback and screenshots come from the first repository.
 
 ### 2. The writer
 

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { normalize } from '../../src/config.ts';
@@ -9,7 +10,7 @@ import { generate } from '../../src/review/generate.ts';
 import { MEMORY_FILE } from '../../src/ai/picture-memory.ts';
 import { compareScreens } from '../../src/screens/compare.ts';
 import { RELEASE_NOTES_RULE, writerSystem } from '../../src/ai/prompt.ts';
-import { demoRepo, FakeModel } from '../helpers.ts';
+import { backendRepo, demoRepo, fakeGitHub, FakeModel } from '../helpers.ts';
 
 const range = { kind: 'dates' as const, from: '2026-11-03', until: '2026-11-16' };
 
@@ -262,6 +263,33 @@ test('a second run over the same screenshots asks the model nothing about them a
   assert.ok(looking(first) > 0);
   assert.equal(looking(second), 0, 'descriptions, comparisons and fit checks all come from the memory');
   assert.ok(review.screens.every((s) => s.about), 'with the same answers');
+});
+
+test('a repository on GitHub, read through the API without a clone, gives the same review as its checkout', async () => {
+  const dir = demoRepo();
+  const { fetch, calls } = fakeGitHub(dir);
+  const elsewhere = mkdtempSync(join(tmpdir(), 'sprint-review-noclone-'));
+  const steps: string[] = [];
+  const remote = await generate(demoConfig(elsewhere, { repo: 'https://github.com/acme/spoke' }), { model: new FakeModel(), range, fetch, onStep: (m) => steps.push(m) });
+  const local = await generate(demoConfig(dir), { model: new FakeModel(), range });
+  assert.deepEqual(remote.review, local.review);
+  assert.ok(steps.includes('Reading the git history through the GitHub API'));
+  assert.ok(calls.some((c) => c.url.includes('/contents/ROADMAP.md')) && calls.some((c) => c.url.includes('/contents/e2e/__screenshots__')), 'the roadmap and the screenshots came from the API');
+  assert.ok(calls.every((c) => c.url.startsWith('https://api.github.com/repos/acme/spoke')));
+});
+
+test('two repositories in one review: the writer sees which one each commit is from', async () => {
+  const web = demoRepo();
+  const api = backendRepo();
+  const model = new FakeModel();
+  const { review } = await generate(demoConfig(web, { repos: [{ repo: '.', name: 'Web' }, { repo: api, name: 'Api', productPaths: ['api/'] }] }), { model, range });
+  const log = model.requests.find((r) => r.tool.name === 'presentation')!.messages[0]!;
+  assert.match(log, /\[Web\] feat\(customers\)/);
+  assert.match(log, /\[Api\] feat\(sms\)/);
+  assert.match(log, /repository in brackets/);
+  assert.equal(review.themes.length, 5, 'commit references still check out');
+  assert.equal(review.milestones.filter((m) => m.done).length, 4, 'the roadmap comes from the first repository');
+  assert.deepEqual(review.screens.map((s) => s.name).sort(), ['Customer page', 'Repairs (phone)', 'Workshop planner']);
 });
 
 /** Commits a changelog into the demo repository, on a day inside the sprint. */

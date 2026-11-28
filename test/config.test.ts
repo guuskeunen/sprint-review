@@ -19,6 +19,29 @@ test('the config is found from a subfolder up to the repository root, and never 
   assert.equal(config.root, repo);
 });
 
+test('repo is a folder or a GitHub URL; repos lists several, each falling back to the top-level settings', async () => {
+  const { normalize, ConfigError } = await import('../src/config.ts');
+  const root = mkdtempSync(join(tmpdir(), 'sprint-review-repos-'));
+  assert.equal(normalize({}, root).repo, root);
+  assert.deepEqual(normalize({}, root).repos, []);
+  assert.equal(normalize({ repo: '../web' }, join(root, 'docs')).repo, join(root, 'web'));
+  assert.equal(normalize({ repo: 'github.com/acme/spoke' }, root).repo, 'https://github.com/acme/spoke');
+  assert.equal(normalize({ repo: 'https://github.com/acme/spoke.git' }, root).repo, 'https://github.com/acme/spoke');
+  assert.throws(() => normalize({ repo: 'https://gitlab.com/acme/spoke' }, root), /repo must be a folder or a GitHub URL.*clone the repository/);
+
+  const c = normalize({ productPaths: ['src/'], ignore: ['^wip'], repos: [{ repo: '../backend', name: 'Backend', productPaths: ['api/'] }, { repo: 'https://github.com/acme/web' }, '../mobile'] }, join(root, 'app'));
+  assert.deepEqual(c.repos, [
+    { repo: join(root, 'backend'), name: 'Backend', productPaths: ['api/'], ignore: ['^wip'] },
+    { repo: 'https://github.com/acme/web', name: 'web', productPaths: ['src/'], ignore: ['^wip'] },
+    { repo: join(root, 'mobile'), name: 'mobile', productPaths: ['src/'], ignore: ['^wip'] },
+  ]);
+  assert.equal(c.repo, join(root, 'backend'), 'repo is the first of them');
+  assert.throws(() => normalize({ repo: '.', repos: ['../a'] }, root), (e: Error) => e instanceof ConfigError && /repo or repos, not both/.test(e.message));
+  assert.throws(() => normalize({ repos: [] }, root), /repos must be a list/);
+  assert.throws(() => normalize({ repos: [{ name: 'x' }] }, root), /repos\[0\]\.repo is required/);
+  assert.throws(() => normalize({ repos: ['../a/web', 'github.com/acme/web'] }, root), /Two repos are called "web"/);
+});
+
 test('the changelog is looked for by its usual names, one file can be set, false turns it off; GitHub releases follow a token', () => {
   const c = normalize({}, '/tmp');
   assert.deepEqual(c.changelog, ['CHANGELOG.md', 'CHANGES.md', 'HISTORY.md']);

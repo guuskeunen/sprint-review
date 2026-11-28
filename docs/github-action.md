@@ -12,6 +12,8 @@ Run sprint-review on a schedule, so the draft is ready before the meeting.
 
 > **Important:** check out the full history with `fetch-depth: 0`. The default shallow checkout has only the last commit, and the action stops with a clear error when the history doesn't reach back to before the sprint.
 
+To review other repositories in the same run, list them under [`repos`](configuration.md#repos) in the config. A GitHub URL there is read through the API, with no checkout; for a private one, pass a token that can read it as the `github-token` input (the workflow's own token only reads the repository it runs in).
+
 ## The simplest workflow: an artifact
 
 ```yaml
@@ -126,7 +128,7 @@ Turn on Pages first: Settings → Pages → Source: **GitHub Actions**. Pages on
 |---|---|---|
 | `anthropic-api-key` | | Your Anthropic API key, from a secret. Required unless you use OpenAI. |
 | `openai-api-key` | | Your OpenAI API key, for `model.provider: openai`. |
-| `github-token` | `github.token` | Reads pull request titles and descriptions, and the issues they close, as context. `''` turns it off. |
+| `github-token` | `github.token` | Reads pull request titles and descriptions, and the issues they close, as context, and repositories given as a GitHub URL in the config. `''` turns it off. |
 | `config` | auto | Path to the config file. |
 | `since` | | First day of the sprint, `YYYY-MM-DD`. |
 | `until` | today | Last day of the sprint. |

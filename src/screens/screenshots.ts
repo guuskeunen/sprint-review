@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import type { ScreenshotConfig } from '../config.ts';
 import type { ChangedScreen, Device } from '../types.ts';
-import type { History, Range } from '../git/history.ts';
+import type { Range, RepoHistory } from '../git/history.ts';
 import { compareScreens } from './compare.ts';
 
 /** Reading more changed screens than get a slide: a menu change rewrites every picture, and the model picks the ones worth showing. */
@@ -47,8 +47,13 @@ export function parseFile(file: string): { key: string; device: Device; dark: bo
 /** A picture's id in the maps below: `key|device`, with `|dark` for its dark-mode version. */
 const idOf = (p: { key: string; device: Device; dark: boolean }) => `${p.key}|${p.device}${p.dark ? '|dark' : ''}`;
 
-/** scheme dark: use the dark-mode pictures where both ends have one, so a comparison never mixes the two. */
-export function screens(config: ScreenshotConfig, root: string, history: History, range: Range, labels: ScreenLabels, scheme: 'light' | 'dark' = 'light'): Screens {
+type Load = () => Buffer | null | Promise<Buffer | null>;
+
+/**
+ * scheme dark: use the dark-mode pictures where both ends have one, so a comparison never mixes the
+ * two. The pictures at the end are read here, once, so picture() can answer at once.
+ */
+export async function screens(config: ScreenshotConfig, root: string, history: RepoHistory, range: Range, labels: ScreenLabels, scheme: 'light' | 'dark' = 'light'): Promise<Screens> {
   if (config.source === 'none') {
     return { changed: async () => [], available: () => new Map(), picture: () => null, name: (k) => humanize(k) };
   }
@@ -62,28 +67,28 @@ export function screens(config: ScreenshotConfig, root: string, history: History
   const label = (key: string, device: Device) => (device === 'phone' ? `${name(key)} (${labels.phone})` : name(key));
 
   // Where each picture lives: by "key|device", the path at the start and at the end.
-  let startPics: Map<string, () => Buffer | null>;
-  let endPics: Map<string, () => Buffer | null>;
-  let firstInRange: (id: string) => Buffer | null = () => null;
+  let startPics: Map<string, Load>;
+  let endPics: Map<string, Load>;
+  let firstInRange: (id: string) => Buffer | null | Promise<Buffer | null> = () => null;
   let note: string | undefined;
   let changedIds: string[];
 
   if (config.source === 'git') {
-    const { start, end } = history.ends(range);
-    const index = (rev: string | null) => {
-      const map = new Map<string, () => Buffer | null>();
+    const { start, end } = await history.ends(range);
+    const index = async (rev: string | null) => {
+      const map = new Map<string, Load>();
       if (!rev) return map;
-      for (const path of history.listFiles(rev, config.dir)) {
+      for (const path of await history.listFiles(rev, config.dir)) {
         const p = parseFile(path);
         if (p) map.set(idOf(p), () => history.show(rev, path));
       }
       return map;
     };
-    startPics = index(start);
-    endPics = index(end);
+    startPics = await index(start);
+    endPics = await index(end);
     const pathOf = new Map<string, string>();
     changedIds = [];
-    for (const path of history.changedPaths(range, config.dir)) {
+    for (const path of await history.changedPaths(range, config.dir)) {
       const p = parseFile(path);
       if (!p) continue;
       const id = `${p.key}|${p.device}`;
@@ -98,7 +103,7 @@ export function screens(config: ScreenshotConfig, root: string, history: History
   } else if (config.source === 'capture') {
     // One folder per day of pictures: the last one before the sprint started, and the last one by its end.
     const base = resolve(root, config.capture.dir);
-    const { from, until } = rangeDays(range, history);
+    const { from, until } = await rangeDays(range, history);
     const days = existsSync(base) ? readdirSync(base).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort() : [];
     const beforeDay = [...days].reverse().find((d) => d < from) ?? null;
     const afterDay = [...days].reverse().find((d) => d <= until && d !== beforeDay) ?? null;
@@ -111,7 +116,7 @@ export function screens(config: ScreenshotConfig, root: string, history: History
   } else {
     const folder = (dir: string) => {
       const abs = resolve(root, dir);
-      const map = new Map<string, () => Buffer | null>();
+      const map = new Map<string, Load>();
       if (!existsSync(abs)) return map;
       for (const file of readdirSync(abs)) {
         const p = parseFile(file);
@@ -124,11 +129,14 @@ export function screens(config: ScreenshotConfig, root: string, history: History
     changedIds = lightIds(endPics).filter((id) => startPics.has(id) || startPics.has(`${id}|dark`));
   }
 
+  const endLoaded = new Map<string, Buffer | null>();
+  for (const [id, load] of endPics) endLoaded.set(id, await load());
+
   // Dark mode: a dark pair where both ends have one, else the light pair; a single picture prefers dark.
   const darkPair = (id: string) => scheme === 'dark' && startPics.has(`${id}|dark`) && endPics.has(`${id}|dark`);
   const startOf = (id: string) => startPics.get(darkPair(id) ? `${id}|dark` : id);
-  const endOf = (id: string) => endPics.get(darkPair(id) ? `${id}|dark` : id);
-  const pictureOf = (id: string) => (scheme === 'dark' && endPics.has(`${id}|dark`) ? endPics.get(`${id}|dark`) : endPics.get(id));
+  const endOf = (id: string) => endLoaded.get(darkPair(id) ? `${id}|dark` : id);
+  const pictureOf = (id: string) => (scheme === 'dark' && endLoaded.has(`${id}|dark`) ? endLoaded.get(`${id}|dark`) : endLoaded.get(id));
 
   const byScreenOrder = (ids: string[]) =>
     [...ids].sort((x, y) => {
@@ -149,8 +157,8 @@ export function screens(config: ScreenshotConfig, root: string, history: History
         // Desktop comes first in the screen order, and shows the change larger.
         if (device === 'phone' && out.some((s) => s.key === key && s.device === 'desktop')) continue;
         // A picture without an earlier version may be a new screen, or a screen that only got its first picture now: no slide.
-        const before = startOf(id)?.() ?? (darkPair(id) ? null : firstInRange(id));
-        const after = endOf(id)?.();
+        const before = (await startOf(id)?.()) ?? (darkPair(id) ? null : await firstInRange(id));
+        const after = endOf(id);
         if (!before || !after || before.equals(after)) continue;
         const cmp = await compareScreens(before, after, device, config.ignore);
         if (cmp && !cmp.changed) continue;
@@ -169,13 +177,13 @@ export function screens(config: ScreenshotConfig, root: string, history: History
       return map;
     },
     picture(key, device) {
-      return pictureOf(`${key}|${device}`)?.() ?? null;
+      return pictureOf(`${key}|${device}`) ?? null;
     },
   };
 }
 
-function folderPics(abs: string): Map<string, () => Buffer | null> {
-  const map = new Map<string, () => Buffer | null>();
+function folderPics(abs: string): Map<string, Load> {
+  const map = new Map<string, Load>();
   if (!existsSync(abs)) return map;
   for (const file of readdirSync(abs)) {
     const p = parseFile(file);
@@ -190,12 +198,12 @@ function lightIds(map: Map<string, unknown>): string[] {
 }
 
 /** The first and last day of a range; for refs, the dates of the commits at both ends. */
-export function rangeDays(range: Range, history: History): { from: string; until: string } {
+export async function rangeDays(range: Range, history: RepoHistory): Promise<{ from: string; until: string }> {
   if (range.kind === 'dates') return { from: range.from, until: range.until };
-  const { start, end } = history.ends(range);
-  const day = (rev: string | null) => (rev ? history.git(['show', '-s', '--format=%cs', rev], true).trim() : '');
+  const { start, end } = await history.ends(range);
+  const day = async (rev: string | null) => (rev ? (await history.dayOf(rev)).trim() : '');
   const today = new Date().toISOString().slice(0, 10);
-  return { from: day(start) || today, until: day(end) || today };
+  return { from: (await day(start)) || today, until: (await day(end)) || today };
 }
 
 export function humanize(key: string): string {

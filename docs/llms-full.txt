@@ -241,7 +241,9 @@ screenshots:
 - [ ] GitLab and Azure DevOps without a clone, with their merge requests and issues as context
 - [ ] A one-page data statement for security reviews: what is read, what is sent where, what never leaves
 - [ ] A Slack app: make and post the review from a channel
+- [ ] The n8n workflow in n8n's template library (examples/n8n-sprint-review.json, with its setup notes)
 - [ ] An n8n community node: "Create sprint review", with the deck as a file for the next node
+- [ ] A Make app and a Zapier app, so sprint-review is a step to pick instead of an HTTP request
 - [ ] The tracker's sprint as the range: a Jira sprint or Linear cycle instead of dates
 - [ ] More places to deliver: Microsoft Teams, email, Confluence, Notion, GitHub Pages, Google Slides
 - [ ] A scheduled GitHub Action template that builds, publishes and posts the review on the sprint's last day
@@ -505,7 +507,40 @@ output:
 ## Options
 
 ### `repo`
-The git repository to read. Default: the config's folder.
+The git repository to read: a folder, or a GitHub URL. Default: the config's folder.
+
+```yaml
+repo: ../spoke                        # a checkout, relative to the config's folder
+repo: https://github.com/acme/spoke   # or github.com/acme/spoke: no clone needed
+```
+
+A GitHub URL is read through the GitHub REST API: the commits of the range and the names of the files they changed, and the roadmap, feedback file and screenshots in git (`screenshots.source: git`) as they were at the end of the sprint. Nothing is cloned. Set `GITHUB_TOKEN` (or `GH_TOKEN`) to a token with read access to the repository's contents; a public repository works without one, but GitHub then allows 60 requests an hour, and a review takes about one per commit. A date range is read on `sprint.branch`, or on the repository's default branch. Other hosts (GitLab, Bitbucket): clone the repository and give its folder.
+
+Reading through the API takes a request per commit for its file names, for the first 300 commits; later ones have no file list and count as product work. Checks that need a checkout are skipped: a shallow clone, and work on another branch (`origin/develop`) that the checkout lacks.
+
+### `repos`
+Several repositories in one review, such as a backend and a frontend. Use it instead of `repo`, not with it.
+
+```yaml
+productPaths: [src/]                  # for every repository that sets none
+repos:
+  - repo: .
+    name: Web
+  - repo: ../backend
+    name: Backend
+    productPaths: [api/]
+    ignore: ['^docs']
+  - repo: https://github.com/acme/mobile   # a GitHub URL works here too
+```
+
+| Key | Default | Description |
+|---|---|---|
+| `repo` | required | A folder or a GitHub URL, as for [`repo`](#repo). A list item can also be just this text. |
+| `name` | the folder's or the repository's name | What the AI sees before each commit of this repository: `[Backend] feat: stock per branch`. Each name must be different. |
+| `productPaths` | the top-level `productPaths` | This repository's product folders. |
+| `ignore` | the top-level `ignore` | This repository's ignore patterns. |
+
+The commits of all repositories are merged, newest first. [`limits.commits`](#limits) is shared fairly: each repository gets an equal part, and what one doesn't need goes to the others. Pull requests are read per repository: from its GitHub URL, else its `origin` remote (`github.repo` and `GITHUB_REPOSITORY` apply to the first repository only). The roadmap, the feedback file, the changelog, GitHub releases and screenshots in git come from the **first** repository. A range of tags (`--from`, `--to`) works on one repository only, since tags differ per repository; with `repos`, review a range of dates. With a single repository, the commit log the AI reads has no names in it, exactly as before.
 
 ### `product`
 
@@ -627,7 +662,7 @@ Pull request titles and descriptions as extra context: teams often write *why* i
 |---|---|---|
 | `pullRequests` | `auto` | `auto`: when `GITHUB_TOKEN` or `GH_TOKEN` is set (always true in GitHub Actions). `true`: always try. `false`: never. |
 | `releases` | `auto` | The same for GitHub releases: their tag and notes, for the releases published inside the sprint. Drafts are skipped. |
-| `repo` | from the environment | `owner/name`. Default: `GITHUB_REPOSITORY`, or the `origin` remote when it points at github.com. |
+| `repo` | from the environment | `owner/name`. Default: `GITHUB_REPOSITORY`, or the `origin` remote when it points at github.com. Not needed when [`repo`](#repo) is a GitHub URL: that repository is used. |
 
 Pull requests: one API request per commit with product code (at most 150). Releases: one request per 100 releases, at most three. Any failure leaves the run as it was: it never breaks a run.
 
@@ -670,6 +705,8 @@ The team's changelog, read as it was at the end of the sprint. Default: the firs
 Only the versions dated inside the sprint count. Their entries go to the writer (without links and commit references, each cut at 240 characters, 25 per version, 6,000 characters in all), next to the GitHub releases of the sprint (see [`github`](#github)) that the changelog doesn't have. Release notes are already written for users, so the writer takes their wording where it fits, and their split into features, fixes and breaking changes. A change that is only in the release notes is no theme: every point still has to name real commits.
 
 The versions released show as a small line on the headline slide and in `review.md`: *Released 0.6.0*, or *3 releases: 0.5.1 → 0.6.0*. Without release notes in the sprint, nothing changes.
+
+With a GitHub URL as [`repo`](#repo), the changelog is read through the API; with [`repos`](#repos), the changelog and the GitHub releases come from the first repository.
 
 ```yaml
 changelog: docs/RELEASES.md
@@ -732,7 +769,7 @@ A theme's layout (beside its screenshot, a large screenshot, the icon, or a card
 | `themes` | `6` | The most themes. The first ones get a slide each (see [`deck.density`](#deck)), the rest share a slide of cards. |
 | `themeScreens` | `4` | The most theme slides with a screenshot. |
 | `changedScreens` | `4` | The most before and after slides. |
-| `commits` | `3000` | The most commits read, newest first; past it, `checks.md` says the sprint's first days are missing. What the AI reads is fitted to `model.maxInputChars`: a line for every product commit first, then details as far as they fit; `checks.md` counts what was left out. |
+| `commits` | `3000` | The most commits read, newest first (with [`repos`](#repos), shared fairly between them); past it, `checks.md` says the sprint's first days are missing. What the AI reads is fitted to `model.maxInputChars`: a line for every product commit first, then details as far as they fit; `checks.md` counts what was left out. |
 
 ### `model`
 
@@ -997,6 +1034,8 @@ Run sprint-review on a schedule, so the draft is ready before the meeting.
 
 > **Important:** check out the full history with `fetch-depth: 0`. The default shallow checkout has only the last commit, and the action stops with a clear error when the history doesn't reach back to before the sprint.
 
+To review other repositories in the same run, list them under [`repos`](configuration.md#repos) in the config. A GitHub URL there is read through the API, with no checkout; for a private one, pass a token that can read it as the `github-token` input (the workflow's own token only reads the repository it runs in).
+
 ## The simplest workflow: an artifact
 
 ```yaml
@@ -1111,7 +1150,7 @@ Turn on Pages first: Settings → Pages → Source: **GitHub Actions**. Pages on
 |---|---|---|
 | `anthropic-api-key` | | Your Anthropic API key, from a secret. Required unless you use OpenAI. |
 | `openai-api-key` | | Your OpenAI API key, for `model.provider: openai`. |
-| `github-token` | `github.token` | Reads pull request titles and descriptions, and the issues they close, as context. `''` turns it off. |
+| `github-token` | `github.token` | Reads pull request titles and descriptions, and the issues they close, as context, and repositories given as a GitHub URL in the config. `''` turns it off. |
 | `config` | auto | Path to the config file. |
 | `since` | | First day of the sprint, `YYYY-MM-DD`. |
 | `until` | today | Last day of the sprint. |
@@ -1517,6 +1556,21 @@ npx @guuskeunen/sprint-review --slack --deck-url https://acme.github.io/spoke/re
 
 Or `slack: true` in the config. See [posting to Slack from CI](github-action.md#posting-to-slack).
 
+## Without a clone
+
+A repository on GitHub can be reviewed without checking it out: set its URL as `repo`, and a token that can read it.
+
+```yaml
+# sprint-review.config.yml, in any folder
+repo: https://github.com/acme/spoke
+```
+
+```bash
+GITHUB_TOKEN=$(gh auth token) npx @guuskeunen/sprint-review --dry-run
+```
+
+The commits, their changed file names, the roadmap and the screenshots in git come from the GitHub REST API; the deck and the other outputs are written next to the config as usual. Useful for a server or a scheduled job that makes reviews for many repositories, where a clone per repository is slow. A token needs read access to the repository's contents (a fine-grained token with *Contents: read*, plus *Pull requests: read* for the pull request text); a public repository works without one, rate-limited. Several repositories, local or on GitHub, go in one review with [`repos`](configuration.md#repos).
+
 ## n8n, Make, Zapier and other HTTP tools
 
 `sprint-review serve` (or the Docker image) answers `POST /reviews` with the review as JSON and links to the deck, the summary and the PowerPoint. An importable n8n workflow is in [`examples/n8n-sprint-review.json`](../examples/n8n-sprint-review.json). See [running it as a web service](server.md).
@@ -1865,9 +1919,14 @@ A one-page answer for whoever has to approve sprint-review: what it reads, what 
 | The Linear API | Title, description and labels of the issues named by key (`ENG-123`) | Only with `issues.linear` on, with `LINEAR_API_KEY` |
 | Your Jira site | Summary, description and labels of the issues named by key | Only with `issues.jira` on, at `JIRA_BASE_URL` with `JIRA_EMAIL` and `JIRA_API_TOKEN` |
 | The GitHub API | Tag, date and notes of the releases published in the sprint, without drafts | The same, with `github.releases` |
+| The GitHub API, for a repository URL | Instead of a checkout: the same commit text and changed file names, and the roadmap, feedback file and screenshot files in git | Only when `repo` (or an entry of `repos`) is a GitHub URL |
 | A usage file | The numbers you put in it | When `usage` is set |
 
 It needs **read access** to the repository only. It writes nothing to git and never pushes.
+
+### A repository read through the GitHub API
+
+With a GitHub URL as `repo`, there is no checkout: it reads the repository with `GET` requests to `api.github.com` only. The token comes from `GITHUB_TOKEN` or `GH_TOKEN` and needs read access to the repository's **contents** (a fine-grained token with *Contents: read*; add *Pull requests: read* for the pull request text; for a classic token, `repo` for a private repository, none for a public one). The token goes only in the `Authorization` header to `api.github.com`, never in a URL, a log line or an error message. GitHub's answer about a commit includes its diff; only the file names are kept, and the diff is dropped right away, so the same commit text and file names go to the model as from a checkout. File contents are read for the roadmap, the feedback file and the screenshots, as from a checkout. Every request has a timeout, and listings stop at a hard cap (30 pages of commits, 300 commits with file names).
 
 ## What it sends, and where
 
@@ -2258,6 +2317,8 @@ git history ──► commits (+ pull requests), changed screenshots, roadmap, r
 - A long sprint is fitted to what the model can read (`model.maxInputChars`) without losing its first days: a line for every product commit first, then up to 15% of the room for lines of the other commits, then the details of product commits as far as they fit. What's still left out is counted in one warning in `checks.md`. A sprint of 1,300 commits (VS Code over two weeks) fits this way with every product commit in view.
 - At most `limits.commits` commits are read (3,000), newest first; a sprint past it gets a warning that its first days are missing.
 - A shallow clone is fine when its history reaches back to before the sprint starts.
+- A GitHub URL as `repo` is read through the GitHub REST API instead of `git log`: the commits of the range (or, for tags, GitHub's compare), each commit's changed file names, and the roadmap, feedback and screenshot files at the end of the sprint. The commits look exactly as they do from a checkout.
+- With `repos`, each repository is read with its own `productPaths` and `ignore`, its commits get its name (`[Backend]` before the subject, only then), and all are merged newest first, sharing `limits.commits` fairly. Two short hashes that start the same get longer, so every point still traces to one commit. The roadmap, feedback and screenshots come from the first repository.
 
 ### 2. The writer
 
