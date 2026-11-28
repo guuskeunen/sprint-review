@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Review } from '../types.ts';
-import { fill, labelsFor, localeOf, type Labels } from './i18n.ts';
+import { fill, labelsFor, localeOf, releasedText, type Labels } from './i18n.ts';
 import { palette } from './colors.ts';
 import { buttonIcon, themeIcon, valueIcon } from './icons.ts';
 import { imageSize } from './images.ts';
@@ -122,14 +122,16 @@ export function renderDeck(review: Review, options: RenderOptions = {}): string 
   ${goal ? `<p class="goal rise"${rise(3)}><b>${esc(t.goalLabel)}</b><span>${esc(goal)}</span></p>` : ''}
 </section>`;
       }
-      case 'headline':
+      case 'headline': {
+        const released = releasedText(review.released, t);
         return `<section class="slide statement" data-ref="headline">
-  <p class="eyebrow rise">${esc(t.summaryTitle)}</p>
+  <p class="eyebrow rise">${esc(t.summaryTitle)}${released ? ` <span class="chip released">${esc(released)}</span>` : ''}</p>
   <h1 class="rise"${rise(1)}>${esc(review.headline ?? '')}</h1>
   <ul class="theme-map">${review.themes.map((th, i) => `\n    <li class="rise"${rise(i + 2)}>${themeIcon(th.icon)}<span>${esc(th.title)}</span></li>`).join('')}
   </ul>
   ${review.summaryNotes ? `<aside class="notes">${esc(review.summaryNotes)}</aside>` : ''}
 </section>`;
+      }
       case 'answered':
         return `<section class="slide" data-ref="answered">
   ${head(esc(t.answeredLabel), t.answeredTitle)}

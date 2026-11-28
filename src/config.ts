@@ -3,6 +3,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { dirname, resolve, extname, join } from 'node:path';
 import YAML from 'yaml';
 import type { FontFace } from './brand/fonts.ts';
+import { CHANGELOG_FILES } from './git/releases.ts';
 
 /** Who the deck is for. A preset, or your own description. */
 /** The product's name when the config gives none: words for the prompt, never a name on a slide. */
@@ -99,11 +100,13 @@ export interface Config {
   labels: Record<string, string>;
   /** Let the writer rewrite the lines the second reader flagged, once. The rewrites go through every check again. */
   revise: boolean;
-  /** Pull request titles and descriptions as extra context, from the GitHub API. */
-  github: { pullRequests: 'auto' | 'on' | 'off'; repo: string | null };
+  /** Pull request titles and descriptions, and the release notes of GitHub releases, as extra context from the GitHub API. */
+  github: { pullRequests: 'auto' | 'on' | 'off'; releases: 'auto' | 'on' | 'off'; repo: string | null };
   areas: Record<string, Area>;
   screenshots: ScreenshotConfig;
   roadmap: string | null;
+  /** The changelog files to look for, the first that exists counts (CHANGELOG.md, CHANGES.md, HISTORY.md by default); null: none. */
+  changelog: string[] | null;
   /** A file in the repository with requests from users and stakeholders, one per line ("- ..."). */
   feedback: string | null;
   usage: string | null;
@@ -276,6 +279,7 @@ export function normalize(raw: unknown, root: string): Config {
     areas,
     screenshots: screenshots(r.screenshots),
     roadmap: r.roadmap === false ? null : (str(r.roadmap, 'roadmap') ?? 'ROADMAP.md'),
+    changelog: r.changelog === false ? null : r.changelog === undefined || r.changelog === null || r.changelog === true ? [...CHANGELOG_FILES] : [str(r.changelog, 'changelog')!],
     feedback: r.feedback === false ? null : (str(r.feedback, 'feedback') ?? 'FEEDBACK.md'),
     usage: str(r.usage, 'usage'),
     limits: {
@@ -398,14 +402,17 @@ function themeOf(v: string | null): 'dark' | 'light' {
 }
 
 function github(value: unknown): Config['github'] {
-  if (value === undefined || value === null) return { pullRequests: 'auto', repo: null };
+  if (value === undefined || value === null) return { pullRequests: 'auto', releases: 'auto', repo: null };
   const g = obj(value, 'github');
-  const pr = g.pullRequests;
-  const pullRequests = pr === undefined || pr === 'auto' ? 'auto' : pr === true ? 'on' : pr === false ? 'off' : null;
-  if (pullRequests === null) throw new ConfigError('github.pullRequests must be auto, true or false.');
   const repo = str(g.repo, 'github.repo');
   if (repo !== null && !/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new ConfigError('github.repo must look like owner/name.');
-  return { pullRequests, repo };
+  return { pullRequests: autoOnOff(g.pullRequests, 'github.pullRequests'), releases: autoOnOff(g.releases, 'github.releases'), repo };
+}
+
+function autoOnOff(v: unknown, name: string): 'auto' | 'on' | 'off' {
+  const out = v === undefined || v === 'auto' ? 'auto' : v === true ? 'on' : v === false ? 'off' : null;
+  if (out === null) throw new ConfigError(`${name} must be auto, true or false.`);
+  return out;
 }
 
 function modelConfig(model: Record<string, unknown>): ModelConfig {

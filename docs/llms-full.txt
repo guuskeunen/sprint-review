@@ -449,6 +449,7 @@ screenshots:
   ignore: { left: 240, top: 64 }
 
 roadmap: ROADMAP.md
+changelog: CHANGELOG.md
 usage: ./usage.json
 
 labels:
@@ -588,14 +589,15 @@ Before and after slides, and pictures on theme slides. See the [screenshots guid
 After the second reader flags lines it got stuck on, the writer rewrites just those lines, once. A rewrite only replaces the original if it passes every check again; `checks.md` lists it as *corrected*. Lines that couldn't be fixed stay as warnings. Default `true`. Set `false` to only flag them.
 
 ### `github`
-Pull request titles and descriptions as extra context: teams often write *why* in a pull request and only *what* in a commit.
+Pull request titles and descriptions as extra context: teams often write *why* in a pull request and only *what* in a commit. And the notes of the GitHub releases published in the sprint, like the [`changelog`](#changelog).
 
 | Key | Default | Description |
 |---|---|---|
 | `pullRequests` | `auto` | `auto`: when `GITHUB_TOKEN` or `GH_TOKEN` is set (always true in GitHub Actions). `true`: always try. `false`: never. |
+| `releases` | `auto` | The same for GitHub releases: their tag and notes, for the releases published inside the sprint. Drafts are skipped. |
 | `repo` | from the environment | `owner/name`. Default: `GITHUB_REPOSITORY`, or the `origin` remote when it points at github.com. |
 
-One API request per commit with product code (at most 150). Any failure leaves the commits as they were: it never breaks a run.
+Pull requests: one API request per commit with product code (at most 150). Releases: one request per 100 releases, at most three. Any failure leaves the run as it was: it never breaks a run.
 
 ### `slack`
 `true` to post the summary to Slack after every run. The webhook URL comes from the `SLACK_WEBHOOK_URL` environment variable, never the config. Set `SPRINT_REVIEW_DECK_URL` (or pass `--deck-url`) to add an *Open the deck* button. Default `false`; `--slack` does the same for one run.
@@ -608,6 +610,17 @@ A Markdown file in the repository, read as it was at the end of the sprint. Defa
 
 ```yaml
 roadmap: docs/development/ROADMAP.md
+```
+
+### `changelog`
+The team's changelog, read as it was at the end of the sprint. Default: the first of `CHANGELOG.md`, `CHANGES.md` and `HISTORY.md` that exists. Set a path for another file, or `false` to skip it. Both [Keep a Changelog](https://keepachangelog.com) (`## [1.2.0] - 2026-11-20`) and release-please (`## [1.2.0](link) (2026-11-20)`) headings work, with their `### Features`, `### Bug Fixes` or `### Added` sections.
+
+Only the versions dated inside the sprint count. Their entries go to the writer (without links and commit references, each cut at 240 characters, 25 per version, 6,000 characters in all), next to the GitHub releases of the sprint (see [`github`](#github)) that the changelog doesn't have. Release notes are already written for users, so the writer takes their wording where it fits, and their split into features, fixes and breaking changes. A change that is only in the release notes is no theme: every point still has to name real commits.
+
+The versions released show as a small line on the headline slide and in `review.md`: *Released 0.6.0*, or *3 releases: 0.5.1 → 0.6.0*. Without release notes in the sprint, nothing changes.
+
+```yaml
+changelog: docs/RELEASES.md
 ```
 
 ### `feedback`
@@ -629,7 +642,7 @@ The slide shows four at most, one big number each. Numbers of zero are left out.
 ### `labels`
 Override any fixed label on the slides. Keys:
 
-`sprintReview`, `period`, `goalLabel`, `usageLabel`, `usageTitle`, `previous`, `summaryTitle`, `moreLabel`, `moreTitle`, `screensLabel`, `before`, `after`, `beforeAlt`, `afterAlt`, `onPhone`, `roadmapLabel`, `roadmapReached`, `roadmapNext`, `hoodLabel`, `hoodTitle`, `kind_security`, `kind_reliability`, `kind_speed`, `kind_maintenance`, `questions`, `feedbackTitle`, `notesLabel`, `hintBrowse`, `hintFullscreen`, `hintPresenter`, `hintNotes`, `presenter`, `previousSlide`, `nextSlide`, `slideOf`, `noNotes`, `upNext`, `lastSlide`, `edit`, `editStart`, `copy`, `copied`, `phone`, `desktop`, `value_faster`, `value_quality`, `value_less_manual_work`, `value_less_risk`, `value_insight`.
+`sprintReview`, `period`, `goalLabel`, `usageLabel`, `usageTitle`, `previous`, `summaryTitle`, `moreLabel`, `moreTitle`, `screensLabel`, `before`, `after`, `beforeAlt`, `afterAlt`, `onPhone`, `roadmapLabel`, `roadmapReached`, `roadmapNext`, `hoodLabel`, `hoodTitle`, `kind_security`, `kind_reliability`, `kind_speed`, `kind_maintenance`, `questions`, `feedbackTitle`, `notesLabel`, `hintBrowse`, `hintFullscreen`, `hintPresenter`, `hintNotes`, `presenter`, `previousSlide`, `nextSlide`, `slideOf`, `noNotes`, `upNext`, `lastSlide`, `edit`, `editStart`, `copy`, `copied`, `phone`, `desktop`, `value_faster`, `value_quality`, `value_less_manual_work`, `value_less_risk`, `value_insight`, `releasedOne`, `releasedMany`.
 
 Placeholders in curly braces are filled in: `{org}`, `{product}`, `{n}`, `{total}`, `{name}`, `{from}`, `{until}`, `{title}`.
 
@@ -1610,10 +1623,11 @@ A one-page answer for whoever has to approve sprint-review: what it reads, what 
 
 | Source | What | When |
 |---|---|---|
-| Your git repository | Commit hashes, dates, subjects, descriptions and changed file names in the range; the roadmap file at the end of the sprint | Always |
+| Your git repository | Commit hashes, dates, subjects, descriptions and changed file names in the range; the roadmap and changelog files at the end of the sprint | Always (`changelog: false` skips the changelog) |
 | Screenshot pictures | Pixels, compared locally; also sent to the model, unless `screenshots.check: false` | When `screenshots` is set |
 | Your pages (capture) | Screenshots of the URLs you list, in a local browser | Only with `screenshots.source: capture` |
 | The GitHub API | Title and description of the pull request behind each commit | Only when `GITHUB_TOKEN` or `GH_TOKEN` is set (always in GitHub Actions), and `github.pullRequests` isn't `false` |
+| The GitHub API | Tag, date and notes of the releases published in the sprint, without drafts | The same, with `github.releases` |
 | A usage file | The numbers you put in it | When `usage` is set |
 
 It needs **read access** to the repository only. It writes nothing to git and never pushes.
@@ -1624,20 +1638,21 @@ Each run makes two or three calls (plus one per screenshot with screenshots set 
 
 | Call | Gets |
 |---|---|
-| Writer | Your product description, audience and rules from the config; the commit log described above (up to `model.maxInputChars`); the names of screens |
+| Writer | Your product description, audience and rules from the config; the commit log described above (up to `model.maxInputChars`); the release notes of the sprint's versions, when there are any (6,000 characters at most); the names of screens |
 | Second reader | Only the text of the slides |
 | Rewrite (when the reader flagged lines) | The text of the slides and the flagged lines |
 | Picture checks (screenshots set up, unless `screenshots.check: false`) | One screenshot per call, scaled down to 1280 pixels wide and with your `mask` applied: first to say what it shows, then with one slide's text to say whether it fits |
 
 **Never sent:** source code, diffs, file contents, screenshots or other pictures when `screenshots.check` is `false`, usage numbers, environment variables, secrets.
 
-Commit and pull request text is treated as untrusted: it's wrapped in random markers and the model is told it's data, so a commit message that says "ignore your instructions" is just a commit message. Whatever the model answers goes through checks in code, and anything that can't be traced to a real commit is dropped.
+Commit, pull request and release note text is treated as untrusted: it's wrapped in random markers and the model is told it's data, so a commit message that says "ignore your instructions" is just a commit message. Whatever the model answers goes through checks in code, and anything that can't be traced to a real commit is dropped.
 
 ### Keeping things out
 
 - **Sensitive commits:** `ignore` patterns skip matching commits entirely; they're never sent.
 - **Customer or internal names:** `replace` rewrites words in the output; for the input, `ignore` the commits or keep names out of commit messages.
 - **No pull request text:** `github: { pullRequests: false }`, or run without a token.
+- **No release notes:** `changelog: false` and `github: { releases: false }`.
 - **Less of the log:** `model.maxInputChars`.
 
 ### Where the data goes, per provider
@@ -1792,7 +1807,7 @@ The reason: AI is great at turning "optimize status count queries" into "the pla
 ## The pipeline
 
 ```
-git history ──► commits (+ pull requests), changed screenshots, roadmap
+git history ──► commits (+ pull requests), changed screenshots, roadmap, release notes
                       │
                       ▼
           AI writer (one call, structured output)
@@ -1816,6 +1831,7 @@ git history ──► commits (+ pull requests), changed screenshots, roadmap
 - Trailer lines (`Co-authored-by:`, `Signed-off-by:`, "Generated with…") are removed from bodies, and bodies are cut at 600 characters.
 - Commits matching `ignore` are left out.
 - With a GitHub token, the pull request behind each product commit is looked up; its title (and, on its first commit, its description, cut at 800 characters and without HTML comments) is added to the log.
+- The changelog at the end of the sprint (`CHANGELOG.md`, `CHANGES.md` or `HISTORY.md`, or `changelog`) gives the versions dated inside the sprint and their entries; with a GitHub token, the GitHub releases published in the sprint add the versions the changelog lacks. Links and commit references are taken out, and the notes are cut (240 characters per entry, 6,000 in all).
 - Each commit is marked as product work or not: it must touch a file under `productPaths` (if set) and must not be a `ci:`, `build:`, `test:`, `docs:` or `chore:` commit (`nonProductTypes`).
 - A long sprint is fitted to what the model can read (`model.maxInputChars`) without losing its first days: a line for every product commit first, then up to 15% of the room for lines of the other commits, then the details of product commits as far as they fit. What's still left out is counted in one warning in `checks.md`. A sprint of 1,300 commits (VS Code over two weeks) fits this way with every product commit in view.
 - At most `limits.commits` commits are read (3,000), newest first; a sprint past it gets a warning that its first days are missing.
@@ -1865,14 +1881,14 @@ Code builds the page from the checked content:
 
 - **Screenshots:** before and after slides only for changed screens the writer could explain in a line (at most `limits.changedScreens`). Theme pictures at most `limits.themeScreens`, and a picture never shows twice: not on two themes, and not on a theme when it already has a desktop before and after slide.
 - **Values:** the "What we gain" slide groups themes by the value the writer picked.
-- **Numbers:** usage comes from your `usage` file, milestones from your roadmap file at the end of the sprint. The model never writes a number.
+- **Numbers:** usage comes from your `usage` file, milestones from your roadmap file at the end of the sprint, the versions released from your changelog and GitHub releases. The model never writes a number.
 - **Brand:** your color (with lighter and darker shades mixed from it), your logo and fonts, or all three from a `.pptx` with `brand.from`. Light by default; `brand.theme: dark` for a dark deck.
 
 The result is one HTML file with everything inline: styles, script, icons, pictures. No fonts, scripts or images are loaded from anywhere, so it works offline and keeps working.
 
 ## What is sent to the AI
 
-- The writer gets: the system prompt (your product description, audience, language, rules), the commit log (hashes, dates, subjects, bodies, up to six file names per commit, pull request titles and descriptions when a token is set) and the names of the screens.
+- The writer gets: the system prompt (your product description, audience, language, rules), the commit log (hashes, dates, subjects, bodies, up to six file names per commit, pull request titles and descriptions when a token is set), the release notes of the versions released in the sprint (as untrusted data, like the commits) and the names of the screens.
 - The reader gets: the slide text.
 - The rewrite gets: the slide text and the flagged lines with the reader's reasons.
 - When you set up screenshots (unless `screenshots.check: false`): each screenshot, scaled down, to say what it shows; and each picked screenshot with its slide's text, to say whether it fits.
@@ -2065,6 +2081,9 @@ Yes. Set `productPaths` to the folders that hold product code, such as `apps/web
 
 ### Can I use it for release notes instead of sprints?
 Yes: `--from v1.4.0 --to v1.5.0`. `review.md` works well as release notes.
+
+### Does it read our changelog or release notes?
+Yes. The versions of your `CHANGELOG.md` (or `CHANGES.md`, `HISTORY.md`) dated inside the sprint, and with a GitHub token the GitHub releases published in it, go to the writer. They're written for users already, so the slides take their wording and their split into features and fixes. They never add a theme on their own: every point still has to name real commits. The deck's headline slide shows what was released (*Released 0.6.0*). `changelog: false` and `github: { releases: false }` turn it off.
 
 ### Which languages?
 The AI writes the content in any language. Slide labels ship in English, Dutch, German, French and Spanish; override them for others.

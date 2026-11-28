@@ -32,12 +32,12 @@ export interface WriteResult {
  * touched no product code cannot carry a theme, a text fits a slide and has no exclamation mark or
  * emoji. Ticket numbers and hashes come out. Everything corrected, moved or dropped is logged.
  */
-export async function write(model: ModelClient, config: Config, commits: Commit[], changedScreens: string[], availableScreens: string[], roadmapItems: string[] = [], requests: string[] = [], milestones: string[] = []): Promise<WriteResult> {
+export async function write(model: ModelClient, config: Config, commits: Commit[], changedScreens: string[], availableScreens: string[], roadmapItems: string[] = [], requests: string[] = [], milestones: string[] = [], releaseNotes = ''): Promise<WriteResult> {
   const { log, skipped } = fitLog(commits, config.model.maxInputChars);
   const screens = changedScreens.length ? `The screenshots of these screens changed during the sprint: ${changedScreens.join(', ')}. ` : '';
   const ask = () =>
     model.ask({
-      system: writerSystem(config),
+      system: writerSystem(config, releaseNotes !== ''),
       tool: writerTool(config, changedScreens, availableScreens, roadmapItems.length, requests.length, milestones.length),
       maxTokens: config.model.maxTokens,
       messages: [
@@ -45,6 +45,7 @@ export async function write(model: ModelClient, config: Config, commits: Commit[
         ...(roadmapItems.length ? [untrusted(roadmapItems.map((r, i) => `${i}. ${r}`).join('\n'), "the team's roadmap: what they work on now and next, numbered")] : []),
       ...(milestones.length ? [untrusted(milestones.map((m, i) => `${i}. ${m}`).join('\n'), "the team's milestones, numbered; [x] is reached, [ ] is planned")] : []),
         ...(requests.length ? [untrusted(requests.map((r, i) => `${i}. ${r}`).join('\n'), 'requests from users and stakeholders, numbered')] : []),
+        ...(releaseNotes ? [untrusted(releaseNotes, "the team's release notes of the versions released in this sprint, newest first, grouped by section")] : []),
         `${screens}Now create the content of the presentation.`,
       ],
     });
