@@ -20,6 +20,15 @@ function everyLayout(): Review {
   r.themes[2]!.layout = 'full';
   r.themes[3]!.screen = { name: phone!.name, device: 'phone', image: phone!.after };
   r.themes[3]!.layout = 'split';
+  // A full slide of also shipped: twelve lines of ten words, the most one slide holds.
+  r.alsoShipped = Array.from({ length: 12 }, (_, i) => `Mechanics see the parts list of job ${i + 1} before starting it`);
+  return r;
+}
+
+/** The same with six lines: the roomier slide in two columns. */
+function roomyAlso(): Review {
+  const r = everyLayout();
+  r.alsoShipped = r.alsoShipped!.slice(0, 6);
   return r;
 }
 
@@ -82,7 +91,7 @@ async function measure(html: string, width: number, height: number): Promise<Mea
 
 for (const theme of ['light', 'dark'] as const) {
   test(`${theme}: four text sizes, nothing under 24 px, inside the margins, titles of two lines at most`, async (t) => {
-    const slides = await measure(renderDeck(everyLayout(), { theme, color: '#0e2459' }), 1920, 1080);
+    const slides = [...(await measure(renderDeck(everyLayout(), { theme, color: '#0e2459' }), 1920, 1080)), ...(await measure(renderDeck(roomyAlso(), { theme }), 1920, 1080)).filter((s) => s.ref === 'also')];
     if (!slides.length) return t.skip('no Chrome to measure in');
     const sizes = new Set(slides.flatMap((s) => s.sizes));
     assert.ok(sizes.size <= 4, `text sizes in the deck: ${[...sizes].sort((a, b) => a - b).join(', ')}`);
@@ -97,7 +106,7 @@ for (const theme of ['light', 'dark'] as const) {
 
 test('nothing is cut off in a laptop window or on a phone', async (t) => {
   for (const [w, h] of [[1280, 720], [1440, 900], [390, 844]] as const) {
-    const slides = await measure(renderDeck(everyLayout(), {}), w, h);
+    const slides = [...(await measure(renderDeck(everyLayout(), {}), w, h)), ...(await measure(renderDeck(roomyAlso(), {}), w, h)).filter((s) => s.ref === 'also')];
     if (!slides.length) return t.skip('no Chrome to measure in');
     for (const s of slides) assert.ok(s.maxRight <= w && s.maxBottom <= h, `${s.ref} at ${w}x${h}: content reaches ${Math.round(s.maxRight)}, ${Math.round(s.maxBottom)}`);
   }

@@ -45,6 +45,7 @@ export function withoutUnmeasured(w: WrittenReview): WrittenReview {
     summaryNotes: sentences(w.summaryNotes),
     themes,
     underTheHood: w.underTheHood.filter((h) => keep(h.text) !== null),
+    alsoShipped: w.alsoShipped.filter((a) => keep(a) !== null),
     questions: w.questions.filter((q) => keep(q) !== null),
     screenCaptions: Object.fromEntries(Object.entries(w.screenCaptions).filter(([, c]) => keep(c) !== null)),
     answered: w.answered.filter((a) => keep(a.text) !== null),

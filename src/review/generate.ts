@@ -167,6 +167,7 @@ export async function generate(config: Config, options: GenerateOptions): Promis
     summaryNotes: written.summaryNotes,
     themes,
     underTheHood: written.underTheHood,
+    ...(written.alsoShipped.length ? { alsoShipped: written.alsoShipped } : {}),
     questions: written.questions,
     screens: reviewScreens,
     milestones,

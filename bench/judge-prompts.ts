@@ -21,11 +21,8 @@ import type { RealCase } from './judge.ts';
 
 // ---------------------------------------------------------------- The decks
 
-/** A deck the judge reads: a Review, with the "also shipped" list when the writer gave one. */
-export type Deck = Review & { alsoShipped?: string[] };
-
 /** The decks as the judge reads them: the same parts for both, under neutral names, nothing that tells where a deck came from. */
-export function deckText(review: Deck): string {
+export function deckText(review: Review): string {
   const one = (s: string) => s.replace(/\s+/g, ' ').trim();
   const lines = [`Headline: ${one(review.headline ?? '')}`, '', 'Main changes:'];
   review.themes.forEach((t, i) => {
@@ -219,7 +216,7 @@ export function budgetAsk(config: Config): DirectAsk {
   return {
     request: budgetRequest(config),
     tool: BUDGET_TOOL,
-    review: (c: BenchCase, answer: Record<string, unknown> | null): Deck => {
+    review: (c: BenchCase, answer: Record<string, unknown> | null): Review => {
       const also = strings(answer?.also_shipped);
       return { ...baselineReview(c, answer), ...(also.length ? { alsoShipped: also } : {}) };
     },

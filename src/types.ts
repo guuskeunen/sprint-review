@@ -119,6 +119,8 @@ export interface WrittenReview {
   summaryNotes: string | null;
   themes: WrittenTheme[];
   underTheHood: HoodItem[];
+  /** Every other change a user notices that is not a theme: one short line each, so nothing that shipped is left out. */
+  alsoShipped: string[];
   /** Two or three open questions for the audience about specific changes. */
   questions: string[];
   /** What changed per changed screen, by the screen's label. */
@@ -177,6 +179,8 @@ export interface Review {
   summaryNotes: string | null;
   themes: ReviewTheme[];
   underTheHood: HoodItem[];
+  /** Every other change a user notices that is not a theme, one short line each. Absent in reviews from before it existed. */
+  alsoShipped?: string[];
   /** Asked on the closing slide instead of a bare "Questions". */
   questions: string[];
   /** "You asked, we did": requests from the team's feedback file and what this sprint did about them. */

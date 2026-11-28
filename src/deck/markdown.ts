@@ -27,6 +27,7 @@ export function renderMarkdown(review: Review, labels: Record<string, string> = 
   if (review.screens.length) {
     out.push(`## ${t.screensLabel}`, '', ...review.screens.map((s) => `- **${md(s.name)}**${s.caption ? `: ${md(s.caption)}` : ''}`), '');
   }
+  if (review.alsoShipped?.length) out.push(`## ${t.alsoTitle}`, '', ...review.alsoShipped.map((a) => `- ${md(a)}`), '');
   if (review.underTheHood.length) {
     out.push(`## ${t.hoodTitle}`, '', ...review.underTheHood.map((p) => `- ${md(t[`kind_${p.kind}` as keyof typeof t] ?? p.kind)}: ${md(p.text)}`), '');
   }

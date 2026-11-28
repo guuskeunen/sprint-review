@@ -27,6 +27,12 @@ test('the editor serves the form, previews, saves and rebuilds, and refuses requ
     assert.equal(saved.status, 200);
     assert.equal((JSON.parse(readFileSync(file, 'utf8')) as Review).themes[0]!.title, 'Customer page');
     assert.match(readFileSync(join(dir, 'deck.html'), 'utf8'), /Customer page/);
+    // Also changed is a list the editor edits, with its own word limit; an older review gets an empty one.
+    assert.match(page, /"also":14/);
+    assert.match(page, /group\('Also changed'/);
+    review.alsoShipped = ['Receipts show which branch did the repair'];
+    await fetch(`${editor.url}api/review`, { method: 'PUT', headers, body: JSON.stringify(review) });
+    assert.match(readFileSync(join(dir, 'deck.html'), 'utf8'), /data-ref="also"[\s\S]*Receipts show which branch did the repair/);
     const bad = await fetch(`${editor.url}api/review`, { method: 'PUT', headers, body: '{"version":2}' });
     assert.equal(bad.status, 400);
   } finally {

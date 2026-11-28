@@ -162,6 +162,7 @@ async function runJob(job: Job, base: Config, range: ReturnType<typeof rangeFor>
       until: r.until,
       headline: r.headline,
       themes: r.themes.map((t) => ({ title: t.title, effect: t.effect, points: t.points })),
+      alsoShipped: r.alsoShipped ?? [],
       underTheHood: r.underTheHood.map((h) => h.text),
       questions: r.questions,
       checks: r.checks,

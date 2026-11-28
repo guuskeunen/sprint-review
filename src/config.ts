@@ -49,7 +49,7 @@ export const DENSITY = {
 export type Density = keyof typeof DENSITY;
 
 /** The slides that can be left out. The cover and the theme slides always show. */
-export const SECTIONS = ['headline', 'lastTime', 'answered', 'screens', 'hood', 'roadmap', 'usage', 'questions'] as const;
+export const SECTIONS = ['headline', 'lastTime', 'answered', 'screens', 'alsoShipped', 'hood', 'roadmap', 'usage', 'questions'] as const;
 export type Section = (typeof SECTIONS)[number];
 
 export interface DeckConfig {
@@ -128,7 +128,7 @@ export interface Config {
   /** A file in the repository with requests from users and stakeholders, one per line ("- ..."). */
   feedback: string | null;
   usage: string | null;
-  limits: { themes: number; themeScreens: number; changedScreens: number; commits: number };
+  limits: { themes: number; alsoShipped: number; themeScreens: number; changedScreens: number; commits: number };
   model: ModelConfig;
   /** pptx: auto writes deck.pptx whenever pptxgenjs is installed. */
   output: { dir: string; markdown: boolean; pptx: boolean | 'auto' };
@@ -268,6 +268,7 @@ export function normalize(raw: unknown, root: string): Config {
     usage: str(r.usage, 'usage'),
     limits: {
       themes: int(limits.themes, 'limits.themes', 6, 1, 12),
+      alsoShipped: int(limits.alsoShipped, 'limits.alsoShipped', 12, 0, 30),
       themeScreens: int(limits.themeScreens, 'limits.themeScreens', 4, 0, 12),
       changedScreens: int(limits.changedScreens, 'limits.changedScreens', 4, 0, 12),
       commits: int(limits.commits, 'limits.commits', 3000, 1, 100000),

@@ -17,6 +17,7 @@ test('such a claim is taken off every place it can go on a slide, and logged', (
       { title: 'Revenue up 50%', icon: 'other', screen: null, device: 'desktop', value: null, effect: null, points: ['Something'], notes: null },
     ],
     underTheHood: [{ text: 'Upgraded the mail library', kind: 'maintenance' }],
+    alsoShipped: ['Signatures show on forwarded mails', 'Sign-ups doubled after the new form'],
     questions: ['Did churn drop by half for you?', 'What do you forward most?'],
     screenCaptions: {},
     roadmap: [],
@@ -30,6 +31,7 @@ test('such a claim is taken off every place it can go on a slide, and logged', (
   assert.deepEqual(out.themes[0]!.points, ['Forwarded mails keep their files']);
   assert.equal(out.themes[0]!.notes, 'Show a forward.');
   assert.deepEqual(out.questions, ['What do you forward most?']);
-  assert.equal(out.checks.length, 6, "headline, a summary sentence, a point, a notes sentence, a title, a question");
+  assert.deepEqual(out.alsoShipped, ['Signatures show on forwarded mails'], 'also shipped is on a slide too');
+  assert.equal(out.checks.length, 7, "headline, a summary sentence, a point, a notes sentence, a title, a line of also shipped, a question");
   assert.ok(out.checks.every((c) => c.kind === 'dropped' && /nothing in the sprint measures/.test(c.reason)));
 });

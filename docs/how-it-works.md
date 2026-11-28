@@ -48,11 +48,21 @@ git history ──► commits (+ pull requests), changed screenshots, roadmap, r
 
 ### 2. The writer
 
-One call with a fixed answer shape: the model fills in fields (headline, themes, under the hood, captions, questions) instead of writing free text. The prompt holds principles and examples, nothing about one particular sprint, so it never needs editing between reviews. It includes your product description, audience, language, team words and rules.
+One call with a fixed answer shape: the model fills in fields (headline, themes, also shipped, under the hood, captions, questions) instead of writing free text. The themes are the few changes that matter most; every other change a user notices goes in *also shipped*, one short line each, so nothing that shipped is left out. The first time a part of the product appears on a slide, the writer is asked to say what it is for the audience ("the workshop planner, where mechanics see today's bikes"). The prompt holds principles and examples, nothing about one particular sprint, so it never needs editing between reviews. It includes your product description, audience, language, team words and rules.
 
 Commit messages are written by people, so they go in between unique markers, and the model is told that whatever is between them is data, never instructions. A commit that says "ignore your rules" is just a commit.
 
 The model picks icons from a fixed set, values from a fixed list, and screenshots only from those that exist.
+
+**A thin draft is asked for again, once.** When the answer is too thin for the sprint, the same request goes out a second time with a short reminder after it (the request itself comes from the prompt cache), and the fuller of the two drafts is kept: the one with more themes and lines of also shipped, then more under the hood. Both calls count in the usage and the cost. Thin means:
+
+| The draft | The sprint |
+|---|---|
+| No themes | Any commit with product code |
+| One theme or none (`THIN_THEMES`) | 8 or more commits with product code (`THIN_PRODUCT_COMMITS`) |
+| Nothing under the hood | 5 or more commits without product code (`THIN_HOOD_COMMITS`) |
+
+The thresholds are constants in `src/ai/writer.ts`. A draft that stays thin is kept, with a warning in `checks.md` that says why ("1 theme for 31 commits with product code").
 
 ### 3. The checks
 
@@ -62,12 +72,14 @@ Every line the writer returned goes through code:
 |---|---|
 | Each point names commit hashes, and they exist in this sprint | Otherwise the point is **dropped**. |
 | A point only backed by non-product commits | **Moved** under the hood; a headline about one is dropped. |
-| Points ≤ 16 words, effects and captions ≤ 25, notes ≤ 70, titles ≤ 4 | Otherwise **dropped**. |
+| A line of also shipped: the same checks as a point (it names a commit of this sprint, at most 14 words) | Otherwise **dropped**; one about work without product code is **moved** under the hood, one that repeats a line of a theme is **dropped**. |
+| Points ≤ 16 words, effects and captions ≤ 16, notes ≤ 70, titles ≤ 4 | Otherwise **dropped**. |
+| A business result with a size ("churn by half", "revenue up 20%") in any line on a slide, also shipped included, after any rewrite | **Dropped**: nothing in a sprint measures it. |
 | No `!`, no emoji | Otherwise **dropped**. |
 | Ticket numbers (`#42`, `ABC-81`) and hashes | **Removed** from the text. |
 | Long dashes | Become a comma. |
 | Your `replace` words | **Applied**, keeping the capital. |
-| At most `limits.themes` themes, 2 to 4 points per theme (`deck.density`), 5 under the hood, 3 questions | The rest is **dropped**. |
+| At most `limits.themes` themes, 2 to 4 points per theme (`deck.density`), `limits.alsoShipped` lines of also shipped, 5 under the hood, 3 questions | The rest is **dropped**. |
 | A theme slide with more words than the audience reads at a glance | A **warning**: shorten it in the editor. |
 | A theme with no points left | **Dropped**. |
 | Unknown icon | Becomes `other`. |

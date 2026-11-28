@@ -19,9 +19,9 @@ import { readSprint, withContext } from '../src/review/sprint.ts';
 import { githubToken } from '../src/git/github.ts';
 import { clipText, commitLog, PR_BODY_CHARS } from '../src/ai/prompt.ts';
 import type { ModelClient } from '../src/ai/model.ts';
-import type { Commit } from '../src/types.ts';
+import type { Commit, Review } from '../src/types.ts';
 import { askDirectly, baselinePrompt, cutLog, isFatal, PLAIN_ASK, type BenchCase, type DirectAsk, type DirectWay } from './bench.ts';
-import { budgetAsk, deckText, JUDGE_SYSTEM, parseRemember, parseVerdict, SETUP_NAMES, SETUPS, type Deck, type DeckVerdict, type SetupName } from './judge-prompts.ts';
+import { budgetAsk, deckText, JUDGE_SYSTEM, parseRemember, parseVerdict, SETUP_NAMES, SETUPS, type DeckVerdict, type SetupName } from './judge-prompts.ts';
 import { readFinal, type Read } from './reader.ts';
 import { slideFit, type SlideFit } from './slide-fit.ts';
 
@@ -174,7 +174,7 @@ export interface OrderVerdict {
 }
 
 /** Ask the judge once, with `a` as Deck A and `b` as Deck B, in one setup. */
-export async function judgeOnce(model: ModelClient, config: Config, rc: RealCase, evidence: { log: string; prs: string }, decks: Partial<Record<JudgedWay, Deck>>, a: JudgedWay, b: JudgedWay, setup: SetupName = 'list'): Promise<OrderVerdict> {
+export async function judgeOnce(model: ModelClient, config: Config, rc: RealCase, evidence: { log: string; prs: string }, decks: Partial<Record<JudgedWay, Review>>, a: JudgedWay, b: JudgedWay, setup: SetupName = 'list'): Promise<OrderVerdict> {
   const s = SETUPS[setup];
   const none = (error: string): OrderVerdict => ({ a, b, preferred: null, why: '', byWay: {}, ...(s.remember ? { remembered: null } : {}), error });
   try {
@@ -202,7 +202,7 @@ export interface Pair {
 }
 
 /** sprint-review against one other way: first as Deck A, then with the decks swapped. */
-export async function judgeBoth(model: ModelClient, config: Config, rc: RealCase, evidence: { log: string; prs: string }, decks: Partial<Record<JudgedWay, Deck>>, other: OtherWay, setup: SetupName = 'list'): Promise<Pair> {
+export async function judgeBoth(model: ModelClient, config: Config, rc: RealCase, evidence: { log: string; prs: string }, decks: Partial<Record<JudgedWay, Review>>, other: OtherWay, setup: SetupName = 'list'): Promise<Pair> {
   const orders = [await judgeOnce(model, config, rc, evidence, decks, 'sprint-review', other, setup), await judgeOnce(model, config, rc, evidence, decks, other, 'sprint-review', setup)];
   return { setup, other, orders, outcome: outcomeOf(orders), ...(SETUPS[setup].remember ? { remembered: outcomeOf(orders.map((o) => ({ ...o, preferred: o.remembered ?? null }))) } : {}) };
 }
@@ -239,7 +239,7 @@ export interface JudgeResult {
   drift: string | null;
   fullHashes: string[];
   /** Each way's deck, its fit and what the same second reader got stuck on. */
-  ways: Partial<Record<JudgedWay, { review: Deck; fit: SlideFit; read: Read }>>;
+  ways: Partial<Record<JudgedWay, { review: Review; fit: SlideFit; read: Read }>>;
   pairs: Pair[];
   cut?: { shown: number; total: number };
   error?: string;
@@ -282,7 +282,7 @@ export async function judgeCase(p: Prepared, model: ModelClient, options: JudgeO
       const direct = await askDirectly(c, model, p.config, fitted.log, pasted, how);
       result.ways[way] = { review: direct.review, fit: slideFit(direct.review), read: direct.read };
     }
-    const decks = Object.fromEntries(Object.entries(result.ways).map(([w, x]) => [w, x!.review])) as Partial<Record<JudgedWay, Deck>>;
+    const decks = Object.fromEntries(Object.entries(result.ways).map(([w, x]) => [w, x!.review])) as Partial<Record<JudgedWay, Review>>;
     const evidence = { log: p.log, prs: p.prs };
     const judge = options.judge ?? { model, config: p.config.model };
     const judgeConfig = { ...p.config, model: judge.config };

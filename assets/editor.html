@@ -195,6 +195,10 @@
       ]);
     })));
 
+    // Every other change a user notices, one line each; a review from before this list gets an empty one.
+    if (!r.alsoShipped) r.alsoShipped = [];
+    form.appendChild(group('Also changed', [el('div', { class: 'card' }, [list('One line per change users will notice', r.alsoShipped, LIMITS.also, function () { goto(slideOf('also')); })])]));
+
     var hoodFocus = function () { goto(slideOf('hood')); };
     form.appendChild(group('Under the hood', r.underTheHood.map(function (h, i) {
       return el('div', { class: 'card' }, [

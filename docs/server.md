@@ -64,6 +64,7 @@ The answer, when the review is done (often a minute or two):
   "review": {
     "headline": "The front desk sees a whole customer on one page",
     "themes": [{ "title": "One customer page", "effect": "…", "points": ["…"] }],
+    "alsoShipped": ["…"],
     "underTheHood": ["…"],
     "checks": [{ "kind": "dropped", "text": "…", "reason": "…" }],
     "markdown": "# Sprint review\n…",
