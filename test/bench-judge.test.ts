@@ -2,7 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { EchoModel } from '../bench/bench.ts';
-import { deckText, estimateJudge, JUDGE_SYSTEM, JUDGE_TOOL, judgeBoth, judgedOf, judgeGate, judgePrompt, judgeReport, loadRealCases, logOf, outcomeOf, parseVerdict, prepare, realConfig, runJudge, type OrderVerdict, type RealCase } from '../bench/judge.ts';
+import { asCase, judgeBoth, judgedOf, loadRealCases, logOf, outcomeOf, prepare, realConfig, type OrderVerdict, type RealCase } from '../bench/judge.ts';
+import { budgetAsk, budgetLimits, deckText, JUDGE_SYSTEM, JUDGE_TOOL, judgePrompt, MEETING_TOOL, meetingPrompt, parseSetups, parseVerdict, SETUP_NAMES, SETUPS } from '../bench/judge-prompts.ts';
+import { baselinePrompt, BASELINE_TOOL } from '../bench/bench.ts';
+import { DENSITY } from '../src/config.ts';
+import { HOOD_POINTS, POINT_WORDS_MAX, TITLE_WORDS_MAX } from '../src/ai/writer.ts';
+import { createHash } from 'node:crypto';
+import { estimateJudge, judgeGate } from '../bench/judge-cost.ts';
+import { judgeReport } from '../bench/judge-report.ts';
+import { runJudge } from '../bench/judge-run.ts';
 import { githubUrl } from '../src/git/remote.ts';
 import type { ModelClient, ModelRequest } from '../src/ai/model.ts';
 import type { Review } from '../src/types.ts';
@@ -117,10 +125,14 @@ test('a judge run reads GitHub once for both ways, prints the cost first and ask
   const p = await prepare(c, {}, fakeGitHub(dir).fetch);
   assert.equal(p.drift, null, 'the commits read are the pinned ones');
   assert.equal(p.commits.length, c.pinned.commits);
-  const estimate = estimateJudge([p], realConfig(c, { name: 'claude-sonnet-5-5' }));
+  const estimate = estimateJudge([p], realConfig(c, { name: 'claude-sonnet-5-5' }), { setups: ['list'] });
   assert.equal(estimate.calls, 4 + 2 + 2, 'writer, reader, rewrite, final reader; the direct ask and its reader; two judge calls');
+  const every = estimateJudge([p], realConfig(c, { name: 'claude-sonnet-5-5' }));
+  assert.equal(every.calls, estimate.calls + (2 + 2) + 2, 'budget: one more direct ask, its reader and two judge calls; meeting: two judge calls on the same decks');
+  assert.equal(estimateJudge([p], realConfig(c), { setups: ['meeting'] }).calls, estimate.calls, 'meeting alone still needs the direct deck');
+  assert.ok(every.usd! > estimate.usd!);
   assert.ok(estimate.usd! > 0);
-  assert.equal(estimateJudge([p], realConfig(c), { prs: true }).calls, estimate.calls, 'no pull requests, no pasted variant');
+  assert.equal(estimateJudge([p], realConfig(c), { prs: true }).calls, every.calls, 'no pull requests, no pasted variant');
   assert.equal(estimateJudge([p], realConfig(c, { provider: 'ollama', name: 'qwen3:32b' })).usd, null, 'no known price');
   assert.deepEqual(judgeGate({ echo: true, yes: false }, estimate), { run: true, message: 'No model (--echo): no cost.' });
   assert.equal(judgeGate({ echo: false, yes: true }, estimate).run, true);
@@ -139,14 +151,21 @@ test('a judge run reads GitHub once for both ways, prints the cost first and ask
   const run = await runJudge([c], model, {}, { echo: true, yes: false, label: 'echo', fetch: github.fetch });
   assert.ok(run.report);
   const judged = asked.filter((r) => r.tool.name === JUDGE_TOOL.name);
-  assert.equal(judged.length, 2, 'both orders');
+  assert.equal(judged.length, 6, 'both orders in each of the three setups');
+  assert.equal(asked.filter((r) => r.tool.name === 'presentation').length, 1, 'one sprint-review deck for every setup');
   const writer = asked.find((r) => r.tool.name === 'presentation')!.messages[0]!;
-  const direct = asked.find((r) => r.tool.name === 'answer')!.messages[0]!;
-  for (const x of p.commits) assert.ok(writer.includes(x.subject) && direct.includes(x.subject), `both ways read ${x.subject}`);
-  assert.equal(asked.filter((r) => r.tool.name === 'reading_report').length, 3, 'the pipeline\'s reader, then the same reader on both final decks');
+  const directs = asked.filter((r) => r.tool.name === 'answer').map((r) => r.messages[0]!);
+  assert.equal(directs.length, 2, 'the plain direct ask (list and meeting share it) and the budget one');
+  for (const x of p.commits) assert.ok(writer.includes(x.subject) && directs.every((d) => d.includes(x.subject)), `every way reads ${x.subject}`);
+  assert.equal(asked.filter((r) => r.tool.name === 'reading_report').length, 4, 'the pipeline\'s reader, then the same reader on the three final decks');
   assert.ok(github.calls.length > calls, 'GitHub was read');
-  assert.match(run.report!, /^# Blind judge: echo\n\nsprint-review against asked directly: \*\*0 wins, 1 ties, 0 losses\*\* over 1 repository\. A win needs both orders\./);
-  assert.match(run.report!, /\| spoke \| asked directly \| tie \| tie \| \*\*tie\*\* \| 0 \/ 0 \| 3 \/ 3 \| 3 \/ 3 \|/);
+  assert.match(run.report!, /^# Blind judge: echo\n\nSetups: list, budget, meeting\./);
+  assert.match(run.report!, /## Setup `list`\n\n.+\n\nsprint-review against asked directly: \*\*0 wins, 1 ties, 0 losses\*\* over 1 repository\./);
+  assert.match(run.report!, /\| spoke \| asked directly \| tie \| tie \| \*\*tie\*\* \| 0 \/ 0 \| 3 \/ 3 \| 3 \/ 3 \|\n/, 'the list table as before');
+  assert.match(run.report!, /## Setup `budget`[\s\S]*\| spoke \| asked directly, same budget \| tie \| tie \| \*\*tie\*\* \|/);
+  assert.match(run.report!, /## Setup `meeting`[\s\S]*Better remembered: against asked directly[\s\S]*\| spoke \| asked directly \| tie \| tie \| \*\*tie\*\* \| 0 \/ 0 \| 3 \/ 3 \| 3 \/ 3 \| tie, tie \| \*\*tie\*\* \|/);
+  assert.ok(run.report!.indexOf('## Setup `list`') < run.report!.indexOf('## Setup `budget`') && run.report!.indexOf('## Setup `budget`') < run.report!.indexOf('## Setup `meeting`'), 'one summary table per setup, in a fixed order');
+  assert.ok(run.report!.indexOf('## Setup `meeting`') < run.report!.indexOf('### spoke: sprint-review against asked directly (list)'), 'then the details per repository');
   assert.match(run.report!, /\| acme\/spoke \| 2026-11-03 to 2026-11-16 \| [0-9a-f]{7} \| \d+ \([0-9a-f]{7} to [0-9a-f]{7}\) \| 0 \| yes \|/);
 
   // A range that reads something else than was pinned says so.
@@ -166,7 +185,6 @@ test('a rejected key stops a judge run; another failure of a judge call is a mis
 });
 
 test('the judge report keeps both decks as the judge read them and sprint-review\'s checks', async () => {
-  const { judgeReport, deckText } = await import('../bench/judge.ts');
   const { sample } = await import('./helpers.ts');
   const review = { ...sample(), checks: [{ kind: 'dropped' as const, text: 'A point', reason: 'Names no change from this sprint.' }] };
   const rc = { name: 'demo', about: '', repo: 'https://github.com/acme/demo', range: { from: '2026-11-09', until: '2026-11-22', at: 'a'.repeat(40) }, pinned: { commits: 1, newest: 'a'.repeat(40), oldest: 'a'.repeat(40) }, config: { product: { name: 'Demo' } } };
@@ -177,4 +195,124 @@ test('the judge report keeps both decks as the judge read them and sprint-review
   assert.ok(md.includes('### demo: sprint-review') && md.includes('### demo: asked directly'));
   assert.ok(md.includes(deckText(review)));
   assert.ok(md.includes('- dropped: A point (Names no change from this sprint.)'));
+});
+
+/** Words that would tell the judge where a deck came from, or that it is judging tools. */
+const GIVEAWAY = /sprint-review|\btools?\b|\bchecks?\b|\bcit(e|ation)|second reader|under the hood|pipeline|baseline|direct|\bchat\b|\bAI\b|\bmodels?\b|LLM|generated|automat|asked|pasted|budget|limits?\b/i;
+const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+
+test('the list setup asks exactly what the first judge asked, so earlier results stay comparable', () => {
+  const pinned: Record<string, [string, string]> = {
+    excalidraw: ['bc4061e07664ce477bff1d3176d77b265d1261d2aa21211395d6ce7819c63f65', '88ff5bb80edc6e949cc1af6408850eb5cd48816ed36507a6334c15fe15863b6e'],
+    outline: ['ac40398710a72a6be6c7c0d8e50f4226e728d13af8647f91d2761e70793ed04e', '68886efbca0ac739a3ed1a64133686a492981deea0ebc9baa9423c5076f4cedc'],
+    plausible: ['07f28478f33182a994713a557f4b4a273bc61f98c8940c93a650eaa3e0c20749', 'cb03e233be7b131110be95f69fad170f1dbcd69e92ab30ca465d39793e3ee50d'],
+  };
+  for (const c of loadRealCases()) {
+    assert.equal(sha(SETUPS.list.prompt(c, { log: 'commit abc\n    feat: minimap', prs: '#1 Minimap' }, 'DECK A', 'DECK B')), pinned[c.name]![0], c.name);
+    assert.equal(sha(SETUPS.list.prompt(c, { log: 'x', prs: '' }, 'A', 'B')), pinned[c.name]![1], `${c.name}, no pull requests`);
+  }
+  assert.equal(sha(JUDGE_SYSTEM), 'a87fee29f4fe6c7b86bb43c6d0b4fe888168ac0409426e76d8a7c4659bcbbffd');
+  assert.equal(sha(JSON.stringify(SETUPS.list.tool)), '8095cc8fd435f406e388fa4153fb509aa8919f08b3d42ba39e565cbf27ebfe6f');
+  assert.equal(sha(deckText(sample())), '272a0626f2bf58904d4758a0c63f77c2a74797300bba8cd9f044b205d4d16b6a', 'a deck without an also-shipped list reads as before');
+  assert.equal(SETUPS.budget.prompt, judgePrompt, 'budget is judged as list');
+  assert.equal(SETUPS.budget.tool, JUDGE_TOOL);
+});
+
+test('no setup tells the judge which deck is which, or that tools and checks are involved', () => {
+  const deck = deckText({ ...sample(), alsoShipped: ['Dark mode on the settings page', '  Faster   export '] });
+  assert.match(deck, /\n\nAlso shipped:\n- Dark mode on the settings page\n- Faster export$/, 'the also-shipped list in the same neutral form');
+  assert.doesNotMatch(deck, GIVEAWAY);
+  for (const c of loadRealCases()) {
+    for (const name of SETUP_NAMES) {
+      const s = SETUPS[name];
+      const prompt = s.prompt(c, { log: 'commit abc\n    feat: minimap', prs: '#1 Minimap' }, deck, deck);
+      assert.doesNotMatch(`${JUDGE_SYSTEM}\n${prompt}\n${JSON.stringify(s.tool)}`, GIVEAWAY, `${c.name}, ${name}`);
+      assert.match(prompt, /Deck A[\s\S]*Deck B/);
+      assert.ok(prompt.endsWith(`Deck A:\n\n\`\`\`\n${deck}\n\`\`\`\n\nDeck B:\n\n\`\`\`\n${deck}\n\`\`\``), 'the decks last, as plain text');
+    }
+  }
+  const [c] = loadRealCases(['excalidraw']);
+  const meeting = meetingPrompt(c!, { log: 'x', prs: '' }, 'A', 'B');
+  assert.match(meeting, /15-minute sprint review meeting with business stakeholders \(marketing, sales and support\), presented on slides/);
+  assert.match(meeting, /Weigh clarity and focus as well as coverage/);
+  assert.match(meeting, /\n5\. Which deck would a stakeholder better remember after the meeting and act on/);
+  for (const q of meeting.split('\n').filter((l) => /^[234]\. /.test(l))) assert.ok(judgePrompt(c!, { log: 'x', prs: '' }, 'A', 'B').includes(q), 'the same questions on unsupported lines, clarity and coverage');
+  assert.deepEqual(Object.keys(MEETING_TOOL.input_schema.properties), [...Object.keys(JUDGE_TOOL.input_schema.properties), 'remember', 'remember_why'], 'the list answer and two more fields');
+  assert.equal(MEETING_TOOL.name, JUDGE_TOOL.name);
+});
+
+test('the budget ask is told the limits sprint-review works within, from its own code', () => {
+  for (const c of loadRealCases()) {
+    const config = realConfig(c);
+    const limits = budgetLimits(config);
+    assert.deepEqual(limits, { themes: config.limits.themes, points: DENSITY[config.deck.density].points, hood: HOOD_POINTS, pointWords: POINT_WORDS_MAX, titleWords: TITLE_WORDS_MAX });
+    const how = budgetAsk(config);
+    const prompt = baselinePrompt(asCase(c), 'LOG', '#1 PR', how.request);
+    assert.ok(prompt.includes(`at most ${config.limits.themes} main themes, each with a title of at most ${TITLE_WORDS_MAX} words`));
+    assert.ok(prompt.includes(`at most ${HOOD_POINTS} lines of technical and maintenance work; every bullet and line at most ${POINT_WORDS_MAX} words`));
+    assert.match(prompt, /an "also shipped" list of short lines for the other changes worth mentioning/);
+    // Everything else is the plain ask, word for word: the product, the log and the pull requests.
+    const plain = baselinePrompt(asCase(c), 'LOG', '#1 PR').split('\n');
+    const budget = prompt.split('\n');
+    assert.deepEqual(budget.filter((_, i) => i !== 2), plain.filter((_, i) => i !== 2));
+    assert.equal(how.tool.name, BASELINE_TOOL.name);
+    assert.deepEqual(Object.keys((how.tool.input_schema as { properties: object }).properties), [...Object.keys(BASELINE_TOOL.input_schema.properties), 'also_shipped']);
+    assert.deepEqual((how.tool.input_schema as { required: string[] }).required, BASELINE_TOOL.input_schema.required, 'the also-shipped list is optional');
+    const review = how.review(asCase(c), { headline: 'H', themes: [], under_the_hood: [], also_shipped: ['One', ' ', 2] }) as Review & { alsoShipped?: string[] };
+    assert.deepEqual(review.alsoShipped, ['One']);
+    assert.equal((how.review(asCase(c), { headline: 'H', themes: [], under_the_hood: [] }) as { alsoShipped?: string[] }).alsoShipped, undefined);
+  }
+});
+
+test('the meeting setup asks both orders and counts a better-remembered deck only when both agree', async () => {
+  const [c] = loadRealCases(['excalidraw']);
+  const decks: Partial<Record<'sprint-review' | 'asked directly', Review>> = { 'sprint-review': { ...sample(), headline: 'SR headline' }, 'asked directly': { ...sample(), headline: 'Direct headline' } };
+  // A judge that prefers the deck with more lines, but would remember the sprint-review deck in either position.
+  const judge: ModelClient = {
+    ask: async (r) => {
+      const srIsA = r.messages[0]!.indexOf('SR headline') < r.messages[0]!.indexOf('Direct headline');
+      return { model: 'fake', usage: { input: 0, output: 0 }, toolInput: { prefer: srIsA ? 'B' : 'A', why: 'Covers more.', deck_a: { unsupported: [], clarity: 4, coverage: 5 }, deck_b: { unsupported: [], clarity: 4, coverage: 5 }, remember: srIsA ? 'A' : 'B', remember_why: 'Fewer, clearer themes.' } };
+    },
+  };
+  const { model, asked } = recording(judge);
+  const pair = await judgeBoth(model, realConfig(c!), c!, { log: 'log', prs: '' }, decks, 'asked directly', 'meeting');
+  assert.equal(asked.length, 2);
+  assert.ok(asked.every((r) => r.tool === MEETING_TOOL && r.system === JUDGE_SYSTEM && /15-minute/.test(r.messages[0]!)));
+  assert.equal(pair.setup, 'meeting');
+  assert.equal(pair.outcome, 'loss');
+  assert.equal(pair.remembered, 'win');
+  assert.deepEqual(pair.orders.map((o) => o.rememberWhy), ['Fewer, clearer themes.', 'Fewer, clearer themes.']);
+  // The list setup's answer is read as before: the extra fields change nothing.
+  const listPair = await judgeBoth(judge, realConfig(c!), c!, { log: 'log', prs: '' }, decks, 'asked directly');
+  assert.equal(listPair.remembered, undefined);
+  assert.ok(listPair.orders.every((o) => o.remembered === undefined));
+  assert.deepEqual(parseVerdict({ prefer: 'A', why: 'x', remember: 'B' }), parseVerdict({ prefer: 'A', why: 'x' }));
+  // A split on remembering is a tie.
+  const split: ModelClient = { ask: async () => ({ model: 'fake', usage: { input: 0, output: 0 }, toolInput: { prefer: 'tie', why: '', remember: 'A' } }) };
+  assert.equal((await judgeBoth(split, realConfig(c!), c!, { log: '', prs: '' }, decks, 'asked directly', 'meeting')).remembered, 'tie');
+});
+
+test('setups are chosen by name, in a fixed order, all three by default', () => {
+  assert.deepEqual(parseSetups(), ['list', 'budget', 'meeting']);
+  assert.deepEqual(parseSetups('meeting,list'), ['list', 'meeting']);
+  assert.throws(() => parseSetups('list,talk'), /Unknown judge setup talk: choose from list, budget, meeting/);
+});
+
+test('another model can judge: only the judge calls go to it, and the estimate and report say so', async () => {
+  const dir = demoRepo();
+  const c = demoCase(dir);
+  const writer = recording();
+  const judging = recording();
+  const judgeConfig = realConfig(c, { provider: 'gemini', name: 'gemini-3.1-pro-preview' }).model;
+  const run = await runJudge([c], writer.model, { name: 'claude-sonnet-5-5' }, { echo: false, yes: true, label: 'test', setups: ['list', 'meeting'], judge: { model: judging.model, config: judgeConfig }, fetch: fakeGitHub(dir).fetch });
+  assert.ok(run.report);
+  assert.equal(judging.asked.length, 4, 'both orders, list and meeting');
+  assert.ok(judging.asked.every((r) => r.tool.name === JUDGE_TOOL.name));
+  assert.ok(writer.asked.every((r) => r.tool.name !== JUDGE_TOOL.name), 'the writer is never the judge');
+  assert.match(run.message, /\(the 4 judge calls with gemini-3\.1-pro-preview\)/);
+  assert.match(run.report!, /Judged by gemini gemini-3\.1-pro-preview\./);
+  assert.doesNotMatch(run.report!, /## Setup `budget`/, 'only the chosen setups');
+  const p = await prepare(c, { name: 'claude-sonnet-5-5' }, fakeGitHub(dir).fetch);
+  const config = realConfig(c, { name: 'claude-sonnet-5-5' });
+  assert.equal(estimateJudge([p], config, { judge: config.model }).judge, undefined, 'the same model is no other judge');
 });

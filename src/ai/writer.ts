@@ -10,7 +10,8 @@ export const POINT_WORDS_MAX = 16;
 export const EFFECT_WORDS_MAX = 16;
 export const NOTES_WORDS_MAX = 70;
 export const TITLE_WORDS_MAX = 4;
-const HOOD_POINTS = 5;
+/** The lines under the hood: more are dropped, with a check. */
+export const HOOD_POINTS = 5;
 const QUESTIONS = 3;
 const MAX_COMPLAINTS = 30;
 

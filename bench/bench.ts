@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { normalize, type Config } from '../src/config.ts';
 import { generate } from '../src/review/generate.ts';
 import { writeOutputs } from '../src/review/output.ts';
-import type { ModelAnswer, ModelClient, ModelRequest } from '../src/ai/model.ts';
+import type { ModelAnswer, ModelClient, ModelRequest, ToolSpec } from '../src/ai/model.ts';
 import type { Review } from '../src/types.ts';
 import { inventedClaims } from './claims.ts';
 import { fakeGithub, pastedPullRequests } from './github.ts';
@@ -321,7 +321,7 @@ export class EchoModel implements ModelClient {
     const log = request.messages[0] ?? '';
     if (request.tool.name === BASELINE_TOOL.name) return { model: 'echo', usage, toolInput: echoBaseline(log) };
     // The blind judge (bench/judge.ts): no opinion, every line supported.
-    if (request.tool.name === 'verdict') return { model: 'echo', usage, toolInput: { prefer: 'tie', why: 'Echo: no opinion.', deck_a: { unsupported: [], clarity: 3, coverage: 3 }, deck_b: { unsupported: [], clarity: 3, coverage: 3 } } };
+    if (request.tool.name === 'verdict') return { model: 'echo', usage, toolInput: { prefer: 'tie', why: 'Echo: no opinion.', deck_a: { unsupported: [], clarity: 3, coverage: 3 }, deck_b: { unsupported: [], clarity: 3, coverage: 3 }, remember: 'tie', remember_why: 'Echo: no opinion.' } };
     const entries = [...log.matchAll(/^([0-9a-f]{7,}) \S+ (.+?)( \[no product code\])?$/gm)].map((m) => ({ hash: m[1]!, subject: m[2]!, product: !m[3] }));
     const front = entries.filter((e) => e.product && !plumbing.test(e.subject)).slice(0, 6);
     const back = entries.filter((e) => !front.includes(e));
@@ -409,8 +409,13 @@ export function cutLog(log: string, max: number): { log: string; shown: number; 
   return { log: out.trimEnd(), shown, total: blocks.filter(Boolean).length };
 }
 
+/** What the person asks for, in the chat message: the presentation and its parts. */
+export function baselineRequest(name: string, audience: string): string {
+  return `Write a sprint review presentation of ${name} for ${audience}: a one-sentence headline, the main themes (a short title and 2 or 3 bullet points each, in plain language: what users can do now), and a short list of the technical and maintenance work. Leave out internal tooling noise.`;
+}
+
 /** The chat message: the request, one paragraph about the product, then the pasted log, and the pull requests when pasted too. */
-export function baselinePrompt(c: BenchCase, log: string, pullRequests = ''): string {
+export function baselinePrompt(c: BenchCase, log: string, pullRequests = '', request = baselineRequest): string {
   const product = (c.config.product ?? {}) as { name?: string; description?: string };
   const name = product.name ?? 'our product';
   const organization = typeof c.config.organization === 'string' && c.config.organization !== name ? c.config.organization : '';
@@ -420,7 +425,7 @@ export function baselinePrompt(c: BenchCase, log: string, pullRequests = ''): st
   return [
     `Here is our git log for the sprint (${c.range.from} to ${c.range.until})${pullRequests ? ', and below it our pull requests of the sprint' : ''}.${about ? ` ${about}` : ''}`,
     '',
-    `Write a sprint review presentation of ${name} for ${audience}: a one-sentence headline, the main themes (a short title and 2 or 3 bullet points each, in plain language: what users can do now), and a short list of the technical and maintenance work. Leave out internal tooling noise.`,
+    request(name, audience),
     '',
     '```',
     log,
@@ -429,7 +434,7 @@ export function baselinePrompt(c: BenchCase, log: string, pullRequests = ''): st
   ].join('\n');
 }
 
-const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map((x) => x.trim()) : []);
+export const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map((x) => x.trim()) : []);
 
 /** The chat answer as the smallest Review the scorer reads: no screens, no checks, nothing added. */
 export function baselineReview(c: BenchCase, answer: Record<string, unknown> | null): Review {
@@ -517,13 +522,23 @@ export async function runBaseline(c: BenchCase, model: ModelClient, modelConfig:
   }
 }
 
+/** How the direct ask asks and reads its answer: the request in the chat message, the structure of the answer and how it becomes a Review. */
+export interface DirectAsk {
+  request: (name: string, audience: string) => string;
+  tool: ToolSpec;
+  review: (c: BenchCase, answer: Record<string, unknown> | null) => Review;
+}
+
+/** The ask of `--compare`: the request above, word for word. */
+export const PLAIN_ASK: DirectAsk = { request: baselineRequest, tool: BASELINE_TOOL, review: baselineReview };
+
 /**
  * One chat message, one answer, and then the same second reader sprint-review's slides get, on
  * the answer as it came back: nothing is rewritten. `log` is the pasted log, already cut to fit.
  */
-export async function askDirectly(c: BenchCase, model: ModelClient, config: Config, log: string, pasted = ''): Promise<{ review: Review; read: Read }> {
-  const answer = await model.ask({ system: BASELINE_SYSTEM, messages: [baselinePrompt(c, log, pasted)], tool: BASELINE_TOOL, maxTokens: config.model.maxTokens });
-  const review = baselineReview(c, answer.toolInput);
+export async function askDirectly(c: BenchCase, model: ModelClient, config: Config, log: string, pasted = '', how: DirectAsk = PLAIN_ASK): Promise<{ review: Review; read: Read }> {
+  const answer = await model.ask({ system: BASELINE_SYSTEM, messages: [baselinePrompt(c, log, pasted, how.request)], tool: how.tool, maxTokens: config.model.maxTokens });
+  const review = how.review(c, answer.toolInput);
   return { review, read: await readFinal(model, config, review) };
 }
 
