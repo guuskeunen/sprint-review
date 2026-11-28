@@ -209,6 +209,7 @@ screenshots:
 - [x] MCP server, Claude Code skill and plugin
 - [x] A quality benchmark for every prompt and model change
 - [ ] Linked issues (GitHub, Jira, Linear) as extra context
+- [ ] Harder benchmark cases against asking a model directly: long noisy sprints, the why only in pull requests and issues, invented numbers
 - [ ] Export into your own PowerPoint layouts, not just its look
 - [ ] More slide languages built in
 

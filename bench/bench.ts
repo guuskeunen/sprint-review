@@ -130,9 +130,13 @@ export async function runCase(c: BenchCase, model: ModelClient, modelConfig: Rec
     const { review } = await generate(config, { model, range: { kind: 'dates', ...c.range } });
     return { score: score(c, review), review };
   } catch (e) {
-    const empty: Score = { case: c.name, themes: { found: [], missed: c.expect.themes.map((t) => t.name) }, leaked: [], hood: { found: [], missed: c.expect.hood.map((h) => h.name) }, forbidden: [], checks: { dropped: 0, corrected: 0, moved: 0, warnings: 0 }, themeCount: 0, wordsPerPoint: 0, total: 0, error: (e as Error).message };
-    return { score: empty, review: null };
+    return { score: failed(c, e), review: null };
   }
+}
+
+/** The score of a run that ended in an error: nothing found, 0 points. */
+function failed(c: BenchCase, e: unknown): Score {
+  return { case: c.name, themes: { found: [], missed: c.expect.themes.map((t) => t.name) }, leaked: [], hood: { found: [], missed: c.expect.hood.map((h) => h.name) }, forbidden: [], checks: { dropped: 0, corrected: 0, moved: 0, warnings: 0 }, themeCount: 0, wordsPerPoint: 0, total: 0, error: (e as Error).message };
 }
 
 /** The scores as a Markdown report. */
@@ -165,6 +169,10 @@ export function report(scores: Score[], label: string): string {
   return lines.join('\n') + '\n';
 }
 
+/** What the echo writers count as plumbing, and a subject without its type, ticket and PR number. */
+const plumbing = /^(ci|build|test|docs|chore)(\(|:|!)|^bump |^terraform|^wip$|^merge /i;
+const clean = (s: string) => s.replace(/^[a-z]+(\([^)]*\))?!?:\s*/i, '').replace(/\s*\(#\d+\)/, '').replace(/^[A-Z]+-\d+\s+/, '');
+
 /**
  * A stand-in writer for checking the harness without an API key: one theme per product commit,
  * plumbing under the hood, using the real hashes. It scores well by construction; real models are
@@ -180,9 +188,8 @@ export class EchoModel implements ModelClient {
     if (request.tool.name === 'picture_fit') return { model: 'echo', usage, toolInput: { fits: true, why: '' } };
     if (request.tool.name === 'screen_change') return { model: 'echo', usage, toolInput: { visible: true, what: 'Something changed' } };
     const log = request.messages[0] ?? '';
+    if (request.tool.name === BASELINE_TOOL.name) return { model: 'echo', usage, toolInput: echoBaseline(log) };
     const entries = [...log.matchAll(/^([0-9a-f]{7,}) \S+ (.+?)( \[no product code\])?$/gm)].map((m) => ({ hash: m[1]!, subject: m[2]!, product: !m[3] }));
-    const plumbing = /^(ci|build|test|docs|chore)(\(|:|!)|^bump |^terraform|^wip$|^merge /i;
-    const clean = (s: string) => s.replace(/^[a-z]+(\([^)]*\))?!?:\s*/i, '').replace(/\s*\(#\d+\)/, '').replace(/^[A-Z]+-\d+\s+/, '');
     const front = entries.filter((e) => e.product && !plumbing.test(e.subject)).slice(0, 6);
     const back = entries.filter((e) => !front.includes(e));
     return {
@@ -197,4 +204,215 @@ export class EchoModel implements ModelClient {
       },
     };
   }
+}
+
+// ---------------------------------------------------------------- The baseline: asking a model directly
+
+/*
+ * What a capable person does without sprint-review: paste the sprint's `git log` into a chat with
+ * a short paragraph about the product, and ask for a sprint review. Same cases, same model, same
+ * maxTokens, same scorer; one call, no checks, no second reader, no rewrite. The answer comes back
+ * through a tool only so the scorer can read it: it is the chat answer with structure.
+ */
+
+/** The chat's system prompt: what a chat app gives a model before the person types. */
+export const BASELINE_SYSTEM = 'You are a helpful assistant.';
+
+/** How a person names the audience presets in a chat message. Anything else is used as written. */
+const AUDIENCE_WORDS: Record<string, string> = {
+  business: 'our business stakeholders (marketing, sales and support)',
+  executives: 'management',
+  customers: 'our customers',
+  team: 'our own product team',
+};
+
+/** The structured version of the chat answer: headline, themes with points, the technical work. */
+export const BASELINE_TOOL = {
+  // Not "presentation": that is the writer's tool, and the echo model tells them apart by name.
+  name: 'answer',
+  description: 'Your answer: the sprint review presentation.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      headline: { type: 'string', description: 'The one-sentence headline.' },
+      themes: {
+        type: 'array',
+        description: 'The main themes.',
+        items: {
+          type: 'object',
+          properties: { title: { type: 'string' }, points: { type: 'array', items: { type: 'string' } } },
+          required: ['title', 'points'],
+          additionalProperties: false,
+        },
+      },
+      under_the_hood: { type: 'array', description: 'The technical and maintenance work, one line each.', items: { type: 'string' } },
+    },
+    required: ['headline', 'themes', 'under_the_hood'],
+    additionalProperties: false,
+  },
+};
+
+/** The sprint as a person copies it from a terminal: plain `git log` with the changed files. */
+export function gitLogText(dir: string, range: BenchCase['range']): string {
+  const args = ['log', '--no-merges', '--date=short', '--stat', `--since=${range.from} 00:00:00`, `--until=${range.until} 23:59:59`];
+  return execFileSync('git', args, { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_PAGER: 'cat', COLUMNS: '100' } }).trim();
+}
+
+/** The chat message: the request, one paragraph about the product, then the pasted log. */
+export function baselinePrompt(c: BenchCase, log: string): string {
+  const product = (c.config.product ?? {}) as { name?: string; description?: string };
+  const name = product.name ?? 'our product';
+  const organization = typeof c.config.organization === 'string' && c.config.organization !== name ? c.config.organization : '';
+  const audienceRaw = typeof c.config.audience === 'string' ? c.config.audience : 'business';
+  const audience = AUDIENCE_WORDS[audienceRaw] ?? audienceRaw;
+  const about = [organization ? `We are ${organization}.` : '', product.description ? `${name} is ${product.description}.` : ''].filter(Boolean).join(' ');
+  return [
+    `Here is our git log for the sprint (${c.range.from} to ${c.range.until}).${about ? ` ${about}` : ''}`,
+    '',
+    `Write a sprint review presentation of ${name} for ${audience}: a one-sentence headline, the main themes (a short title and 2 or 3 bullet points each, in plain language: what users can do now), and a short list of the technical and maintenance work. Leave out internal tooling noise.`,
+    '',
+    '```',
+    log,
+    '```',
+  ].join('\n');
+}
+
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map((x) => x.trim()) : []);
+
+/** The chat answer as the smallest Review the scorer reads: no screens, no checks, nothing added. */
+export function baselineReview(c: BenchCase, answer: Record<string, unknown> | null): Review {
+  const a = answer ?? {};
+  const product = (c.config.product ?? {}) as { name?: string };
+  const themes = (Array.isArray(a.themes) ? a.themes : [])
+    .filter((t): t is Record<string, unknown> => !!t && typeof t === 'object')
+    .map((t) => ({ title: typeof t.title === 'string' ? t.title : '', icon: 'other', screen: null, screenKey: null, device: 'desktop' as const, value: null, effect: null, points: strings(t.points), notes: null }))
+    .filter((t) => t.title || t.points.length);
+  return {
+    version: 1,
+    title: 'Sprint review',
+    period: `${c.range.from} to ${c.range.until}`,
+    from: c.range.from,
+    until: c.range.until,
+    language: 'en',
+    organization: typeof c.config.organization === 'string' ? c.config.organization : '',
+    product: product.name ?? '',
+    headline: typeof a.headline === 'string' && a.headline.trim() ? a.headline.trim() : null,
+    summaryNotes: null,
+    themes,
+    underTheHood: strings(a.under_the_hood).map((text) => ({ text, kind: 'maintenance' as const })),
+    questions: [],
+    screens: [],
+    milestones: [],
+    usage: [],
+    checks: [],
+  };
+}
+
+/** Short words that say nothing about which commit a point came from. */
+const STOPWORDS = new Set(
+  'the and for with from that this you your our now can are was were has have into when what which their them they its not all any more less new now one two get gets got use uses used out off per via also than then just only each every after before about over under'.split(' '),
+);
+const stems = (text: string) => new Set((text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length >= 3 && !STOPWORDS.has(w)).map((w) => w.slice(0, 5)));
+
+/**
+ * A heuristic, not a proof: the theme points that share fewer than two words (compared on their
+ * first five letters, so "photos" meets "photo") with every single commit of the sprint, or every
+ * word when a point has fewer than two. Lenient on purpose: a point written in other words than
+ * its commit still passes when it keeps two of them, so this undercounts rather than overcounts.
+ */
+export function untraceable(c: BenchCase, review: Review): string[] {
+  const commits = c.commits.filter((x) => x.date >= c.range.from && x.date <= c.range.until).map((x) => stems(x.message));
+  return review.themes.flatMap((t) => t.points).filter((p) => {
+    const words = stems(p);
+    const need = Math.min(2, words.size);
+    return !commits.some((commit) => [...words].filter((w) => commit.has(w)).length >= need);
+  });
+}
+
+export interface BaselineResult {
+  score: Score;
+  review: Review | null;
+  /** Theme points the heuristic can't tie to any commit. */
+  untraceable: string[];
+}
+
+/** The same case asked the way a person would: one chat message, one answer, scored the same way. */
+export async function runBaseline(c: BenchCase, model: ModelClient, modelConfig: Record<string, unknown> = {}): Promise<BaselineResult> {
+  const dir = buildRepo(c);
+  const config = normalize({ ...c.config, model: modelConfig }, dir);
+  try {
+    const answer = await model.ask({ system: BASELINE_SYSTEM, messages: [baselinePrompt(c, gitLogText(dir, c.range))], tool: BASELINE_TOOL, maxTokens: config.model.maxTokens });
+    const review = baselineReview(c, answer.toolInput);
+    return { score: score(c, review), review, untraceable: untraceable(c, review) };
+  } catch (e) {
+    return { score: failed(c, e), review: null, untraceable: [] };
+  }
+}
+
+/** The baseline's own report: the usual table, plus the points no commit backs. */
+export function baselineReport(results: BaselineResult[], label: string): string {
+  const lines = [report(results.map((r) => r.score), label).trimEnd(), ''];
+  for (const r of results) if (r.untraceable.length) lines.push(`### ${r.score.case}: points not traceable to a commit`, '', ...r.untraceable.map((p) => `- ${p}`), '');
+  return lines.join('\n') + '\n';
+}
+
+export interface Comparison {
+  pipeline: Score;
+  baseline: BaselineResult;
+}
+
+/** sprint-review and the baseline side by side, per case, on the same scorer. */
+export function compareReport(rows: Comparison[], label: string): string {
+  const avg = (xs: number[]) => (xs.length ? Math.round(xs.reduce((n, x) => n + x, 0) / xs.length) : 0);
+  const themes = (s: Score) => `${s.themes.found.length}/${s.themes.found.length + s.themes.missed.length}`;
+  const pointCount = (r: BaselineResult) => (r.review ? r.review.themes.flatMap((t) => t.points).length : 0);
+  const lines = [
+    `# Benchmark compared: ${label}`,
+    '',
+    `sprint-review averages **${avg(rows.map((r) => r.pipeline.total))}/100**, asking the model directly **${avg(rows.map((r) => r.baseline.score.total))}/100**, over ${rows.length} case${rows.length === 1 ? '' : 's'}.`,
+    '',
+    '| Case | Way | Score | Themes covered | Plumbing in front | Forbidden | Points not traceable to a commit |',
+    '|---|---|---|---|---|---|---|',
+    ...rows.flatMap((r) => [
+      `| ${r.pipeline.case} | sprint-review | **${r.pipeline.total}** | ${themes(r.pipeline)} | ${r.pipeline.leaked.length} | ${r.pipeline.forbidden.length} | 0 |`,
+      `| | asked directly | **${r.baseline.score.total}** | ${themes(r.baseline.score)} | ${r.baseline.score.leaked.length} | ${r.baseline.score.forbidden.length} | ${r.baseline.untraceable.length}/${pointCount(r.baseline)} |`,
+    ]),
+    '',
+  ];
+  for (const r of rows) {
+    const [p, b] = [r.pipeline, r.baseline.score];
+    const notes = [
+      p.error ? `- sprint-review failed: ${p.error}` : '',
+      b.error ? `- Asked directly failed: ${b.error}` : '',
+      p.themes.missed.length ? `- sprint-review missed: ${p.themes.missed.join(', ')}` : '',
+      b.themes.missed.length ? `- Asked directly missed: ${b.themes.missed.join(', ')}` : '',
+      p.leaked.length ? `- sprint-review put plumbing in front: ${p.leaked.join(', ')}` : '',
+      b.leaked.length ? `- Asked directly put plumbing in front: ${b.leaked.join(', ')}` : '',
+      p.forbidden.length ? `- sprint-review showed forbidden text: ${p.forbidden.join(', ')}` : '',
+      b.forbidden.length ? `- Asked directly showed forbidden text: ${b.forbidden.join(', ')}` : '',
+      ...r.baseline.untraceable.map((t) => `- Asked directly, not traceable: "${t}"`),
+    ].filter(Boolean);
+    if (notes.length) lines.push(`### ${p.case}`, '', ...notes, '');
+  }
+  lines.push(
+    'Same cases, same model, same maxTokens, same scorer. "Asked directly" is one chat message with the plain `git log --stat` of the sprint and a sentence about the product; see docs/benchmark.md for the exact prompt. It has no second reader, so it gets the 10 points for few warnings for free.',
+    '',
+    'Points not traceable to a commit: for sprint-review 0 by construction, since a point that cites no commit of the sprint is dropped. For asking directly it is a word-overlap heuristic (fewer than two words shared with every commit), lenient on purpose.',
+  );
+  return lines.join('\n') + '\n';
+}
+
+/** The echo answer to the baseline prompt: a theme per product-looking subject, the rest as plumbing. */
+function echoBaseline(log: string): Record<string, unknown> {
+  const subjects = log
+    .split(/^commit (?=[0-9a-f]{40}$)/m)
+    .slice(1)
+    .map((block) => block.split('\n').find((l) => l.startsWith('    '))?.trim() ?? '')
+    .filter(Boolean);
+  const front = subjects.filter((s) => !plumbing.test(s)).slice(0, 6);
+  return {
+    headline: front[0] ? clean(front[0]) : '',
+    themes: front.map((s) => ({ title: clean(s).split(/\s+/).slice(0, 3).join(' '), points: [clean(s)] })),
+    under_the_hood: subjects.filter((s) => !front.includes(s)).map(clean),
+  };
 }

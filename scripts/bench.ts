@@ -3,28 +3,31 @@
 //   node scripts/bench.ts --provider ollama --model qwen3:32b
 //   node scripts/bench.ts --cases bike-shop,cli-library
 //   node scripts/bench.ts --echo                # no API: checks the harness itself
+//   node scripts/bench.ts --baseline            # only the baseline: the git log pasted into a chat
+//   node scripts/bench.ts --compare             # sprint-review and the baseline side by side
 //   node scripts/bench.ts --pictures            # the picture benchmark (screenshots.check), needs Chrome
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { EchoModel, loadCases, report, runCase, type Score } from '../bench/bench.ts';
+import { baselineReport, compareReport, EchoModel, loadCases, report, runBaseline, runCase, type BaselineResult, type Comparison, type Score } from '../bench/bench.ts';
 import { loadPictureCases, pictureReport, runPictureCase, type PictureScore } from '../bench/pictures.ts';
 import { launchOptions, loadPlaywright } from '../src/screens/capture.ts';
 import { normalize } from '../src/config.ts';
 import { clientFor } from '../src/ai/providers.ts';
 
-const { values } = parseArgs({ options: { provider: { type: 'string' }, model: { type: 'string' }, cases: { type: 'string' }, echo: { type: 'boolean' }, pictures: { type: 'boolean' }, label: { type: 'string' } } });
+const { values } = parseArgs({ options: { provider: { type: 'string' }, model: { type: 'string' }, cases: { type: 'string' }, echo: { type: 'boolean' }, pictures: { type: 'boolean' }, baseline: { type: 'boolean' }, compare: { type: 'boolean' }, label: { type: 'string' } } });
 const modelConfig: Record<string, unknown> = { ...(values.provider ? { provider: values.provider } : {}), ...(values.model ? { name: values.model } : {}), fallback: null };
 const resolved = normalize({ model: modelConfig }, process.cwd()).model;
 const model = values.echo ? new EchoModel() : clientFor(resolved);
 const label = values.label ?? (values.echo ? 'echo (harness check)' : `${resolved.provider} ${resolved.name}`);
 const names = values.cases ? values.cases.split(',') : [];
-const md = values.pictures ? await pictureBench() : await textBench();
+const kind = values.pictures ? 'pictures-' : values.compare ? 'compare-' : values.baseline ? 'baseline-' : '';
+const md = values.pictures ? await pictureBench() : values.compare ? await compareBench() : values.baseline ? await baselineBench() : await textBench();
 process.stdout.write(md);
 if (!values.echo) {
   const dir = fileURLToPath(new URL('../bench/results/', import.meta.url));
   mkdirSync(dir, { recursive: true });
-  const file = `${dir}${new Date().toISOString().slice(0, 10)}-${values.pictures ? 'pictures-' : ''}${label.replace(/[^\w.-]+/g, '-')}.md`;
+  const file = `${dir}${new Date().toISOString().slice(0, 10)}-${kind}${label.replace(/[^\w.-]+/g, '-')}.md`;
   writeFileSync(file, md);
   process.stderr.write(`\nSaved ${file}\n`);
 }
@@ -39,6 +42,31 @@ async function textBench(): Promise<string> {
     scores.push(score);
   }
   return report(scores, label);
+}
+
+async function baselineBench(): Promise<string> {
+  const results: BaselineResult[] = [];
+  for (const c of loadCases(names)) {
+    process.stderr.write(`› ${c.name} (asked directly)… `);
+    const started = Date.now();
+    const result = await runBaseline(c, model, modelConfig);
+    process.stderr.write(`${result.score.total}/100 (${((Date.now() - started) / 1000).toFixed(0)}s)\n`);
+    results.push(result);
+  }
+  return baselineReport(results, `${label}, asked directly`);
+}
+
+async function compareBench(): Promise<string> {
+  const rows: Comparison[] = [];
+  for (const c of loadCases(names)) {
+    process.stderr.write(`› ${c.name}… `);
+    const started = Date.now();
+    const { score: pipeline } = await runCase(c, model, modelConfig);
+    const baseline = await runBaseline(c, model, modelConfig);
+    process.stderr.write(`sprint-review ${pipeline.total}/100, asked directly ${baseline.score.total}/100 (${((Date.now() - started) / 1000).toFixed(0)}s)\n`);
+    rows.push({ pipeline, baseline });
+  }
+  return compareReport(rows, label);
 }
 
 /** The mock screens are rendered in the same browser screenshots are taken with. */

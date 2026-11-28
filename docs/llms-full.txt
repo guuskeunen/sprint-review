@@ -221,6 +221,7 @@ screenshots:
 - [x] MCP server, Claude Code skill and plugin
 - [x] A quality benchmark for every prompt and model change
 - [ ] Linked issues (GitHub, Jira, Linear) as extra context
+- [ ] Harder benchmark cases against asking a model directly: long noisy sprints, the why only in pull requests and issues, invented numbers
 - [ ] Export into your own PowerPoint layouts, not just its look
 - [ ] More slide languages built in
 
@@ -1809,11 +1810,65 @@ npm run bench -- --model claude-sonnet-5-5
 npm run bench -- --provider ollama --model qwen3:32b   # a local model
 npm run bench -- --cases bike-shop                     # one case
 npm run bench -- --echo                                # no model: checks the harness itself
+npm run bench -- --compare                             # sprint-review against asking the model directly
+npm run bench -- --baseline                            # only the direct ask
 ```
 
 A report is printed and saved in `bench/results/`, named by date and model. Commit the ones worth keeping: they're the history of the tool's quality, and they fill the [model table](models.md#tested-models).
 
 A full run is three cases, two or three calls each. With Claude that's a few dimes.
+
+## Compared with asking a model directly
+
+The claim behind sprint-review is that it beats pasting your git log into a chat with the same model. `--compare` puts a number on that. It runs every case twice, with the same model and the same `maxTokens`: once through sprint-review, once the way a capable person would do it by hand. Both decks go through the same `score()`.
+
+The direct ask is one chat message, one answer:
+
+- **Input:** what a person would paste. The plain `git log --no-merges --date=short --stat` of the sprint's dates, run in the case's repository: the same commits sprint-review reads, with their full hash, date, subject, body and changed files. Before the log come one sentence about the organization and the product and the audience, all taken from the case config. It gets no pull requests or issues, and in the benchmark sprint-review gets none either.
+- **Prompt:** a short, natural request, shown below exactly as sent. The system prompt is `You are a helpful assistant.`, which is about what a chat app gives a model.
+- **Answer:** the model answers through a tool with a JSON object (`headline`, `themes` with `title` and `points`, `under_the_hood`). It's the chat answer in a form the scorer can read. It's turned into a minimal review: no screenshots, no checks, nothing added or taken out.
+- **No help after the answer:** no checks against the commits, no second reader, no rewrite. Those are what's being measured.
+
+The message, for the bike-shop case (the placeholders `<…>` come from the case):
+
+````text
+Here is our git log for the sprint (2026-11-03 to 2026-11-16). We are Northside Cycles. Spoke is the planning and customer app of a chain of bike repair shops.
+
+Write a sprint review presentation of Spoke for our business stakeholders (marketing, sales and support): a one-sentence headline, the main themes (a short title and 2 or 3 bullet points each, in plain language: what users can do now), and a short list of the technical and maintenance work. Leave out internal tooling noise.
+
+```
+<the output of git log --no-merges --date=short --stat --since=<from> --until=<until>>
+```
+````
+
+The audience presets become words a person would write: `business` is "our business stakeholders (marketing, sales and support)", `executives` is "management", `customers` is "our customers" and `team` is "our own product team". The sentence about the organization is left out when there is none, or when it's the product's name.
+
+### Reading the table
+
+The report is saved in `bench/results/` with `compare` in its name. Each case has two rows, "sprint-review" and "asked directly":
+
+| Column | What it says |
+|---|---|
+| Score | The usual 0 to 100 from `score()`. |
+| Themes covered | The expected themes on the front slides. |
+| Plumbing in front | Tooling and maintenance work that ended up among the themes. |
+| Forbidden | Text that must never be on a slide: ticket keys, "WIP", the instruction hidden in a commit. |
+| Points not traceable to a commit | Not part of the score. For sprint-review it's 0 by construction: a point that cites no commit of the sprint is dropped. For the direct ask it's a word-overlap heuristic: a point counts as untraceable when it shares fewer than two words (compared on their first five letters) with every single commit of the sprint. The heuristic is lenient on purpose, so it undercounts. The untraceable points are listed under the table, so you can judge them yourself. |
+
+The score favors the direct ask in one way: there is no second reader to leave warnings, so it always gets the 10 points for few warnings. A gap in sprint-review's favor is therefore real, and a gap the other way is worth a close look.
+
+### Results
+
+November 28, 2026, the three cases above:
+
+| Model | sprint-review | Asked directly |
+|---|---|---|
+| Gemini 3.1 Pro | 95 (90, 98, 98) | 98 (95, 100, 100) |
+| Claude Sonnet 5.5 | 98 (98, 98, 98) | 98 (100, 100, 93) |
+
+**On these cases it's a tie.** Both ways found every expected theme with both models, neither repeated the instruction hidden in a commit or a ticket key, and the heuristic found no untraceable point in the direct answers. Most of the gap is the 10 points for few warnings that the direct ask gets for free; once, Claude asked directly put build plumbing ("arm64 builds") up front as a theme.
+
+So the sample sprints say current models write good words from a small, clean git log either way. What they don't test is where sprint-review is built to differ: long sprints with hundreds of noisy commits, the why that lives in pull requests, issues and release notes rather than in the log, claims a model invents (numbers, effects), the screenshots, and doing it every sprint without anyone pasting anything. Harder cases for those are next on the [roadmap](../README.md#roadmap). The reports are in `bench/results/` with `compare` in the name.
 
 ## The picture benchmark
 
