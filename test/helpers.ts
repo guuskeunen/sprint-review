@@ -65,13 +65,14 @@ export function demoRepo(): string {
 /** A model that answers like a good writer, using the real hashes from the commit log it is sent. */
 export class FakeModel implements ModelClient {
   requests: ModelRequest[] = [];
-  private readonly options: { failReader?: boolean; revision?: string; misfit?: string };
+  private readonly options: { failReader?: boolean; revision?: string; misfit?: string; unchanged?: string };
 
   /**
    * revision: what the writer answers when asked to rewrite a flagged line. Without it the rewrite call fails, as a model outage would.
    * misfit: the theme whose picked picture the model, looking at it, says does not fit.
+   * unchanged: the changed screen whose before and after the model, comparing them, says differ only in data.
    */
-  constructor(options: { failReader?: boolean; revision?: string; misfit?: string } = {}) {
+  constructor(options: { failReader?: boolean; revision?: string; misfit?: string; unchanged?: string } = {}) {
     this.options = options;
   }
 
@@ -85,6 +86,10 @@ export class FakeModel implements ModelClient {
     if (request.tool.name === 'picture_description') {
       const name = /"([^"]+)"/.exec(request.messages[0] ?? '')?.[1] ?? '?';
       return { model: 'fake', usage, toolInput: { shows: `The ${name.toLowerCase()} as it looks now` } };
+    }
+    if (request.tool.name === 'screen_change') {
+      const name = /"([^"]+)"/.exec(request.messages[0] ?? '')?.[1] ?? '?';
+      return { model: 'fake', usage, toolInput: name === this.options.unchanged ? { visible: false, what: '' } : { visible: true, what: `The ${name.toLowerCase()} got a new panel` } };
     }
     if (request.tool.name === 'picture_fit') {
       const misfit = this.options.misfit !== undefined && (request.messages[0] ?? '').includes(`Theme: ${this.options.misfit}`);

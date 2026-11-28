@@ -2,7 +2,7 @@ import type { Commit } from '../types.ts';
 import type { History } from './history.ts';
 import { parseNotes, type Release } from './releases.ts';
 
-const API = 'https://api.github.com';
+export const GITHUB_API = 'https://api.github.com';
 const MAX_LOOKUPS = 150;
 
 /** owner/name from GITHUB_REPOSITORY, or from the origin remote when it points at github.com. */
@@ -12,6 +12,23 @@ export function githubRepo(history: History, configured: string | null, env = pr
   const url = history.git(['remote', 'get-url', 'origin'], true).trim();
   const m = url.match(/github\.com[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?$/);
   return m ? `${m[1]}/${m[2]}` : null;
+}
+
+/** The headers of every GitHub API request; the token only when there is one. */
+export function githubHeaders(token: string | null): Record<string, string> {
+  const headers: Record<string, string> = { accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'sprint-review' };
+  if (token) headers.authorization = `Bearer ${token}`;
+  return headers;
+}
+
+/** The GitHub token from the environment: GITHUB_TOKEN, else GH_TOKEN. */
+export function githubToken(env = process.env): string | null {
+  return env.GITHUB_TOKEN || env.GH_TOKEN || null;
+}
+
+/** Whether an auto, on or off setting reads from GitHub: auto only with a token. */
+export function wantsGithub(setting: 'auto' | 'on' | 'off', token: string | null): boolean {
+  return setting === 'on' || (setting === 'auto' && token !== null);
 }
 
 /**
@@ -26,8 +43,8 @@ export async function withPullRequests(
   token: string | null,
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ commits: Commit[]; found: number }> {
-  const headers = apiHeaders(token);
-  const byNumber = new Map<number, { number: number; title: string; body: string }>();
+  const headers = githubHeaders(token);
+  const byNumber = new Map<number, NonNullable<Commit['pullRequest']>>();
   const out: Commit[] = [];
   let lookups = 0;
   let failed = false;
@@ -38,20 +55,21 @@ export async function withPullRequests(
     }
     lookups++;
     try {
-      const res = await fetchImpl(`${API}/repos/${repo}/commits/${c.hash}/pulls`, { headers, signal: AbortSignal.timeout(15_000) });
+      const res = await fetchImpl(`${GITHUB_API}/repos/${repo}/commits/${c.hash}/pulls`, { headers, signal: AbortSignal.timeout(15_000) });
       if (!res.ok) {
         // 401/403/404 mean no access or no such repo: stop asking. Rate limits too.
         if ([401, 403, 404, 422, 429].includes(res.status)) failed = true;
         out.push(c);
         continue;
       }
-      const list = (await res.json()) as { number?: number; title?: string; body?: string | null; merged_at?: string | null }[];
+      const list = (await res.json()) as { number?: number; title?: string; body?: string | null; merged_at?: string | null; head?: { ref?: string } }[];
       // Merged pull requests only: an open one (maybe from a fork) is text anyone could write.
       const pr = Array.isArray(list) ? list.find((p) => p.merged_at) : undefined;
       if (pr && typeof pr.number === 'number' && typeof pr.title === 'string') {
         const seen = byNumber.get(pr.number);
         // The description goes with the first commit of a pull request only, to keep the log short.
-        const entry = seen ? { number: pr.number, title: pr.title, body: '' } : { number: pr.number, title: pr.title, body: pr.body ?? '' };
+        const branch = typeof pr.head?.ref === 'string' ? pr.head.ref : '';
+        const entry = { number: pr.number, title: pr.title, body: seen ? '' : (pr.body ?? ''), ...(branch ? { branch } : {}) };
         byNumber.set(pr.number, entry);
         out.push({ ...c, pullRequest: entry });
       } else {
@@ -63,12 +81,6 @@ export async function withPullRequests(
     }
   }
   return { commits: out, found: byNumber.size };
-}
-
-function apiHeaders(token: string | null): Record<string, string> {
-  const headers: Record<string, string> = { accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'sprint-review' };
-  if (token) headers.authorization = `Bearer ${token}`;
-  return headers;
 }
 
 /** Pages of releases read at most: 100 each, newest first, so a few reach back far enough. */
@@ -92,7 +104,7 @@ export async function githubReleases(repo: string, token: string | null, from: s
   for (let page = 1; page <= RELEASE_PAGES; page++) {
     let list: ApiRelease[];
     try {
-      const res = await fetchImpl(`${API}/repos/${repo}/releases?per_page=100&page=${page}`, { headers: apiHeaders(token), signal: AbortSignal.timeout(15_000) });
+      const res = await fetchImpl(`${GITHUB_API}/repos/${repo}/releases?per_page=100&page=${page}`, { headers: githubHeaders(token), signal: AbortSignal.timeout(15_000) });
       if (!res.ok) break;
       list = (await res.json()) as ApiRelease[];
     } catch {

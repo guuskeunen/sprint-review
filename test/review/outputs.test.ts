@@ -84,12 +84,18 @@ test('without an organization the PowerPoint cover and the summary name the prod
   assert.match(renderMarkdown(review), /^_.* · Excalidraw_$/m);
 });
 
-test('without an organization the PowerPoint cover and the summary name the product too', async () => {
-  const { renderMarkdown } = await import('../../src/deck/markdown.ts');
-  const review = { ...sample(), organization: '', product: 'Excalidraw' };
-  const cover = readZip(await renderPptx(review)).get('ppt/slides/slide1.xml')!().toString('utf8');
-  assert.match(cover, /<a:t>EXCALIDRAW<\/a:t>|<a:t>Excalidraw<\/a:t>/);
-  assert.match(renderMarkdown(review), /^_.* · Excalidraw_$/m);
+test('what the model saw on a picture is its alt text, in the deck and the PowerPoint', async () => {
+  const review = sample();
+  // The first theme gets its own slide; a picture there is shown with its alt text.
+  review.themes[0]!.screen = { ...review.themes[4]!.screen!, about: 'A list of repairs with a colored status per row' };
+  review.screens[0]!.about = 'The customer page got one panel per channel';
+  const html = renderDeck(review, {});
+  assert.ok(html.includes(': A list of repairs with a colored status per row"'));
+  assert.ok(html.includes(': The customer page got one panel per channel"'));
+  const entries = readZip(await renderPptx(review));
+  const all = [...entries.keys()].filter((k) => /^ppt\/slides\/slide\d+\.xml$/.test(k)).map((k) => entries.get(k)!().toString('utf8')).join('');
+  assert.match(all, /descr="[^"]*: A list of repairs with a colored status per row"/);
+  assert.match(all, /descr="[^"]*: The customer page got one panel per channel"/);
 });
 
 /** The text of each slide of a PowerPoint, in order. */
