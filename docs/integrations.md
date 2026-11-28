@@ -46,7 +46,7 @@ Then ask: *"Make our sprint review for the last two weeks"*, or *"What would the
 | Tool | Does | Changes files |
 |---|---|---|
 | `init_sprint_review` | Creates `sprint-review.config.yml` from the product name, description, audience, language, brand website and branch the assistant asked you for. Never replaces a config. | Yes, the config only |
-| `check_sprint_review_setup` | Runs the same checks as `doctor`. | No |
+| `check_sprint_review_setup` | Runs the same checks as `doctor`; with `live: true`, also `doctor --live` (one or two tiny model calls, a fraction of a cent). | No |
 | `preview_sprint_commits` | Lists the commits for a range, without a model call. | No |
 | `generate_sprint_review` | Writes the deck and returns the paths, the themes, every check and the cost. Replaces an earlier deck in the same folder. | Yes |
 | `render_sprint_review` | Rebuilds the deck from an edited `review.json`. | Yes, the deck only |

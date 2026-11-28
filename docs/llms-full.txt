@@ -122,7 +122,7 @@ sprint-review render sprint-reviews/2026-11-16/review.json # rebuild after a han
 sprint-review --pptx --slack                          # also PowerPoint, and post to Slack
 sprint-review --no-edit                               # don't open the deck and editor afterwards
 sprint-review capture                                 # photograph your staging pages
-sprint-review doctor                                  # check the setup
+sprint-review doctor --live                           # check the setup, and try the model once
 ```
 
 → **[Getting started guide](https://github.com/guuskeunen/sprint-review/blob/main/docs/getting-started.md)**
@@ -330,17 +330,21 @@ Every option is in the [configuration reference](configuration.md).
 ## 3. Check your setup
 
 ```bash
-npx @guuskeunen/sprint-review doctor
+npx @guuskeunen/sprint-review doctor --live
 ```
 
 ```
 ✓ Config read from .
 ✓ Git history readable in .
 ✓ ANTHROPIC_API_KEY is set
+✓ Anthropic accepts the key and knows claude-opus-5-5
+✓ Live check: claude-opus-5-5 answers through the tool (1.2 s, cost <$0.01)
 ✓ Node 22.11.0
 
 All set. Run sprint-review generate.
 ```
+
+`--live` makes one tiny model call (two with screenshots and `screenshots.check`), a fraction of a cent, so a wrong model id or key shows now and not halfway through a run. Run it once after `init` and after you change the model; plain `doctor` makes no model call.
 
 ## 4. Review the draft
 
@@ -1378,7 +1382,7 @@ Then ask: *"Make our sprint review for the last two weeks"*, or *"What would the
 | Tool | Does | Changes files |
 |---|---|---|
 | `init_sprint_review` | Creates `sprint-review.config.yml` from the product name, description, audience, language, brand website and branch the assistant asked you for. Never replaces a config. | Yes, the config only |
-| `check_sprint_review_setup` | Runs the same checks as `doctor`. | No |
+| `check_sprint_review_setup` | Runs the same checks as `doctor`; with `live: true`, also `doctor --live` (one or two tiny model calls, a fraction of a cent). | No |
 | `preview_sprint_commits` | Lists the commits for a range, without a model call. | No |
 | `generate_sprint_review` | Writes the deck and returns the paths, the themes, every check and the cost. Replaces an earlier deck in the same folder. | Yes |
 | `render_sprint_review` | Rebuilds the deck from an edited `review.json`. | Yes, the deck only |
@@ -1538,6 +1542,8 @@ Gemini is asked to think at low effort: its thinking counts against `maxTokens`,
 export GEMINI_API_KEY=...
 ```
 
+Use the exact id Google lists: preview models end in `-preview` (`gemini-3.1-pro-preview`, not `gemini-3.1-pro`). `sprint-review doctor --live` tries the model once for a fraction of a cent, so a wrong id shows before a run.
+
 ### Mistral
 
 ```yaml
@@ -1559,7 +1565,7 @@ OLLAMA_CONTEXT_LENGTH=32768 ollama serve     # a large context window matters
 model: { provider: ollama, name: "qwen3:32b" }
 ```
 
-No key needed. Run `sprint-review doctor` to check that Ollama answers and the model is there.
+No key needed. Run `sprint-review doctor` to check that Ollama answers and the model is there, and `doctor --live` to check that it answers through the tool and, with `screenshots.check`, reads images.
 
 ### LM Studio (local)
 
@@ -1974,6 +1980,13 @@ All expected failures are their own class, with a message meant for people:
 # Troubleshooting
 
 Start with `npx @guuskeunen/sprint-review doctor`. It checks the config, the git history (and whether the checkout misses commits of the sprint that `origin/main` or `origin/develop` has), the API key (with Anthropic, OpenAI, Gemini, Mistral and OpenRouter it asks the provider whether the key works and the model exists, which costs nothing; Azure, Bedrock and local models are checked for a key or a running server only) and your Node version, and says how to fix each one.
+
+Add `--live` to also try the model, as a run would call it: one tiny tool call, plus one 64x64 picture when screenshots are set up with `screenshots.check` on. It costs a fraction of a cent (nothing with a local model) and says which model answered and how long it took. It catches what a key check can't: a model id the provider doesn't take (such as `gemini-3.1-pro` for `gemini-3.1-pro-preview`), a model that takes no tool calls, one that doesn't read images, and a rate limit or empty quota. Only the configured model is asked, not `model.fallback`, so a wrong id can't hide behind it. Without `--live`, doctor makes no model call. In the MCP server, `check_sprint_review_setup` takes `live: true` for the same check.
+
+```
+✓ Live check: gemini-3.6-flash answers through the tool (1.4 s, cost <$0.01)
+✓ Live check: gemini-3.6-flash reads images (1.9 s, cost <$0.01)
+```
 
 **`fetch failed` after a few minutes:** the answer streams, so a VPN or proxy that drops quiet connections no longer ends a run. If it still happens, the output says which try failed and why; check that `api.anthropic.com` is reachable.
 

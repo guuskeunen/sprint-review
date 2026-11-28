@@ -7,7 +7,7 @@ import { ConfigError, configTemplate, findConfigFile, loadConfig, normalize, typ
 import { generate, missedWork, NothingToReview, onBranch, rangeFor } from './review/generate.ts';
 import { GitError, History, type Range } from './git/history.ts';
 import { ModelError } from './ai/model.ts';
-import { clientFor } from './ai/providers.ts';
+import { clientFor, isLocal } from './ai/providers.ts';
 import { writeOutputs } from './review/output.ts';
 import { doctorChecks } from './surfaces/doctor.ts';
 import { startEditor, validReview } from './surfaces/editor.ts';
@@ -46,7 +46,7 @@ ${bold('Commands')}
   render <file>   Rebuild the deck from an edited review.json
   edit <file>     Edit a review.json in your browser, with the deck beside it
   capture         Take today's screenshots of the pages in the config
-  doctor          Check that everything is set up
+  doctor          Check that everything is set up (--live: also try the model)
   mcp             Run as an MCP server (for Claude Code, Cursor and others)
   icons           List the icons themes can use
 
@@ -65,6 +65,10 @@ ${bold('Options for generate')}
   -c, --config      Path to the config file
   -q, --quiet       Only print the paths of what was written
   --json            Print the result as JSON
+
+${bold('Options for doctor')}
+  --live            Also make one tiny model call (two with screenshots.check), to prove the
+                    model id, the key, tool calls and images work. Costs a fraction of a cent
 
 ${bold('Options for init')}
   --website <url>      Your website, for the deck's logo, color and fonts
@@ -101,6 +105,7 @@ async function main(argv: string[]): Promise<number> {
       'no-edit': { type: 'boolean' },
       quiet: { type: 'boolean', short: 'q' },
       json: { type: 'boolean' },
+      live: { type: 'boolean' },
       force: { type: 'boolean' },
       preset: { type: 'string' },
       website: { type: 'string' },
@@ -119,7 +124,7 @@ async function main(argv: string[]): Promise<number> {
     case 'icons':
       return icons();
     case 'doctor':
-      return doctor(values.config);
+      return doctor(values.config, values.live);
     case 'render':
       return rerender(positionals[1], values.config, values.pptx);
     case 'edit':
@@ -307,7 +312,7 @@ function openBrowser(url: string): void {
   });
 }
 
-async function doctor(configPath: string | undefined): Promise<number> {
+async function doctor(configPath: string | undefined, live = false): Promise<number> {
   out(`${bold('sprint-review doctor')}\n`);
   const show = (good: boolean, text: string, fix?: string) => out(`${good ? green('✓') : red('✗')} ${text}${!good && fix ? `\n    ${dim(fix)}` : ''}`);
   let config: Config;
@@ -318,10 +323,12 @@ async function doctor(configPath: string | undefined): Promise<number> {
     show(false, (e as Error).message);
     return 1;
   }
-  const lines = await doctorChecks(config);
+  if (live) out(dim(`--live: one or two tiny calls to ${config.model.name}${isLocal(config.model.provider) ? '' : ', a fraction of a cent'}.`));
+  const lines = await doctorChecks(config, process.cwd(), process.env, fetch, { live });
   for (const l of lines) show(l.ok, l.text, l.fix);
   const ok = lines.every((l) => l.ok);
-  out(ok ? `\n${green('All set.')} Run ${bold('sprint-review generate')}.` : `\n${yellow('Fix the items above, then run doctor again.')}`);
+  const next = live ? '' : ` ${dim('To try the model too, run sprint-review doctor --live (a fraction of a cent).')}`;
+  out(ok ? `\n${green('All set.')} Run ${bold('sprint-review generate')}.${next}` : `\n${yellow('Fix the items above, then run doctor again.')}`);
   return ok ? 0 : 1;
 }
 
@@ -368,7 +375,7 @@ async function init(flags: { force?: boolean; preset?: string; website?: string;
     !answers.description && 'Fill in the product description',
     !answers.website && 'Set brand.from to your website, for your logo, color and fonts',
     'export ANTHROPIC_API_KEY=...',
-    `${bold('npx @guuskeunen/sprint-review doctor')} to check the setup`,
+    `${bold('npx @guuskeunen/sprint-review doctor --live')} to check the setup and try the model once (a fraction of a cent)`,
     `${bold('npx @guuskeunen/sprint-review')} to write the review`,
   ].filter(Boolean);
   out(`Next:\n${steps.map((x, i) => `  ${i + 1}. ${x}`).join('\n')}`);
