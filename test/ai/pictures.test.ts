@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { normalize } from '../../src/config.ts';
-import { checkPicks, describeChanges, describePictures, forModel } from '../../src/ai/pictures.ts';
+import { Breaker, checkPicks, describeChanges, describePictures, forModel } from '../../src/ai/pictures.ts';
 import type { PictureMemory, Remembered } from '../../src/ai/picture-memory.ts';
 import type { ModelAnswer, ModelClient, ModelRequest } from '../../src/ai/model.ts';
 import type { WrittenTheme } from '../../src/types.ts';
@@ -99,11 +99,47 @@ test('answers come in the language of the deck, and a remembered answer costs no
   const memory = new Map<string, Remembered>();
   const kept: PictureMemory = { get: (k) => memory.get(k), set: (k, v) => void memory.set(k, v), save: () => null };
   const pictures = { planner: { name: 'Planner', png: await png(10, 10) } };
-  await describePictures(model, dutch, pictures, kept);
+  await describePictures(model, dutch, pictures, { memory: kept });
   assert.match(model.requests[0]!.system, /Answer in Dutch\./);
-  const again = await describePictures(model, dutch, pictures, kept);
+  const again = await describePictures(model, dutch, pictures, { memory: kept });
   assert.equal(model.requests.length, 1);
   assert.equal(again.descriptions.planner, 'De planner');
-  await describePictures(model, config, pictures, kept);
+  await describePictures(model, config, pictures, { memory: kept });
   assert.equal(model.requests.length, 2, 'another language is another question');
+});
+
+test('a model that fails every picture question is stopped after the first ones, with one warning for the run', async () => {
+  const model = scripted(() => new Error('API 404: model gemini-3.1-pro not found'));
+  const breaker = new Breaker();
+  const tiny = await png(10, 10);
+  const pictures = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`s${i}`, { name: `Screen ${i}`, png: tiny }]));
+  await describePictures(model, config, pictures, { breaker });
+  assert.equal(model.requests.length, 4, 'the first batch, then no more');
+  const picks = await checkPicks(model, config, [theme('Planner', 'Planner (desktop)')], () => ({ name: 'Planner', png: tiny }), { breaker });
+  assert.equal(model.requests.length, 4, 'later passes ask nothing either');
+  assert.equal(picks.themes[0]!.screen, 'Planner (desktop)', 'the picture stays as chosen');
+  const warning = breaker.warning(config)!;
+  assert.match(warning.reason, /failed the first 3 questions about pictures \(API 404: model gemini-3.1-pro not found\), so the other 7 were not asked/);
+  assert.match(warning.reason, /doctor --live/);
+});
+
+test('one answer resets nothing: a model that answers some questions is never stopped', async () => {
+  let n = 0;
+  const model = scripted(() => (n++ % 2 ? new Error('flaky') : { shows: 'A screen' }));
+  const breaker = new Breaker();
+  const tiny = await png(10, 10);
+  const pictures = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`s${i}`, { name: `Screen ${i}`, png: tiny }]));
+  await describePictures(model, config, pictures, { breaker });
+  assert.equal(model.requests.length, 10);
+  assert.equal(breaker.warning(config), null);
+});
+
+test('a picture that fits gets where its change is, on the whole picture also for a long page', async () => {
+  const model = scripted(() => ({ fits: true, why: '', area: { x: 0.5, y: 0.4, w: 0.25, h: 0.2 } }));
+  const long = await png(1280, 8000);
+  const { themes } = await checkPicks(model, config, [theme('Planner', 'Planner (desktop)')], () => ({ name: 'Planner', png: long }));
+  // The model saw the top 2000 of 8000 pixels: its fractions of height are a quarter of the page's.
+  assert.deepEqual(themes[0]!.screenArea, { x: 0.5, y: 0.1, w: 0.25, h: 0.05 });
+  const none = await checkPicks(scripted(() => ({ fits: true, why: '', area: { x: 0, y: 0, w: 0, h: 0 } })), config, [theme('Planner', 'Planner (desktop)')], () => ({ name: 'Planner', png: long }));
+  assert.equal(none.themes[0]!.screenArea, undefined, 'an empty box is no area');
 });
