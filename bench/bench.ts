@@ -222,7 +222,7 @@ export function score(c: BenchCase, review: Review, read: Read = { stumbles: [] 
 export const INVENTED_POINTS = 5;
 
 /** The config a case runs with: its own, with GitHub only when the case has one (served by bench/github.ts). */
-function caseConfig(c: BenchCase, dir: string, modelConfig: Record<string, unknown>) {
+export function caseConfig(c: BenchCase, dir: string, modelConfig: Record<string, unknown>) {
   const github = c.github ? { github: { pullRequests: true, releases: false, repo: c.github.repo }, issues: { github: true } } : { github: { pullRequests: false } };
   return normalize({ ...c.config, ...github, roadmap: false, model: modelConfig }, dir);
 }
@@ -352,7 +352,7 @@ export class EchoModel implements ModelClient {
 export const BASELINE_SYSTEM = 'You are a helpful assistant.';
 
 /** How a person names the audience presets in a chat message. Anything else is used as written. */
-const AUDIENCE_WORDS: Record<string, string> = {
+export const AUDIENCE_WORDS: Record<string, string> = {
   business: 'our business stakeholders (marketing, sales and support)',
   executives: 'management',
   customers: 'our customers',

@@ -8,28 +8,33 @@
 //   node scripts/bench.ts --pictures            # the picture benchmark (screenshots.check), needs Chrome
 //   node scripts/bench.ts --judge [--repos excalidraw,outline] [--prs] [--yes]
 //                                               # the blind judge on real repositories (bench/real/): prints the cost, runs with --yes
+//   node scripts/bench.ts --whole-job [--cases bike-shop-screens,excalidraw] [--judge-provider gemini --judge-model ...] [--yes]
+//                                               # the whole job: sprint-review's deck against one made by hand in a chat, judged from slide pictures
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { baselineReport, compareReport, EchoModel, isFatal, loadCases, report, runBaseline, runCase, type BaselineResult, type Comparison, type Score } from '../bench/bench.ts';
 import { loadPictureCases, pictureReport, runPictureCase, type PictureScore } from '../bench/pictures.ts';
 import { loadRealCases, runJudge } from '../bench/judge.ts';
+import { runWholeJob, WholeJobEcho } from '../bench/whole-job.ts';
 import { launchOptions, loadPlaywright } from '../src/screens/capture.ts';
 import { normalize } from '../src/config.ts';
 import { clientFor } from '../src/ai/providers.ts';
 import type { ModelClient } from '../src/ai/model.ts';
 
-const { values } = parseArgs({ options: { provider: { type: 'string' }, model: { type: 'string' }, cases: { type: 'string' }, echo: { type: 'boolean' }, pictures: { type: 'boolean' }, baseline: { type: 'boolean' }, compare: { type: 'boolean' }, judge: { type: 'boolean' }, repos: { type: 'string' }, prs: { type: 'boolean' }, yes: { type: 'boolean' }, label: { type: 'string' } } });
+const { values } = parseArgs({ options: { provider: { type: 'string' }, model: { type: 'string' }, cases: { type: 'string' }, echo: { type: 'boolean' }, pictures: { type: 'boolean' }, baseline: { type: 'boolean' }, compare: { type: 'boolean' }, judge: { type: 'boolean' }, 'whole-job': { type: 'boolean' }, 'judge-provider': { type: 'string' }, 'judge-model': { type: 'string' }, repos: { type: 'string' }, prs: { type: 'boolean' }, yes: { type: 'boolean' }, label: { type: 'string' } } });
 const modelConfig: Record<string, unknown> = { ...(values.provider ? { provider: values.provider } : {}), ...(values.model ? { name: values.model } : {}), fallback: null };
 const resolved = normalize({ model: modelConfig }, process.cwd()).model;
-// The judge without --yes only reads GitHub and prints the estimate: no key needed, and no model is asked.
-const model: ModelClient = values.echo ? new EchoModel() : values.judge && !values.yes ? { ask: async () => { throw new Error('The model is not asked without --yes.'); } } : clientFor(resolved);
+// The judge and the whole job without --yes only read GitHub and print the estimate: no key needed, and no model is asked.
+const gated = (values.judge || values['whole-job']) && !values.yes;
+const notAsked: ModelClient = { ask: async () => { throw new Error('The model is not asked without --yes.'); } };
+const model: ModelClient = values.echo ? (values['whole-job'] ? new WholeJobEcho(new EchoModel()) : new EchoModel()) : gated ? notAsked : clientFor(resolved);
 const label = values.label ?? (values.echo ? 'echo (harness check)' : `${resolved.provider} ${resolved.name}`);
 const names = values.cases ? values.cases.split(',') : [];
-const kind = values.judge ? 'judge-' : values.pictures ? 'pictures-' : values.compare ? 'compare-' : values.baseline ? 'baseline-' : '';
+const kind = values['whole-job'] ? 'whole-job-' : values.judge ? 'judge-' : values.pictures ? 'pictures-' : values.compare ? 'compare-' : values.baseline ? 'baseline-' : '';
 let md: string;
 try {
-  md = values.judge ? await judgeBench() : values.pictures ? await pictureBench() : values.compare ? await compareBench() : values.baseline ? await baselineBench() : await textBench();
+  md = values['whole-job'] ? await wholeJobBench() : values.judge ? await judgeBench() : values.pictures ? await pictureBench() : values.compare ? await compareBench() : values.baseline ? await baselineBench() : await textBench();
 } catch (e) {
   // A rejected key or used-up credits: say so once, and save no report of zeros.
   if (!isFatal(e)) throw e;
@@ -94,6 +99,23 @@ async function judgeBench(): Promise<string> {
   const cases = loadRealCases(values.repos ? values.repos.split(',') : []);
   if (!cases.length) throw new Error(`No real repositories called ${values.repos} in bench/real/.`);
   const { report, message } = await runJudge(cases, model, modelConfig, { echo: !!values.echo, yes: !!values.yes, prs: !!values.prs, label, progress: (m) => process.stderr.write(m) });
+  if (!report) {
+    process.stderr.write(`${message}\n`);
+    process.exit(1);
+  }
+  return report;
+}
+
+/** The whole job: the cases with screenshots and a brand, and the real repositories; prints the estimate, and asks the model only with --yes. */
+async function wholeJobBench(): Promise<string> {
+  const samples = loadCases().filter((c) => c.config.screenshots && c.config.brand && (!names.length || names.includes(c.name)));
+  const reals = loadRealCases().filter((c) => !names.length || names.includes(c.name));
+  if (!samples.length && !reals.length) throw new Error(`No whole-job cases called ${values.cases}: the cases with screenshots and a brand in bench/cases/, and the repositories in bench/real/.`);
+  // Another provider starts from its own default model, unless --judge-model names one.
+  const judgeModelConfig = { ...(values['judge-provider'] ? { provider: values['judge-provider'], fallback: null } : modelConfig), ...(values['judge-model'] ? { name: values['judge-model'] } : {}) };
+  const judgeConfig = values['judge-provider'] || values['judge-model'] ? normalize({ model: judgeModelConfig }, process.cwd()) : null;
+  const judge = judgeConfig ? { config: judgeConfig, model: values.echo ? model : gated ? notAsked : clientFor(judgeConfig.model) } : undefined;
+  const { report, message } = await runWholeJob({ samples, reals }, model, modelConfig, { echo: !!values.echo, yes: !!values.yes, label: judge ? `${label}, judged by ${judge.config.model.provider} ${judge.config.model.name}` : label, ...(judge ? { judge } : {}), progress: (m) => process.stderr.write(m) });
   if (!report) {
     process.stderr.write(`${message}\n`);
     process.exit(1);
