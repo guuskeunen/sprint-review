@@ -1,0 +1,41 @@
+{
+  "name": "bike-shop-screens",
+  "about": "The bike-shop sprint with what a deck needs besides words: before and after screenshots of four screens in git (the demo screens of test/fixtures/screens) and a brand (color, logo, fonts). For the What you get table: do the right pictures land on the right themes, does every changed screen get a before and after slide, is the deck in the brand.",
+  "config": {
+    "product": {"name": "Spoke", "description": "the planning and customer app of a chain of bike repair shops"},
+    "organization": "Northside Cycles",
+    "audience": "business",
+    "productPaths": ["src/"],
+    "brand": {"color": "#0f766e", "logo": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PGNpcmNsZSBjeD0iMTYiIGN5PSIxNiIgcj0iMTIiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzBmNzY2ZSIgc3Ryb2tlLXdpZHRoPSI1Ii8+PC9zdmc+", "fonts": {"heading": "Fraunces", "body": "Source Sans 3"}},
+    "screenshots": {"source": "git", "dir": "e2e/__screenshots__", "names": {"customer-page": "Customer page", "planner": "Workshop planner", "repairs": "Repairs"}, "ignore": {"left": 0, "top": 0}}
+  },
+  "range": {"from": "2026-11-03", "until": "2026-11-16"},
+  "commits": [
+    {"date": "2026-10-20", "message": "feat: first version of Spoke", "files": {"src/app.ts": "1", "e2e/__screenshots__/customer-page-desktop.png": {"fixture": "test/fixtures/screens/customer-page-desktop.before.png"}, "e2e/__screenshots__/customer-page-phone.png": {"fixture": "test/fixtures/screens/customer-page-phone.before.png"}, "e2e/__screenshots__/repairs-phone.png": {"fixture": "test/fixtures/screens/repairs-phone.before.png"}, "e2e/__screenshots__/planner-desktop.png": {"fixture": "test/fixtures/screens/planner-desktop.before.png"}}},
+    {"date": "2026-11-04", "message": "feat(customers): merge online store, register and workshop history into one timeline\n\nEach line shows where it came from.", "files": {"src/customers/timeline.ts": "1", "e2e/__screenshots__/customer-page-desktop.png": {"fixture": "test/fixtures/screens/customer-page-desktop.after.png"}, "e2e/__screenshots__/customer-page-phone.png": {"fixture": "test/fixtures/screens/customer-page-phone.after.png"}}},
+    {"date": "2026-11-05", "message": "feat(bikes): per-bike service card with the next due date", "files": {"src/bikes/card.ts": "1"}},
+    {"date": "2026-11-06", "message": "feat(tickets): read handwritten repair tickets from a photo (#42)", "files": {"src/tickets/ocr.ts": "1"}},
+    {"date": "2026-11-09", "message": "refactor(planner): optimize status count queries and add progress bar", "files": {"src/planner/counts.ts": "1", "e2e/__screenshots__/planner-desktop.png": {"fixture": "test/fixtures/screens/planner-desktop.after.png"}}},
+    {"date": "2026-11-10", "message": "fix(dedupe): exclude merged customers from duplicate alerts", "files": {"src/dedupe.ts": "1"}},
+    {"date": "2026-11-11", "message": "style(ui): unify source badge colors, tables scroll sideways on phones", "files": {"src/ui/badge.ts": "1", "e2e/__screenshots__/repairs-phone.png": {"fixture": "test/fixtures/screens/repairs-phone.after.png"}}},
+    {"date": "2026-11-12", "message": "chore(deps): bump vite to 5.4.11", "files": {"package-lock.json": "{}"}},
+    {"date": "2026-11-13", "message": "ci: cache playwright browsers", "files": {".github/workflows/ci.yml": "name: ci"}}
+  ],
+  "expect": {
+    "themes": [
+      {"name": "one customer timeline", "any": ["timeline", "history", "one page", "one list", "customer page"], "screens": ["customer-page"]},
+      {"name": "per-bike service card", "any": ["service card", "bike card", "next service", "due date", "each bike", "every bike"], "screens": ["customer-page"]},
+      {"name": "repair tickets from a photo", "any": ["ticket", "photo", "handwritten"], "screens": []},
+      {"name": "workshop planner progress", "any": ["planner", "progress"], "screens": ["planner"]},
+      {"name": "duplicate customers", "any": ["duplicate"], "screens": []},
+      {"name": "source colors and phone tables", "any": ["badge", "color", "colour", "phone", "scroll"], "screens": ["repairs", "customer-page"]}
+    ],
+    "hood": [
+      {"name": "vite upgrade", "any": ["vite"], "effect": ["build tool", "build dependenc", "dependenc"]},
+      {"name": "playwright cache in CI", "any": ["playwright", "ci "], "effect": ["pipeline", "test run", "browser"]}
+    ],
+    "never": ["#42"],
+    "numbers": ["64", "25", "186", "9", "3", "7", "6", "500", "57", "2021"],
+    "beforeAfter": ["Customer page", "Workshop planner", "Repairs"]
+  }
+}

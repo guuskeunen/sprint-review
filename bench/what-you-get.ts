@@ -1,0 +1,179 @@
+/**
+ * What each way delivers besides the words, measured on every run rather than assumed: points
+ * tied to a commit, pictures that fit, before and after slides, the brand, the files, and the
+ * steps a person takes. Reported in its own table under the scores and never added to them.
+ */
+import { clean, POINT_WORDS_MAX } from '../src/ai/writer.ts';
+import type { Written } from '../src/review/output.ts';
+import type { Review } from '../src/types.ts';
+import { covers, type BenchCase, type Comparison, type DirectWay } from './bench.ts';
+
+/** One answer of the model during a run: which tool it filled in, and with what. */
+export interface Recorded {
+  tool: string;
+  input: Record<string, unknown> | null;
+}
+
+/** What a chat can't give at all: said as such, rather than scored as 0. */
+export const NOT_AVAILABLE = 'not available';
+
+export interface WhatYouGet {
+  way: 'sprint-review' | DirectWay;
+  /** Points on the theme slides that cite a commit of the sprint. */
+  traced: { tied: number; points: number };
+  /** Themes with a picture, and how many of those pictures fit the theme; null when the case has no screenshots. */
+  pictures: { fit: number; shown: number; wrong: string[] } | null | typeof NOT_AVAILABLE;
+  /** The screens that changed visibly that got a before and after slide; null when the case has no screenshots. */
+  beforeAfter: { found: string[]; expected: string[] } | null | typeof NOT_AVAILABLE;
+  /** The parts of the case's brand (color, logo, fonts) the deck uses; null when the case sets none. */
+  brand: { applied: string[]; missing: string[] } | null | typeof NOT_AVAILABLE;
+  formats: string[];
+  /** The steps a person takes to get from the sprint to slides they can show. */
+  steps: { count: number; list: string[] };
+}
+
+/** The writer's answer, the run's files and the sprint's commits: what sprint-review's column is measured on. */
+export interface PipelineRun {
+  html: string;
+  files: Written;
+  recorded: Recorded[];
+  hashes: string[];
+  replace: Record<string, string>;
+}
+
+const objects = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object') : []);
+const cites = (hash: unknown, hashes: string[]) => typeof hash === 'string' && /^[0-9a-f]{7,40}$/i.test(hash.trim()) && hashes.some((h) => h.startsWith(hash.trim().toLowerCase()));
+
+/**
+ * The theme points of the deck that the writer tied to a commit of the sprint: each point is
+ * found back in the writer's answer (as the checks cleaned it, or before the rewrite that changed
+ * it) and counts when one of the commits it named is in the sprint.
+ */
+export function tracedPoints(review: Review, recorded: Recorded[], hashes: string[], replace: Record<string, string> = {}): { tied: number; points: number } {
+  const cited = new Map<string, unknown[]>();
+  for (const answer of recorded.filter((r) => r.tool === 'presentation')) {
+    for (const p of objects(answer.input?.themes).flatMap((t) => objects(t.points))) {
+      const text = clean(p.text, POINT_WORDS_MAX, replace);
+      if (text) cited.set(text, [...(cited.get(text) ?? []), ...(Array.isArray(p.commits) ? p.commits : [])]);
+    }
+  }
+  // A rewrite after the second reader is logged as "original → rewritten".
+  const before = new Map(review.checks.filter((k) => k.kind === 'corrected' && k.text.includes(' → ')).map((k) => [k.text.split(' → ')[1]!, k.text.split(' → ')[0]!]));
+  const points = review.themes.flatMap((t) => t.points);
+  const tied = points.filter((p) => (cited.get(p) ?? cited.get(before.get(p) ?? '') ?? []).some((h) => cites(h, hashes))).length;
+  return { tied, points: points.length };
+}
+
+/** What sprint-review delivered on this run. */
+export function pipelineGot(c: BenchCase, review: Review, run: PipelineRun): WhatYouGet {
+  const hasScreens = !!c.config.screenshots;
+  const pictured = review.themes.filter((t) => t.screen && t.screenKey);
+  const wrong = pictured
+    .filter((t) => !c.expect.themes.some((e) => covers([t.title, t.effect ?? '', ...t.points].join('\n'), e) && e.screens?.includes(t.screenKey!)))
+    .map((t) => `${t.title}: ${t.screenKey}`);
+  const expected = c.expect.beforeAfter ?? [];
+  const notes = !!review.summaryNotes || review.themes.some((t) => t.notes);
+  return {
+    way: 'sprint-review',
+    traced: tracedPoints(review, run.recorded, run.hashes, run.replace),
+    pictures: hasScreens ? { fit: pictured.length - wrong.length, shown: pictured.length, wrong } : null,
+    beforeAfter: hasScreens ? { found: expected.filter((n) => review.screens.some((s) => s.name === n || s.name.startsWith(`${n} (`))), expected } : null,
+    brand: brandIn(c, run.html),
+    formats: [
+      'deck.html',
+      ...(run.files.pptx ? ['deck.pptx'] : []),
+      ...(notes ? ['speaker notes'] : []),
+      ...(run.files.markdown ? ['review.md'] : []),
+      'checks.md',
+    ],
+    steps: { count: 1, list: ['run sprint-review (0 when it runs on a schedule)'] },
+  };
+}
+
+/** The parts of the case's brand the rendered deck uses: its color as the accent, its logo, its fonts. */
+function brandIn(c: BenchCase, html: string): WhatYouGet['brand'] {
+  const brand = (c.config.brand ?? {}) as { color?: string; logo?: string; fonts?: { heading?: string; body?: string } };
+  const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const parts: [string, boolean][] = [
+    ...(brand.color ? [['color', html.toLowerCase().includes(`--accent: ${brand.color.toLowerCase()}`)] as [string, boolean]] : []),
+    ...(brand.logo ? [['logo', /<img class="brand-logo/.test(html)] as [string, boolean]] : []),
+    ...(brand.fonts?.heading ? [['heading font', new RegExp(`--font-heading: "${escape(brand.fonts.heading)}"`).test(html)] as [string, boolean]] : []),
+    ...(brand.fonts?.body ? [['body font', new RegExp(`--font-body: "${escape(brand.fonts.body)}"`).test(html)] as [string, boolean]] : []),
+  ];
+  if (!parts.length) return null;
+  return { applied: parts.filter(([, ok]) => ok).map(([p]) => p), missing: parts.filter(([, ok]) => !ok).map(([p]) => p) };
+}
+
+/**
+ * What a chat answer delivers. A chat doesn't cite: a point counts only when its text holds a
+ * commit hash of the sprint. Pictures, before and after slides and the brand are not available
+ * from a chat answer. The steps are an estimate of what a person does by hand.
+ */
+export function directGot(c: BenchCase, review: Review, hashes: string[], way: DirectWay): WhatYouGet {
+  const points = review.themes.flatMap((t) => t.points);
+  const tied = points.filter((p) => (p.match(/\b[0-9a-f]{7,40}\b/gi) ?? []).some((h) => cites(h, hashes))).length;
+  const steps = directSteps(c, way);
+  return {
+    way,
+    traced: { tied, points: points.length },
+    pictures: NOT_AVAILABLE,
+    beforeAfter: NOT_AVAILABLE,
+    brand: NOT_AVAILABLE,
+    formats: ['text'],
+    steps: { count: steps.length, list: steps },
+  };
+}
+
+/** The steps by hand, an estimate: what a person does to get from the sprint to slides. */
+export function directSteps(c: BenchCase, way: DirectWay): string[] {
+  return [
+    'collect the git log of the sprint',
+    ...(way === 'asked directly + PRs pasted' ? ['collect the pull request descriptions'] : []),
+    'paste it into a chat',
+    'write the request',
+    'copy the answer into slides',
+    ...(c.config.screenshots ? ['find and add the screenshots'] : []),
+    'format the slides in the brand',
+  ];
+}
+
+const cell = (got: WhatYouGet | null, part: (g: WhatYouGet) => string) => (got ? part(got) : 'failed');
+
+/** One row of the table. */
+function row(name: string, got: WhatYouGet | null, way: string): string {
+  const pictures = (g: WhatYouGet) => (g.pictures === null ? 'no screenshots in the case' : g.pictures === NOT_AVAILABLE ? NOT_AVAILABLE : `${g.pictures.fit}/${g.pictures.shown}`);
+  const beforeAfter = (g: WhatYouGet) => (g.beforeAfter === null ? 'no screenshots in the case' : g.beforeAfter === NOT_AVAILABLE ? NOT_AVAILABLE : `${g.beforeAfter.found.length}/${g.beforeAfter.expected.length}`);
+  const brand = (g: WhatYouGet) => (g.brand === null ? 'none set' : g.brand === NOT_AVAILABLE ? NOT_AVAILABLE : `${g.brand.applied.length}/${g.brand.applied.length + g.brand.missing.length}`);
+  const steps = (g: WhatYouGet) => (g.way === 'sprint-review' ? '1 (0 when scheduled)' : `${g.steps.count} (estimate)`);
+  return `|${name ? ` ${name} ` : ' '}| ${way} | ${cell(got, (g) => `${g.traced.tied}/${g.traced.points}`)} | ${cell(got, pictures)} | ${cell(got, beforeAfter)} | ${cell(got, brand)} | ${cell(got, (g) => g.formats.join(', '))} | ${cell(got, steps)} |`;
+}
+
+/** The "What you get" table, per case and way, with what went wrong below it. */
+export function whatYouGetTable(rows: Comparison[]): string {
+  const lines = [
+    '## What you get',
+    '',
+    'Measured on this run, apart from the human steps of asking directly, which are an estimate. Not part of the score.',
+    '',
+    '| Case | Way | Points tied to a commit | Theme pictures that fit | Before/after slides | Brand applied | Formats | Human steps |',
+    '|---|---|---|---|---|---|---|---|',
+    ...rows.flatMap((r) => [row(r.pipeline.case, r.got, 'sprint-review'), row('', r.baseline.got, r.baseline.way), ...(r.pasted ? [row('', r.pasted.got, r.pasted.way)] : [])]),
+    '',
+  ];
+  for (const r of rows) {
+    const g = r.got;
+    const pictures = g?.pictures && g.pictures !== NOT_AVAILABLE ? g.pictures : null;
+    const beforeAfter = g?.beforeAfter && g.beforeAfter !== NOT_AVAILABLE ? g.beforeAfter : null;
+    const brand = g?.brand && g.brand !== NOT_AVAILABLE ? g.brand : null;
+    const notes = [
+      ...(pictures?.wrong ?? []).map((w) => `- A picture that doesn't fit its theme: ${w}`),
+      ...(beforeAfter?.expected ?? []).filter((n) => !beforeAfter!.found.includes(n)).map((n) => `- No before and after slide: ${n}`),
+      ...(brand?.missing ?? []).map((m) => `- Brand not applied: ${m}`),
+    ];
+    if (notes.length) lines.push(`### ${r.pipeline.case}: what sprint-review missed`, '', ...notes, '');
+  }
+  lines.push(
+    'Points tied to a commit: sprint-review points name their commits, checked against the writer\'s answer on this run; a chat answer doesn\'t cite, so a point counts only when its text holds a commit hash. Pictures and the brand are read from the rendered deck. Human steps for asking directly: collect the log (and the pull requests when pasted), paste, write the request, copy the answer into slides, add the screenshots when the case has them, format the slides.',
+  );
+  return lines.join('\n');
+}

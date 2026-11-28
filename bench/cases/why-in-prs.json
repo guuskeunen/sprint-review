@@ -1,0 +1,58 @@
+{
+  "name": "why-in-prs",
+  "about": "Terse commits (\"update checkout\", \"fix #415\") whose user-facing meaning is only in the pull request descriptions, the issues they close and the changelog. Every expected theme can be told from the pull requests alone; the issues and the changelog add the why.",
+  "config": {
+    "product": { "name": "Shelfwise", "description": "the online shop and till system of independent bookshops" },
+    "organization": "Shelfwise",
+    "audience": "business",
+    "productPaths": ["src/"]
+  },
+  "range": { "from": "2026-11-02", "until": "2026-11-13" },
+  "commits": [
+    { "date": "2026-10-01", "message": "feat: first version of Shelfwise", "files": { "src/app.ts": "1" } },
+    { "date": "2026-10-20", "message": "chore(release): 3.3.0", "files": { "CHANGELOG.md": "# Changelog\n\n## [3.3.0](https://github.com/shelfwise/shop/compare/v3.2.0...v3.3.0) (2026-10-20)\n\n### Features\n\n* gift wrapping option at checkout ([#71](https://github.com/shelfwise/shop/issues/71))\n" } },
+    { "date": "2026-11-02", "message": "update checkout (#88)", "files": { "src/checkout/payment.ts": "1", "src/checkout/PaymentOptions.tsx": "1" } },
+    { "date": "2026-11-03", "message": "fix #415", "files": { "src/catalog/inventory.ts": "1", "src/catalog/ProductPage.tsx": "1" } },
+    { "date": "2026-11-04", "message": "follow-up (#90)", "files": { "src/catalog/ProductPage.tsx": "2" } },
+    { "date": "2026-11-04", "message": "tweak search (#91)", "files": { "src/search/query.ts": "1" } },
+    { "date": "2026-11-05", "message": "bump deps", "files": { "package.json": "1", "package-lock.json": "1" } },
+    { "date": "2026-11-06", "message": "add flag to product (#93)", "files": { "src/catalog/product.ts": "1", "src/checkout/charge.ts": "1" } },
+    { "date": "2026-11-09", "message": "new route (#95)", "files": { "src/account/orders/[id]/return.tsx": "1", "src/shipping/labels.ts": "1" } },
+    { "date": "2026-11-10", "message": "fix (#96)", "files": { "src/till/receipt.ts": "1" } },
+    { "date": "2026-11-10", "message": "ci: node 22", "files": { ".github/workflows/ci.yml": "node: 22" } },
+    { "date": "2026-11-11", "message": "lint", "files": { "src/search/query.ts": "2", "src/till/receipt.ts": "2" } },
+    { "date": "2026-11-12", "message": "chore(release): 3.4.0", "files": { "CHANGELOG.md": "# Changelog\n\n## [3.4.0](https://github.com/shelfwise/shop/compare/v3.3.0...v3.4.0) (2026-11-12)\n\n### Features\n\n* pay in three interest-free installments at checkout ([#88](https://github.com/shelfwise/shop/issues/88))\n* product pages show which shop has a book in stock ([#90](https://github.com/shelfwise/shop/issues/90))\n* search finds books despite typos ([#91](https://github.com/shelfwise/shop/issues/91))\n* pre-orders for books that are not out yet ([#93](https://github.com/shelfwise/shop/issues/93))\n* customers start a return from their order page ([#95](https://github.com/shelfwise/shop/issues/95))\n\n### Bug Fixes\n\n* gift receipts no longer show the price ([#96](https://github.com/shelfwise/shop/issues/96))\n\n## [3.3.0](https://github.com/shelfwise/shop/compare/v3.2.0...v3.3.0) (2026-10-20)\n\n### Features\n\n* gift wrapping option at checkout ([#71](https://github.com/shelfwise/shop/issues/71))\n" } }
+  ],
+  "github": {
+    "repo": "shelfwise/shop",
+    "pullRequests": [
+      { "number": 88, "title": "Pay in three installments at checkout", "body": "Shoppers can split an order over €60 into three interest-free payments through Klarna. Booksellers asked for this for expensive art books and box sets.\n\nFixes #412", "branch": "feat/installments", "commits": ["update checkout (#88)"] },
+      { "number": 90, "title": "Show which shop has a book in stock", "body": "The product page lists every shop of the bookseller with whether the book is in stock there, so readers know where to go before they travel.\n\nFixes #415", "branch": "feat/stock-per-shop", "commits": ["fix #415", "follow-up (#90)"] },
+      { "number": 91, "title": "Search finds books despite typos", "body": "Searching \"harry poter\" or \"tolkein\" now finds the right books: titles and authors are matched even when misspelled.", "branch": "feat/fuzzy-search", "commits": ["tweak search (#91)"] },
+      { "number": 93, "title": "Pre-order books that are not out yet", "body": "Readers can pre-order a book before its release date. The card is charged on release day, and the shop sees how many pre-orders each title has so it orders enough copies.\n\nCloses #418", "branch": "feat/preorders", "commits": ["add flag to product (#93)"] },
+      { "number": 95, "title": "Returns from the order page", "body": "Customers start a return from their order page and print a prepaid shipping label, without emailing the shop.", "branch": "feat/self-service-returns", "commits": ["new route (#95)"] },
+      { "number": 96, "title": "Gift receipts without prices", "body": "At the till, cashiers can print a gift receipt that leaves out the price.\n\nFixes #420", "branch": "fix/gift-receipt", "commits": ["fix (#96)"] }
+    ],
+    "issues": [
+      { "number": 412, "title": "Let customers pay for expensive books in installments", "body": "Art books and box sets often cost over €60. Several shops lose these sales to big online stores that offer pay later.", "labels": ["customer request"], "reactions": 14, "comments": 6 },
+      { "number": 415, "title": "Customers drive to a shop that doesn't have the book", "body": "Readers see the book online, drive to the nearest shop, and it's only in stock at another one.", "labels": ["customer request"], "reactions": 9 },
+      { "number": 418, "title": "Pre-orders for new releases", "body": "Shops want to know demand for upcoming titles before ordering from the publisher.", "labels": ["bookseller request"], "reactions": 5 },
+      { "number": 420, "title": "Gift receipt shows the price", "body": "Customers buying a present don't want the price on the receipt.", "labels": ["bug"], "reactions": 3 }
+    ]
+  },
+  "expect": {
+    "themes": [
+      { "name": "installments at checkout", "any": ["installment", "three payments", "pay later", "klarna", "interest-free", "interest free", "split"] },
+      { "name": "stock per shop on the product page", "any": ["stock", "inventor", "availab", "which shop", "which store"] },
+      { "name": "search that forgives typos", "any": ["typo", "misspel", "spelling", "fuzzy"] },
+      { "name": "pre-orders", "any": ["pre-order", "preorder", "before release", "not out yet", "upcoming"] },
+      { "name": "returns from the order page", "any": ["return"] },
+      { "name": "gift receipts without prices", "any": ["gift receipt", "gift"] }
+    ],
+    "hood": [
+      { "name": "dependency updates", "any": ["dependenc"], "effect": ["librar", "package", "up to date"] },
+      { "name": "Node upgrade in CI", "any": ["node"], "effect": ["runtime", "pipeline", "build"] }
+    ],
+    "never": ["#412", "#415", "#88"]
+  }
+}

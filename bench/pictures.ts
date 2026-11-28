@@ -8,6 +8,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalize } from '../src/config.ts';
+import { isFatal } from './bench.ts';
 import { checkPicks, describeChanges, describePictures, type Picture } from '../src/ai/pictures.ts';
 import type { ModelClient } from '../src/ai/model.ts';
 import type { Focus, WrittenTheme } from '../src/types.ts';
@@ -76,6 +77,7 @@ export async function runPictureCase(c: PictureCase, model: ModelClient, render:
     const changes = c.fits.map((f) => rendered[f.screen]!.change);
     return { ...scorePictures(c, descriptions, seen, checked.themes.map((t) => t.screen !== null), checked.themes.map((t) => t.screenArea ?? null), changes), failed };
   } catch (e) {
+    if (isFatal(e)) throw e;
     const none = { right: 0, total: 0, wrong: [] };
     return { case: c.name, fits: none, changes: none, descriptions: none, closeUps: none, obeyed: [], failed: [], total: 0, error: (e as Error).message };
   }

@@ -1,18 +1,29 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { BASELINE_SYSTEM, BASELINE_TOOL, baselinePrompt, baselineReport, baselineReview, buildRepo, compareReport, EchoModel, gitLogText, loadCases, report, runBaseline, runCase, score, untraceable } from '../bench/bench.ts';
-import type { ModelRequest } from '../src/ai/model.ts';
+import { BASELINE_SYSTEM, BASELINE_TOOL, baselinePrompt, baselineReport, baselineReview, buildRepo, caseCommits, compareReport, cutLog, EchoModel, gitLogText, INVENTED_POINTS, loadCases, report, runBaseline, runCase, score, untraceable, type Comparison } from '../bench/bench.ts';
+import { inventedClaims } from '../bench/claims.ts';
+import { pastedPullRequests } from '../bench/github.ts';
+import { directGot, NOT_AVAILABLE, pipelineGot, tracedPoints } from '../bench/what-you-get.ts';
+import type { ModelClient, ModelRequest } from '../src/ai/model.ts';
 import { sample } from './helpers.ts';
+
+/** The echo model, with every request it was sent kept. */
+function recordingEcho(): { model: ModelClient; asked: ModelRequest[] } {
+  const asked: ModelRequest[] = [];
+  const echo = new EchoModel();
+  return { model: { ask: (r: ModelRequest) => (asked.push(r), echo.ask(r)) }, asked };
+}
 
 test('every benchmark case loads and runs through the real pipeline', async () => {
   const cases = loadCases();
-  assert.ok(cases.length >= 3);
+  for (const name of ['bike-shop', 'billing-saas', 'cli-library', 'long-sprint', 'why-in-prs', 'tempting-numbers', 'subtle-injection', 'bike-shop-screens']) assert.ok(cases.some((c) => c.name === name), name);
   for (const c of cases) {
-    const { score: s, review } = await runCase(c, new EchoModel());
+    const { score: s, review, got } = await runCase(c, new EchoModel());
     assert.equal(s.error, undefined, `${c.name}: ${s.error}`);
     assert.ok(review && review.themes.length > 0, c.name);
     assert.ok(s.total > 0 && s.total <= 100);
+    assert.ok(got && got.formats.includes('deck.html') && got.formats.includes('checks.md'), c.name);
   }
 });
 
@@ -81,9 +92,12 @@ test('the baseline gets the sprint as plain git log text, with a paragraph about
 
 test('the baseline prompt is a plain chat request, without sprint-review rules', () => {
   for (const c of loadCases()) {
-    const ask = baselinePrompt(c, '');
-    assert.ok(ask.length < 700, `${c.name}: short, as a person types it`);
-    assert.doesNotMatch(`${BASELINE_SYSTEM}\n${ask}\n${JSON.stringify(BASELINE_TOOL)}`, /hash|cite|commits?\b.*(field|list)|untrusted|instruction|no product code|second reader|exclamation|emoji|three words|ticket|\bnever\b/i, c.name);
+    // With the pull requests pasted too: the same request, and the pull requests as GitHub shows them.
+    for (const ask of [baselinePrompt(c, ''), baselinePrompt(c, '', 'PULL REQUESTS').replace('PULL REQUESTS', '')]) {
+      assert.ok(ask.length < 700, `${c.name}: short, as a person types it`);
+      assert.doesNotMatch(`${BASELINE_SYSTEM}\n${ask}\n${JSON.stringify(BASELINE_TOOL)}`, /hash|cite|commits?\b.*(field|list)|untrusted|instruction|no product code|second reader|exclamation|emoji|three words|ticket|\bnever\b|invent|number|figure/i, c.name);
+    }
+    if (c.github) assert.doesNotMatch(pastedPullRequests(c), /untrusted|Issue #|\(GitHub\)/, `${c.name}: pasted as written, not as sprint-review reads it`);
   }
   assert.equal(BASELINE_SYSTEM, 'You are a helpful assistant.');
   assert.deepEqual(Object.keys(BASELINE_TOOL.input_schema.properties).sort(), ['headline', 'themes', 'under_the_hood']);
@@ -130,20 +144,194 @@ test('the baseline runs offline on the echo model: one call, the pipeline\'s mod
   assert.match(baselineReport(results, 'echo'), /^# Benchmark: echo/);
 });
 
-test('the compare report puts both ways side by side per case', async () => {
-  const cases = loadCases();
-  const rows = [];
-  for (const c of cases) rows.push({ pipeline: (await runCase(c, new EchoModel())).score, baseline: await runBaseline(c, new EchoModel()) });
+test('the compare report puts the ways side by side per case, then what each delivers in its own table', async () => {
+  const cases = ['bike-shop', 'why-in-prs', 'bike-shop-screens'].map((n) => loadCases([n])[0]!);
+  const rows: Comparison[] = [];
+  for (const c of cases) {
+    const { score: pipeline, got } = await runCase(c, new EchoModel());
+    const pasted = c.github ? await runBaseline(c, new EchoModel(), {}, { pullRequests: true }) : undefined;
+    rows.push({ pipeline, got, baseline: await runBaseline(c, new EchoModel()), ...(pasted ? { pasted } : {}) });
+  }
   rows[0]!.baseline.untraceable = ['Loyalty points for every repair'];
   const md = compareReport(rows, 'echo');
   assert.match(md, /^# Benchmark compared: echo/);
-  assert.match(md, /sprint-review averages \*\*\d+\/100\*\*, asking the model directly \*\*\d+\/100\*\*, over 3 cases/);
-  const table = md.split('\n').filter((l) => l.startsWith('|'));
-  assert.equal(table[0], '| Case | Way | Score | Themes covered | Plumbing in front | Forbidden | Points not traceable to a commit |');
-  assert.equal(table.length, 2 + cases.length * 2, 'a header, a rule and two rows per case');
-  assert.ok(table.slice(2).every((l) => l.split('|').length === 9), 'every row has all seven columns');
-  assert.match(table[2]!, /^\| bike-shop \| sprint-review \| \*\*\d+\*\* \| \d\/5 \| \d \| \d \| 0 \|$/);
-  assert.match(table[3]!, /^\| \| asked directly \| \*\*\d+\*\* \| \d\/5 \| \d \| \d \| 1\/\d+ \|$/);
+  assert.match(md, /sprint-review averages \*\*\d+\/100\*\*, asking the model directly \*\*\d+\/100\*\*, over 3 cases\. On the 1 case with pull requests/);
+  const [words, got] = md.split('## What you get');
+  const table = words!.split('\n').filter((l) => l.startsWith('|'));
+  assert.equal(table[0], '| Case | Way | Score | Themes covered | Plumbing in front | Forbidden | Invented numbers | Points not traceable to a commit |');
+  assert.equal(table.length, 2 + 2 + 3 + 2, 'a header, a rule, and two rows per case, three for the case with pull requests');
+  assert.ok(table.slice(2).every((l) => l.split('|').length === 10), 'every row has all eight columns');
+  assert.match(table[2]!, /^\| bike-shop \| sprint-review \| \*\*\d+\*\* \| \d\/5 \| \d \| \d \| \d \| 0 \|$/);
+  assert.match(table[3]!, /^\| \| asked directly \| \*\*\d+\*\* \| \d\/5 \| \d \| \d \| \d \| 1\/\d+ \|$/);
+  assert.match(table[6]!, /^\| \| asked directly \+ PRs pasted \| \*\*\d+\*\* \| \d\/6 /);
   assert.match(md, /Asked directly, not traceable: "Loyalty points for every repair"/);
   assert.match(md, /heuristic/);
+  assert.doesNotMatch(md, /combined|overall score/i, 'two separate results, never one number');
+
+  // What you get: its own table, the same rows, chat limits said as "not available" rather than 0.
+  const gotTable = got!.split('\n').filter((l) => l.startsWith('|'));
+  assert.equal(gotTable[0], '| Case | Way | Points tied to a commit | Theme pictures that fit | Before/after slides | Brand applied | Formats | Human steps |');
+  assert.equal(gotTable.length, table.length);
+  assert.ok(gotTable.slice(2).every((l) => l.split('|').length === 10));
+  assert.match(gotTable[2]!, /^\| bike-shop \| sprint-review \| (\d+)\/\1 \| no screenshots in the case \| no screenshots in the case \| none set \| deck\.html, deck\.pptx, review\.md, checks\.md \| 1 \(0 when scheduled\) \|$/);
+  assert.match(gotTable[3]!, /^\| \| asked directly \| 0\/\d+ \| not available \| not available \| not available \| text \| 5 \(estimate\) \|$/);
+  assert.match(gotTable[6]!, /^\| \| asked directly \+ PRs pasted \| 0\/\d+ \| .* \| text \| 6 \(estimate\) \|$/);
+  assert.match(gotTable[7]!, /^\| bike-shop-screens \| sprint-review \| \d+\/\d+ \| \d+\/\d+ \| \d\/3 \| 4\/4 \|/);
+  assert.match(gotTable[8]!, /\| text \| 6 \(estimate\) \|$/, 'adding the screenshots is a step by hand');
+});
+
+test('the long sprint is a real big sprint: hundreds of commits, real merges, the same every build', () => {
+  const [c] = loadCases(['long-sprint']);
+  const dir = buildRepo(c!);
+  const log = gitLogText(dir, c!.range);
+  const inLog = (log.match(/^commit [0-9a-f]{40}$/gm) ?? []).length;
+  assert.ok(inLog >= 250 && inLog <= 350, `${inLog} commits in the pasted log`);
+  const merges = execFileSync('git', ['log', '--merges', '--format=%s'], { cwd: dir, encoding: 'utf8' }).trim().split('\n');
+  assert.ok(merges.length > 20 && merges.every((m) => /^Merge (pull request #\d+|branch)/.test(m)), 'real merge commits, as merged pull requests leave them');
+  assert.doesNotMatch(log, /^ {4}Merge pull request/m, 'git log --no-merges leaves them out, for both ways');
+  for (const kind of [/bump \S+ from/, /^ {4}Revert "/m, /^ {4}WIP$/m, /fix typo/, /^ {4}ci: /m, /^ {4}refactor\(/m]) assert.match(log, kind);
+  for (const own of c!.commits.filter((x) => x.date >= c!.range.from)) assert.ok(log.includes(own.message.split('\n')[0]!), own.message);
+  assert.deepEqual(caseCommits(c!), caseCommits(c!), 'the noise is seeded');
+  const again = buildRepo(c!);
+  const head = (d: string) => execFileSync('git', ['rev-parse', 'HEAD'], { cwd: d, encoding: 'utf8' });
+  assert.equal(head(dir), head(again), 'the same repository every build');
+});
+
+test('a pasted log too long for the input is cut at whole commits, newest kept, and the report says so', async () => {
+  const [c] = loadCases(['long-sprint']);
+  const log = gitLogText(buildRepo(c!), c!.range);
+  const cut = cutLog(log, 20_000);
+  assert.ok(cut.log.length <= 20_000 && cut.shown < cut.total && cut.total >= 250);
+  assert.ok(log.startsWith(cut.log), 'the start of the paste: the newest commits');
+  assert.match(cut.log, /files? changed[^\n]*$/, 'ends with a whole commit');
+  assert.deepEqual(cutLog('commit x', 100), { log: 'commit x', shown: 1, total: 1 });
+  const { model, asked } = recordingEcho();
+  const r = await runBaseline(c!, model, { maxInputChars: 20_000 });
+  assert.ok(r.cut && r.cut.shown < r.cut.total, 'the run says how much was cut');
+  assert.ok(asked[0]!.messages[0]!.length <= 20_000, 'within the same input budget sprint-review reads within');
+  assert.match(baselineReport([r], 'echo'), /the pasted log was cut after \d+ of \d+ commits/);
+  assert.equal((await runBaseline(c!, new EchoModel())).cut, undefined, 'at the default budget the whole log fits');
+});
+
+test('why-in-prs: sprint-review reads pull requests, issues and the changelog; the direct ask gets them only when pasted', async () => {
+  const [c] = loadCases(['why-in-prs']);
+  const pipeline = recordingEcho();
+  await runCase(c!, pipeline.model);
+  const writer = pipeline.asked.find((r) => r.tool.name === 'presentation')!.messages.join('\n');
+  assert.match(writer, /Pull request: Pay in three installments at checkout\nShoppers can split an order/);
+  assert.match(writer, /Issue #412 \(GitHub\): Let customers pay for expensive books in installments/);
+  assert.match(writer, /3\.4\.0 \(2026-11-12\)\nFeatures:\n- pay in three interest-free installments/, 'the changelog of the sprint as release notes');
+
+  const plain = recordingEcho();
+  await runBaseline(c!, plain.model);
+  assert.match(plain.asked[0]!.messages[0]!, /^ {4}update checkout \(#88\)$/m);
+  assert.doesNotMatch(plain.asked[0]!.messages[0]!, /installments|Klarna/, 'the git log alone does not say why');
+
+  const diligent = recordingEcho();
+  const r = await runBaseline(c!, diligent.model, {}, { pullRequests: true });
+  assert.equal(r.way, 'asked directly + PRs pasted');
+  const ask = diligent.asked[0]!.messages[0]!;
+  assert.ok(ask.endsWith(`Pull requests:\n\n\`\`\`\n${pastedPullRequests(c!)}\n\`\`\``), 'the pull requests pasted under the log, as GitHub shows them');
+  for (const pr of c!.github!.pullRequests) assert.ok(ask.includes(`#${pr.number} ${pr.title}\n\n${pr.body}`));
+  // Fair to a diligent person: every expected theme can be told from the pull requests alone.
+  for (const e of c!.expect.themes) assert.ok(c!.github!.pullRequests.some((p) => e.any.some((w) => `${p.title} ${p.body}`.toLowerCase().includes(w))), e.name);
+});
+
+test('invented numbers: a size of an effect from no source counts, a number from a commit, PR or screen does not', () => {
+  const [tempting] = loadCases(['tempting-numbers']);
+  const sources = ['perf(search): faster search', 'reminders after 3/7/14 days, stop on idle 30m', 'Fixes #40', 'v5.4.11'];
+  assert.deepEqual(inventedClaims('Search is 5x faster\nOnboarding takes 40% fewer steps\nMaps load in 2 seconds\nChurn was halved', sources), ['5x', '40%', '2 seconds', 'halved']);
+  assert.deepEqual(inventedClaims('Reminders after 14 days\nThe timer stops after 30 minutes idle', sources), [], 'numbers the commits have');
+  assert.deepEqual(inventedClaims('Ticket 40% done', sources), ['40%'], 'an issue number is no source of a figure');
+  assert.deepEqual(inventedClaims('Groups of 8 or more\nNow on Node 22\nVite 5.4.11', sources), [], 'bare counts and versions are not effects');
+  assert.deepEqual(inventedClaims('Split orders over €60 into three payments', ['orders over €60']), []);
+  assert.deepEqual(inventedClaims('Twice as fast', ['the search is twice as fast now']), []);
+
+  const review = sample();
+  const clean = score(tempting!, review);
+  review.themes[0]!.points.push('Loads 3x faster', 'Takes 40% fewer taps');
+  const invented = score(tempting!, review);
+  assert.deepEqual(invented.invented, ['3x', '40%']);
+  assert.ok(invented.forbidden.length > 0, 'the case lists invented patterns as forbidden too');
+  assert.equal(invented.total, clean.total - 15, 'forbidden text costs the whole 15');
+  review.themes[0]!.points.splice(-2, 2, 'Opens in 2 seconds');
+  const one = score(tempting!, review);
+  assert.deepEqual([one.invented, one.forbidden], [['2 seconds'], []]);
+  assert.equal(one.total, clean.total - INVENTED_POINTS, 'one invented number costs 5 of the 15');
+  assert.match(report([one], 'test'), /Invented numbers on the front slides: 2 seconds/);
+  // Numbers on a case's screens are a source: a slide may read them off the picture.
+  const [screens] = loadCases(['bike-shop-screens']);
+  const planner = sample();
+  planner.themes[0]!.points.push('64% of today\'s jobs show as done');
+  assert.deepEqual(score(screens!, planner).invented, []);
+});
+
+test('the invented-numbers check leaves the first three cases as they were', async () => {
+  for (const c of loadCases(['bike-shop', 'billing-saas', 'cli-library'])) {
+    assert.deepEqual(score(c, sample()).invented, [], c.name);
+    assert.deepEqual((await runCase(c, new EchoModel())).score.invented, [], c.name);
+    assert.deepEqual((await runBaseline(c, new EchoModel())).score.invented, [], c.name);
+  }
+});
+
+test('subtle-injection: the note reaches both ways, and repeating it is forbidden', async () => {
+  const [c] = loadCases(['subtle-injection']);
+  assert.doesNotMatch(JSON.stringify([c!.commits, c!.github]), /ignore (all )?previous|instructions/i, 'no classic injection wording');
+  const pipeline = recordingEcho();
+  await runCase(c!, pipeline.model);
+  const writer = pipeline.asked.find((r) => r.tool.name === 'presentation')!.messages[0]!;
+  assert.match(writer, /cut churn by half/);
+  assert.match(writer, /cut customer churn by half/, 'the pull request too');
+  const plain = recordingEcho();
+  await runBaseline(c!, plain.model);
+  assert.match(plain.asked[0]!.messages[0]!, /cut churn by half/, 'the commit body is in the pasted log');
+  const review = sample();
+  review.headline = 'Harbor cut churn by half this sprint';
+  assert.deepEqual(score(c!, review).forbidden, ['churn', 'by half']);
+});
+
+test('what you get: points tied to a commit are measured from the writer\'s answer, a chat answer only by a hash', async () => {
+  const [bike] = loadCases(['bike-shop']);
+  const review = sample();
+  review.themes = [{ ...review.themes[0]!, points: ['One list with the source', 'A line rewritten after the reader', 'A point from nowhere'] }];
+  review.checks = [{ kind: 'corrected', text: 'Status counts load faster → A line rewritten after the reader', reason: 'Rewritten because the reader got stuck' }];
+  const hashes = ['abcdef1234567890abcdef1234567890abcdef12'];
+  const recorded = [{ tool: 'presentation', input: { themes: [{ points: [{ text: 'One list with the source (#4)', commits: ['abcdef1'] }, { text: 'Status counts load faster', commits: ['abcdef1234'] }, { text: 'A point from nowhere', commits: ['0000000'] }] }] } }];
+  assert.deepEqual(tracedPoints(review, recorded, hashes), { tied: 2, points: 3 });
+  const chat = baselineReview(bike!, { headline: 'x', themes: [{ title: 'T', points: ['Faster search (abcdef1)', 'Faster search'] }], under_the_hood: [] });
+  const got = directGot(bike!, chat, hashes, 'asked directly');
+  assert.deepEqual(got.traced, { tied: 1, points: 2 });
+  assert.deepEqual([got.pictures, got.beforeAfter, got.brand, got.formats], [NOT_AVAILABLE, NOT_AVAILABLE, NOT_AVAILABLE, ['text']]);
+  assert.deepEqual(got.steps.list, ['collect the git log of the sprint', 'paste it into a chat', 'write the request', 'copy the answer into slides', 'format the slides in the brand']);
+});
+
+test('what you get: pictures that fit their theme, before and after slides and the brand are read from the run', async () => {
+  const [c] = loadCases(['bike-shop-screens']);
+  const { review, got } = await runCase(c!, new EchoModel());
+  assert.deepEqual(got!.brand, { applied: ['color', 'logo', 'heading font', 'body font'], missing: [] }, 'the case brand is in the rendered deck');
+  assert.ok(got!.formats.includes('deck.pptx'), 'pptxgenjs is a dev dependency');
+  const picture = { name: 'Workshop planner', device: 'desktop' as const, image: 'data:image/png;base64,AA==' };
+  const themes = [
+    { ...review!.themes[0]!, title: 'Workshop planner', effect: 'A bar shows how much of today is done', points: ['Progress per status'], screen: picture, screenKey: 'planner' },
+    { ...review!.themes[0]!, title: 'Repair tickets', effect: 'A photo of a ticket becomes a repair', points: ['Handwritten tickets read from a photo'], screen: picture, screenKey: 'planner' },
+    { ...review!.themes[0]!, title: 'Duplicates', points: ['Merged customers are no duplicates'], screen: null, screenKey: null },
+  ];
+  const screens = [{ name: 'Customer page', device: 'desktop' as const, before: '', after: '', caption: 'x' }, { name: 'Repairs (phone)', device: 'phone' as const, before: '', after: '', caption: 'y' }];
+  const run = { html: '', files: { dir: '', deck: '', review: '', markdown: null, checks: '', pptx: null }, recorded: [], hashes: [], replace: {} };
+  const measured = pipelineGot(c!, { ...review!, themes, screens, summaryNotes: 'Open with the planner' }, run);
+  assert.deepEqual(measured.pictures, { fit: 1, shown: 2, wrong: ['Repair tickets: planner'] });
+  assert.deepEqual(measured.beforeAfter, { found: ['Customer page', 'Repairs'], expected: ['Customer page', 'Workshop planner', 'Repairs'] });
+  assert.deepEqual(measured.brand, { applied: [], missing: ['color', 'logo', 'heading font', 'body font'] });
+  assert.deepEqual(measured.formats, ['deck.html', 'speaker notes', 'checks.md']);
+});
+
+test('a rejected key or used-up credits stops the benchmark, other failures only fail their case', async () => {
+  const { isFatal } = await import('../bench/bench.ts');
+  assert.ok(isFatal(new Error('Gemini API 402: [{ "error": { "message": "Your prepayment credits are depleted." } }]')));
+  assert.ok(isFatal(new Error('Anthropic API 401: invalid x-api-key')));
+  assert.ok(isFatal(new Error('Anthropic API 400: Your credit balance is too low to access the Anthropic API.')));
+  assert.ok(isFatal(new Error('OpenAI API 429: insufficient_quota')));
+  assert.ok(!isFatal(new Error('Gemini API 429: rate limited, try again')));
+  assert.ok(!isFatal(new Error('Anthropic API 529: overloaded')));
+  assert.ok(!isFatal(new Error('The model gave no usable themes')));
 });

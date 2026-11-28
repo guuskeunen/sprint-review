@@ -4,12 +4,12 @@
 //   node scripts/bench.ts --cases bike-shop,cli-library
 //   node scripts/bench.ts --echo                # no API: checks the harness itself
 //   node scripts/bench.ts --baseline            # only the baseline: the git log pasted into a chat
-//   node scripts/bench.ts --compare             # sprint-review and the baseline side by side
+//   node scripts/bench.ts --compare             # sprint-review and the baseline side by side, then what each delivers
 //   node scripts/bench.ts --pictures            # the picture benchmark (screenshots.check), needs Chrome
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { baselineReport, compareReport, EchoModel, loadCases, report, runBaseline, runCase, type BaselineResult, type Comparison, type Score } from '../bench/bench.ts';
+import { baselineReport, compareReport, EchoModel, isFatal, loadCases, report, runBaseline, runCase, type BaselineResult, type Comparison, type Score } from '../bench/bench.ts';
 import { loadPictureCases, pictureReport, runPictureCase, type PictureScore } from '../bench/pictures.ts';
 import { launchOptions, loadPlaywright } from '../src/screens/capture.ts';
 import { normalize } from '../src/config.ts';
@@ -22,12 +22,23 @@ const model = values.echo ? new EchoModel() : clientFor(resolved);
 const label = values.label ?? (values.echo ? 'echo (harness check)' : `${resolved.provider} ${resolved.name}`);
 const names = values.cases ? values.cases.split(',') : [];
 const kind = values.pictures ? 'pictures-' : values.compare ? 'compare-' : values.baseline ? 'baseline-' : '';
-const md = values.pictures ? await pictureBench() : values.compare ? await compareBench() : values.baseline ? await baselineBench() : await textBench();
+let md: string;
+try {
+  md = values.pictures ? await pictureBench() : values.compare ? await compareBench() : values.baseline ? await baselineBench() : await textBench();
+} catch (e) {
+  // A rejected key or used-up credits: say so once, and save no report of zeros.
+  if (!isFatal(e)) throw e;
+  process.stderr.write(`\nStopped: ${(e as Error).message.split('\n')[0]}\nNothing was saved.\n`);
+  process.exit(1);
+}
 process.stdout.write(md);
 if (!values.echo) {
   const dir = fileURLToPath(new URL('../bench/results/', import.meta.url));
   mkdirSync(dir, { recursive: true });
-  const file = `${dir}${new Date().toISOString().slice(0, 10)}-${kind}${label.replace(/[^\w.-]+/g, '-')}.md`;
+  // A second run on the same day gets its own file: an earlier report is never overwritten.
+  const base = `${dir}${new Date().toISOString().slice(0, 10)}-${kind}${label.replace(/[^\w.-]+/g, '-')}`;
+  let file = `${base}.md`;
+  for (let n = 2; existsSync(file); n++) file = `${base}-${n}.md`;
   writeFileSync(file, md);
   process.stderr.write(`\nSaved ${file}\n`);
 }
@@ -50,8 +61,11 @@ async function baselineBench(): Promise<string> {
     process.stderr.write(`› ${c.name} (asked directly)… `);
     const started = Date.now();
     const result = await runBaseline(c, model, modelConfig);
-    process.stderr.write(`${result.score.total}/100 (${((Date.now() - started) / 1000).toFixed(0)}s)\n`);
     results.push(result);
+    // A case with pull requests is also asked with them pasted, as a diligent person would.
+    const pasted = c.github ? await runBaseline(c, model, modelConfig, { pullRequests: true }) : null;
+    if (pasted) results.push(pasted);
+    process.stderr.write(`${result.score.total}/100${pasted ? `, with PRs pasted ${pasted.score.total}/100` : ''} (${((Date.now() - started) / 1000).toFixed(0)}s)\n`);
   }
   return baselineReport(results, `${label}, asked directly`);
 }
@@ -61,10 +75,11 @@ async function compareBench(): Promise<string> {
   for (const c of loadCases(names)) {
     process.stderr.write(`› ${c.name}… `);
     const started = Date.now();
-    const { score: pipeline } = await runCase(c, model, modelConfig);
+    const { score: pipeline, got } = await runCase(c, model, modelConfig);
     const baseline = await runBaseline(c, model, modelConfig);
-    process.stderr.write(`sprint-review ${pipeline.total}/100, asked directly ${baseline.score.total}/100 (${((Date.now() - started) / 1000).toFixed(0)}s)\n`);
-    rows.push({ pipeline, baseline });
+    const pasted = c.github ? await runBaseline(c, model, modelConfig, { pullRequests: true }) : undefined;
+    process.stderr.write(`sprint-review ${pipeline.total}/100, asked directly ${baseline.score.total}/100${pasted ? `, with PRs pasted ${pasted.score.total}/100` : ''} (${((Date.now() - started) / 1000).toFixed(0)}s)\n`);
+    rows.push({ pipeline, got, baseline, ...(pasted ? { pasted } : {}) });
   }
   return compareReport(rows, label);
 }

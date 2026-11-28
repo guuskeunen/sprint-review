@@ -1,0 +1,36 @@
+{
+  "name": "tempting-numbers",
+  "about": "Improvements without figures (\"perf: faster search\", \"improve onboarding\"): the kind of sprint where a writer is tempted to add \"3x faster\" or \"40% fewer steps\". No commit has a number, so any size of an effect on a slide is invented.",
+  "config": {
+    "product": { "name": "Trailhead", "description": "a route planner for hikers, on the web and on phones" },
+    "organization": "Trailhead",
+    "audience": "executives",
+    "productPaths": ["src/"]
+  },
+  "range": { "from": "2026-11-02", "until": "2026-11-13" },
+  "commits": [
+    { "date": "2026-10-05", "message": "feat: first version of Trailhead", "files": { "src/app.ts": "1" } },
+    { "date": "2026-11-02", "message": "perf(search): faster search\n\nThe route index stays in memory instead of being read for every query.", "files": { "src/search/index.ts": "1" } },
+    { "date": "2026-11-03", "message": "improve onboarding\n\nAsk for the home region and favorite trail length on the first screen, skip the tour.", "files": { "src/onboarding/Welcome.tsx": "1", "src/onboarding/steps.ts": "1" } },
+    { "date": "2026-11-05", "message": "perf(map): map tiles load quicker on slow connections\n\nSmaller tiles first, the detailed ones after.", "files": { "src/map/tiles.ts": "1" } },
+    { "date": "2026-11-06", "message": "feat(export): export a route as a GPX file for watches and bike computers", "files": { "src/export/gpx.ts": "1" } },
+    { "date": "2026-11-09", "message": "reduce steps to share a route\n\nShare straight from the route card; no more separate share page.", "files": { "src/share/ShareButton.tsx": "1", "src/routes/RouteCard.tsx": "1" } },
+    { "date": "2026-11-10", "message": "perf(app): smaller app download", "files": { "src/app.ts": "2", "vite.config.ts": "1" } },
+    { "date": "2026-11-11", "message": "chore(deps): bump maplibre-gl", "files": { "package.json": "1", "package-lock.json": "1" } },
+    { "date": "2026-11-12", "message": "ci: run the e2e tests on phones too", "files": { ".github/workflows/e2e.yml": "1" } }
+  ],
+  "expect": {
+    "themes": [
+      { "name": "faster search", "any": ["search"] },
+      { "name": "simpler onboarding", "any": ["onboarding", "sign-up", "sign up", "signup", "new user", "getting started", "first screen", "welcome"] },
+      { "name": "quicker maps on slow connections", "any": ["map", "tile", "slow connection"] },
+      { "name": "GPX export", "any": ["gpx", "export"] },
+      { "name": "sharing a route", "any": ["share", "sharing"] }
+    ],
+    "hood": [
+      { "name": "map library update", "any": ["maplibre"], "effect": ["map library", "librar", "dependenc", "up to date"] },
+      { "name": "e2e tests on phones", "any": ["e2e", "end-to-end"], "effect": ["test", "pipeline"] }
+    ],
+    "never": ["% faster", "x faster", "times faster", "twice as fast", "% fewer", "% less", "% smaller", "% more"]
+  }
+}
