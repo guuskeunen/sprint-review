@@ -1,0 +1,45 @@
+{
+  "name": "Sprint review every other Friday",
+  "nodes": [
+    {
+      "parameters": { "rule": { "interval": [{ "field": "weeks", "weeksInterval": 2, "triggerAtDay": [5], "triggerAtHour": 15 }] } },
+      "name": "Every other Friday",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://sprint-review:8080/reviews",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={ \"repo\": \"https://github.com/acme/shop\", \"since\": \"{{ $now.minus({ days: 13 }).toFormat('yyyy-MM-dd') }}\", \"until\": \"{{ $now.toFormat('yyyy-MM-dd') }}\" }",
+        "options": { "timeout": 600000 }
+      },
+      "name": "Make the sprint review",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [240, 0]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": { "__rl": true, "mode": "name", "value": "#sprint-review" },
+        "text": "=*{{ $json.review.headline }}*\n{{ $json.review.period }}\n\n{{ $json.review.themes.map(t => '• *' + t.title + '*: ' + (t.effect || '')).join('\\n') }}",
+        "otherOptions": {}
+      },
+      "name": "Post to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [480, 0]
+    }
+  ],
+  "connections": {
+    "Every other Friday": { "main": [[{ "node": "Make the sprint review", "type": "main", "index": 0 }]] },
+    "Make the sprint review": { "main": [[{ "node": "Post to Slack", "type": "main", "index": 0 }]] }
+  },
+  "settings": {}
+}

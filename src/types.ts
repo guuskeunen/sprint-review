@@ -99,6 +99,8 @@ export interface WrittenTheme {
   icon: string;
   /** The label of the screenshot the model chose, or null. */
   screen: string | null;
+  /** Where on that screenshot the change is, when the model looked: the slide shows a close-up of it. */
+  screenArea?: Focus;
   device: Device;
   value: string | null;
   /** The slide's title: one full sentence that says what a user can do or notices now. */
@@ -177,6 +179,8 @@ export interface Review {
   questions: string[];
   /** "You asked, we did": requests from the team's feedback file and what this sprint did about them. */
   answered?: { ask: string; did: string }[];
+  /** The versions released in the sprint, oldest first, from the changelog and GitHub releases. */
+  released?: string[];
   /** What the previous review said was next, and whether it is done now. */
   lastTime?: { until: string; items: Milestone[] };
   screens: ReviewScreen[];

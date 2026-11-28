@@ -3,6 +3,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { dirname, resolve, extname, join } from 'node:path';
 import YAML from 'yaml';
 import type { FontFace } from './brand/fonts.ts';
+import { CHANGELOG_FILES } from './git/releases.ts';
 
 /** Who the deck is for. A preset, or your own description. */
 /** The product's name when the config gives none: words for the prompt, never a name on a slide. */
@@ -99,13 +100,15 @@ export interface Config {
   labels: Record<string, string>;
   /** Let the writer rewrite the lines the second reader flagged, once. The rewrites go through every check again. */
   revise: boolean;
-  /** Pull request titles and descriptions as extra context, from the GitHub API. */
-  github: { pullRequests: 'auto' | 'on' | 'off'; repo: string | null };
+  /** Pull request titles and descriptions, and the release notes of GitHub releases, as extra context from the GitHub API. */
+  github: { pullRequests: 'auto' | 'on' | 'off'; releases: 'auto' | 'on' | 'off'; repo: string | null };
   /** The issues commits and pull requests close or mention, as the why behind the work. */
   issues: IssuesConfig;
   areas: Record<string, Area>;
   screenshots: ScreenshotConfig;
   roadmap: string | null;
+  /** The changelog files to look for, the first that exists counts (CHANGELOG.md, CHANGES.md, HISTORY.md by default); null: none. */
+  changelog: string[] | null;
   /** A file in the repository with requests from users and stakeholders, one per line ("- ..."). */
   feedback: string | null;
   usage: string | null;
@@ -172,6 +175,8 @@ interface ScreenCommon {
   descriptions: Record<string, string>;
   /** Let the model look at the pictures: describe each one before writing, and check each theme's pick after. Sends the pictures to the model. On unless set to false. */
   check: boolean;
+  /** With check on: a theme's desktop picture is cropped to the part where the model saw its change. On unless set to false. */
+  closeUps: boolean;
   ignore: { left: number; top: number };
   /** A short clip per screen key (an .mp4 or .webm of a few seconds), shown looping instead of its picture. */
   videos: Record<string, string>;
@@ -302,6 +307,7 @@ export function normalize(raw: unknown, root: string): Config {
     areas,
     screenshots: screenshots(r.screenshots),
     roadmap: r.roadmap === false ? null : (str(r.roadmap, 'roadmap') ?? 'ROADMAP.md'),
+    changelog: r.changelog === false ? null : r.changelog === undefined || r.changelog === null || r.changelog === true ? [...CHANGELOG_FILES] : [str(r.changelog, 'changelog')!],
     feedback: r.feedback === false ? null : (str(r.feedback, 'feedback') ?? 'FEEDBACK.md'),
     usage: str(r.usage, 'usage'),
     limits: {
@@ -350,6 +356,7 @@ function screenshots(value: unknown): ScreenshotConfig {
   const names = strMap(s.names, 'screenshots.names');
   const descriptions = strMap(s.descriptions, 'screenshots.descriptions');
   const check = s.check === undefined ? true : bool(s.check, 'screenshots.check');
+  const closeUps = s.closeUps === undefined ? true : bool(s.closeUps, 'screenshots.closeUps');
   const ig = obj(s.ignore ?? {}, 'screenshots.ignore');
   const ignore = { left: int(ig.left, 'screenshots.ignore.left', 0, 0, 4000), top: int(ig.top, 'screenshots.ignore.top', 0, 0, 4000) };
   const videos = strMap(s.videos, 'screenshots.videos');
@@ -358,13 +365,13 @@ function screenshots(value: unknown): ScreenshotConfig {
   if (source === 'git') {
     const dir = str(s.dir, 'screenshots.dir');
     if (!dir) throw new ConfigError('screenshots.dir is required when screenshots.source is git.');
-    return { source: 'git', dir: dir.replace(/\/+$/, ''), names, descriptions, check, ignore, videos };
+    return { source: 'git', dir: dir.replace(/\/+$/, ''), names, descriptions, check, closeUps, ignore, videos };
   }
   if (source === 'folder') {
     const before = str(s.before, 'screenshots.before');
     const after = str(s.after, 'screenshots.after');
     if (!before || !after) throw new ConfigError('screenshots.before and screenshots.after are required when screenshots.source is folder.');
-    return { source: 'folder', before, after, names, descriptions, check, ignore, videos };
+    return { source: 'folder', before, after, names, descriptions, check, closeUps, ignore, videos };
   }
   if (source === 'capture') {
     const pages: CaptureConfig['pages'] = {};
@@ -385,6 +392,7 @@ function screenshots(value: unknown): ScreenshotConfig {
       names,
       descriptions,
       check,
+      closeUps,
       ignore,
       videos,
       capture: {
@@ -424,14 +432,17 @@ function themeOf(v: string | null): 'dark' | 'light' {
 }
 
 function github(value: unknown): Config['github'] {
-  if (value === undefined || value === null) return { pullRequests: 'auto', repo: null };
+  if (value === undefined || value === null) return { pullRequests: 'auto', releases: 'auto', repo: null };
   const g = obj(value, 'github');
-  const pr = g.pullRequests;
-  const pullRequests = pr === undefined || pr === 'auto' ? 'auto' : pr === true ? 'on' : pr === false ? 'off' : null;
-  if (pullRequests === null) throw new ConfigError('github.pullRequests must be auto, true or false.');
   const repo = str(g.repo, 'github.repo');
   if (repo !== null && !/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new ConfigError('github.repo must look like owner/name.');
-  return { pullRequests, repo };
+  return { pullRequests: autoOnOff(g.pullRequests, 'github.pullRequests'), releases: autoOnOff(g.releases, 'github.releases'), repo };
+}
+
+function autoOnOff(v: unknown, name: string): 'auto' | 'on' | 'off' {
+  const out = v === undefined || v === 'auto' ? 'auto' : v === true ? 'on' : v === false ? 'off' : null;
+  if (out === null) throw new ConfigError(`${name} must be auto, true or false.`);
+  return out;
 }
 
 const TRACKER_OFF: TrackerConfig = { on: false, prefixes: [] };

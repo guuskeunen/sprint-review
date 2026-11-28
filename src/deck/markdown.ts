@@ -1,5 +1,5 @@
 import type { Review } from '../types.ts';
-import { fill, labelsFor } from './i18n.ts';
+import { fill, labelsFor, releasedText } from './i18n.ts';
 import { coverName, roadmapMoves } from './plan.ts';
 
 /**
@@ -15,6 +15,8 @@ export function renderMarkdown(review: Review, labels: Record<string, string> = 
   const t = labelsFor(review.language, labels);
   const out: string[] = [`# ${md(review.title)}`, '', `_${md(review.period)}${coverName(review) ? ` · ${md(coverName(review))}` : ''}_`, ''];
   if (review.headline) out.push(`**${md(review.headline)}**`, '');
+  const released = releasedText(review.released, t);
+  if (released) out.push(md(released), '');
   if (review.answered?.length) out.push(`## ${t.answeredLabel}`, '', ...review.answered.map((a) => `- "${md(a.ask)}": ${md(a.did)}`), '');
   if (review.lastTime?.items.length) out.push(`## ${t.lastTimeLabel}`, '', ...review.lastTime.items.map((m) => `- [${m.done ? 'x' : ' '}] ${md(m.text)}`), '');
   for (const th of review.themes) {

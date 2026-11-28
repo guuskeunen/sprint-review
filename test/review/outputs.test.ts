@@ -124,3 +124,20 @@ test('the PowerPoint frames the change on a phone picture too', async () => {
   const slide = (await slideTexts(r)).find((x) => x.includes(r.screens[0]!.caption ?? r.screens[0]!.name))!;
   assert.match(slide, /prst="roundRect"[\s\S]*?<a:ln w="28575">/);
 });
+
+test('the versions released show on the summary slide in the deck, the PowerPoint and the Markdown, in the deck language', async () => {
+  const { renderMarkdown } = await import('../../src/deck/markdown.ts');
+  const { validReview } = await import('../../src/review/review.ts');
+  const review = { ...sample(), released: ['0.6.0'] };
+  assert.match(renderDeck(review), /data-ref="headline">\s*<p class="eyebrow rise">This sprint <span class="chip released">Released 0\.6\.0<\/span>/);
+  assert.match(renderMarkdown(review), /^Released 0\.6\.0$/m);
+  const headline = (await slideTexts(review)).find((x) => x.includes('THIS SPRINT'))!;
+  assert.match(headline, /<a:t>Released 0\.6\.0<\/a:t>/);
+  assert.match(renderDeck({ ...review, language: 'Dutch', released: ['0.5.1', '0.6.0'] }), />2 versies: 0\.5\.1 → 0\.6\.0</);
+  // Nothing released: no line anywhere.
+  assert.doesNotMatch(renderDeck(sample()), /class="chip released"/);
+  assert.doesNotMatch(renderMarkdown(sample()), /Released/);
+  assert.ok(!(await slideTexts(sample())).join('').includes('Released'));
+  assert.throws(() => validReview({ ...review, released: [6] }), /released must be a list of versions/);
+  assert.deepEqual(validReview(review).released, ['0.6.0']);
+});

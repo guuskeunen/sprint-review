@@ -25,6 +25,7 @@ Quick start (Node 22+, inside a git repository):
 - [GitHub Action and CI](https://github.com/guuskeunen/sprint-review/blob/main/docs/github-action.md): schedule, Pages, Slack, GitLab
 - [Editing](https://github.com/guuskeunen/sprint-review/blob/main/docs/editing.md): the editor, review.json, PowerPoint
 - [Integrations](https://github.com/guuskeunen/sprint-review/blob/main/docs/integrations.md): MCP server, Claude Code skill, Slack, pull requests
+- [Web service](https://github.com/guuskeunen/sprint-review/blob/main/docs/server.md): `sprint-review serve` and Docker: POST /reviews for n8n, Make, Zapier
 - [Models and providers](https://github.com/guuskeunen/sprint-review/blob/main/docs/models.md)
 - [Security and privacy](https://github.com/guuskeunen/sprint-review/blob/main/docs/security.md)
 - [How it works](https://github.com/guuskeunen/sprint-review/blob/main/docs/how-it-works.md): the writer, the checks, the second reader
@@ -122,7 +123,7 @@ sprint-review render sprint-reviews/2026-11-16/review.json # rebuild after a han
 sprint-review --pptx --slack                          # also PowerPoint, and post to Slack
 sprint-review --no-edit                               # don't open the deck and editor afterwards
 sprint-review capture                                 # photograph your staging pages
-sprint-review doctor                                  # check the setup
+sprint-review doctor --live                           # check the setup, and try the model once
 ```
 
 → **[Getting started guide](https://github.com/guuskeunen/sprint-review/blob/main/docs/getting-started.md)**
@@ -164,6 +165,17 @@ The review also lands in the job summary. Want a pull request to review and a sh
 
 The Claude Code plugin brings the skill and the MCP server. Other clients: `npx -y @guuskeunen/sprint-review mcp`. Then ask *"make our sprint review for the last two weeks"*. → **[Integrations](https://github.com/guuskeunen/sprint-review/blob/main/docs/integrations.md)**: MCP, OpenAI, Slack, pull requests, GitLab
 
+## Call it from n8n, Make, Zapier or any HTTP tool
+
+```bash
+docker build -t sprint-review https://github.com/guuskeunen/sprint-review.git
+docker run -p 8080:8080 -e SPRINT_REVIEW_TOKEN=... -e GEMINI_API_KEY=... sprint-review serve
+curl -X POST localhost:8080/reviews -H "Authorization: Bearer $SPRINT_REVIEW_TOKEN" \
+  -d '{"repo":"https://github.com/acme/shop","since":"2026-11-17","until":"2026-11-28"}'
+```
+
+The answer is the review as JSON, with links to the deck, the summary and the PowerPoint. An n8n workflow that posts the review to Slack every other Friday is in [`examples/`](examples/n8n-sprint-review.json). → **[Running it as a web service](https://github.com/guuskeunen/sprint-review/blob/main/docs/server.md)**
+
 ## Configuration at a glance
 
 ```yaml
@@ -192,6 +204,7 @@ screenshots:
 - [GitHub Action](https://github.com/guuskeunen/sprint-review/blob/main/docs/github-action.md): scheduled reviews, pull requests, GitHub Pages, Slack, GitLab
 - [Editing and presenting](https://github.com/guuskeunen/sprint-review/blob/main/docs/editing.md): the editor, presenting, PDF and PowerPoint
 - [Integrations](https://github.com/guuskeunen/sprint-review/blob/main/docs/integrations.md): MCP server, Claude Code skill, Slack, pull request context
+- [Web service](https://github.com/guuskeunen/sprint-review/blob/main/docs/server.md): `serve` and Docker, for n8n, Make, Zapier and other HTTP tools
 - [Models and providers](https://github.com/guuskeunen/sprint-review/blob/main/docs/models.md): Claude, Bedrock, Azure, OpenAI, OpenRouter, Gemini, Mistral, Ollama, LM Studio
 - [Security and privacy](https://github.com/guuskeunen/sprint-review/blob/main/docs/security.md): what it reads, what it sends where, what it never does
 - [Quality benchmark](https://github.com/guuskeunen/sprint-review/blob/main/docs/benchmark.md): how every prompt and model change is measured
@@ -220,7 +233,19 @@ screenshots:
 - [x] More models: Bedrock, Azure, OpenAI, OpenRouter, Gemini, Mistral, Ollama, LM Studio
 - [x] MCP server, Claude Code skill and plugin
 - [x] A quality benchmark for every prompt and model change
-- [ ] Linked issues (GitHub, Jira, Linear) as extra context
+- [x] Linked issues (GitHub, Jira, Linear) as extra context
+- [x] A web service and Docker image, for n8n, Make, Zapier and other HTTP tools
+- [ ] A published Docker image (GitHub Container Registry), built with every release
+- [ ] Try it on any public repository in one command: `npx @guuskeunen/sprint-review https://github.com/owner/name`
+- [ ] A hosted demo page: paste a GitHub URL, get a deck
+- [ ] GitLab and Azure DevOps without a clone, with their merge requests and issues as context
+- [ ] A one-page data statement for security reviews: what is read, what is sent where, what never leaves
+- [ ] A Slack app: make and post the review from a channel
+- [ ] An n8n community node: "Create sprint review", with the deck as a file for the next node
+- [ ] The tracker's sprint as the range: a Jira sprint or Linear cycle instead of dates
+- [ ] More places to deliver: Microsoft Teams, email, Confluence, Notion, GitHub Pages, Google Slides
+- [ ] A scheduled GitHub Action template that builds, publishes and posts the review on the sprint's last day
+- [ ] Presenter support: a timer, a target length per slide and a practice script
 - [ ] Harder benchmark cases against asking a model directly: long noisy sprints, the why only in pull requests and issues, invented numbers
 - [ ] Export into your own PowerPoint layouts, not just its look
 - [ ] More slide languages built in
@@ -332,17 +357,21 @@ Every option is in the [configuration reference](configuration.md).
 ## 3. Check your setup
 
 ```bash
-npx @guuskeunen/sprint-review doctor
+npx @guuskeunen/sprint-review doctor --live
 ```
 
 ```
 ✓ Config read from .
 ✓ Git history readable in .
 ✓ ANTHROPIC_API_KEY is set
+✓ Anthropic accepts the key and knows claude-opus-5-5
+✓ Live check: claude-opus-5-5 answers through the tool (1.2 s, cost <$0.01)
 ✓ Node 22.11.0
 
 All set. Run sprint-review generate.
 ```
+
+`--live` makes one tiny model call (two with screenshots and `screenshots.check`), a fraction of a cent, so a wrong model id or key shows now and not halfway through a run. Run it once after `init` and after you change the model; plain `doctor` makes no model call.
 
 ## 4. Review the draft
 
@@ -451,6 +480,7 @@ screenshots:
   ignore: { left: 240, top: 64 }
 
 roadmap: ROADMAP.md
+changelog: CHANGELOG.md
 usage: ./usage.json
 
 labels:
@@ -583,6 +613,7 @@ Before and after slides, and pictures on theme slides. See the [screenshots guid
 | `names` | Readable names per screen key. Also sets the order. |
 | `descriptions` | What each picture shows, in a line per screen key: `three-ws: Why to contact this company now`. The model never sees the pictures and chooses one by its name, so a name like "The 3 Ws" can land on the wrong theme; a description lets it choose by content, and leave a slide without a picture when none fits. |
 | `check` | The model looks at the pictures: it describes each one before writing (a line in `descriptions` wins) and checks the picture each theme chose after, so a picture that doesn't show the slide's change makes way for the icon. It also compares each changed screen's before and after picture, so the slide says what visibly changed and a screen whose data alone changed gets no slide. Its answers are the pictures' alt text and are kept in `picture-memory.json` in the output folder, so a second run pays only for new pictures. Sends the screenshots to your model provider, with `mask` applied; needs a model that reads images. Default `true`; `false` keeps the screenshots on your machine and lets the writer choose by name (and `descriptions`) only. See [letting the model look](screenshots.md#letting-the-model-look-at-the-pictures). |
+| `closeUps` | With `check` on: a theme's desktop picture is cropped to the part where the model saw the change, with room around it, when that part is at most half the picture. Default `true`; `false` shows whole pictures. |
 | `ignore.left` | Pixels on the left to skip when comparing desktop pictures (a side menu). |
 | `ignore.top` | Pixels at the top to skip (a top bar). |
 
@@ -590,14 +621,15 @@ Before and after slides, and pictures on theme slides. See the [screenshots guid
 After the second reader flags lines it got stuck on, the writer rewrites just those lines, once. A rewrite only replaces the original if it passes every check again; `checks.md` lists it as *corrected*. Lines that couldn't be fixed stay as warnings. Default `true`. Set `false` to only flag them.
 
 ### `github`
-Pull request titles and descriptions as extra context: teams often write *why* in a pull request and only *what* in a commit.
+Pull request titles and descriptions as extra context: teams often write *why* in a pull request and only *what* in a commit. And the notes of the GitHub releases published in the sprint, like the [`changelog`](#changelog).
 
 | Key | Default | Description |
 |---|---|---|
 | `pullRequests` | `auto` | `auto`: when `GITHUB_TOKEN` or `GH_TOKEN` is set (always true in GitHub Actions). `true`: always try. `false`: never. |
+| `releases` | `auto` | The same for GitHub releases: their tag and notes, for the releases published inside the sprint. Drafts are skipped. |
 | `repo` | from the environment | `owner/name`. Default: `GITHUB_REPOSITORY`, or the `origin` remote when it points at github.com. |
 
-One API request per commit with product code (at most 150). Any failure leaves the commits as they were: it never breaks a run.
+Pull requests: one API request per commit with product code (at most 150). Releases: one request per 100 releases, at most three. Any failure leaves the run as it was: it never breaks a run.
 
 ### `issues`
 The issues the work came from, as the *why*: commits and pull requests say what changed, an issue says what problem it solved and how much it was asked for. Each issue goes to the writer with the commits that name it, so a theme can say what it fixed for whom.
@@ -632,6 +664,17 @@ A Markdown file in the repository, read as it was at the end of the sprint. Defa
 roadmap: docs/development/ROADMAP.md
 ```
 
+### `changelog`
+The team's changelog, read as it was at the end of the sprint. Default: the first of `CHANGELOG.md`, `CHANGES.md` and `HISTORY.md` that exists. Set a path for another file, or `false` to skip it. Both [Keep a Changelog](https://keepachangelog.com) (`## [1.2.0] - 2026-11-20`) and release-please (`## [1.2.0](link) (2026-11-20)`) headings work, with their `### Features`, `### Bug Fixes` or `### Added` sections.
+
+Only the versions dated inside the sprint count. Their entries go to the writer (without links and commit references, each cut at 240 characters, 25 per version, 6,000 characters in all), next to the GitHub releases of the sprint (see [`github`](#github)) that the changelog doesn't have. Release notes are already written for users, so the writer takes their wording where it fits, and their split into features, fixes and breaking changes. A change that is only in the release notes is no theme: every point still has to name real commits.
+
+The versions released show as a small line on the headline slide and in `review.md`: *Released 0.6.0*, or *3 releases: 0.5.1 → 0.6.0*. Without release notes in the sprint, nothing changes.
+
+```yaml
+changelog: docs/RELEASES.md
+```
+
 ### `feedback`
 A Markdown file in the repository with requests from users and stakeholders, one per line (`- Can we see the direct phone number?`). Default `FEEDBACK.md`; `false` to skip it. The AI matches the requests this sprint's commits answered, three at most, and says what was done; each must point at a real request and be backed by a product commit, or it is dropped. They show on a *You asked* slide before the themes.
 
@@ -651,7 +694,7 @@ The slide shows four at most, one big number each. Numbers of zero are left out.
 ### `labels`
 Override any fixed label on the slides. Keys:
 
-`sprintReview`, `period`, `goalLabel`, `usageLabel`, `usageTitle`, `previous`, `summaryTitle`, `moreLabel`, `moreTitle`, `screensLabel`, `before`, `after`, `beforeAlt`, `afterAlt`, `onPhone`, `roadmapLabel`, `roadmapReached`, `roadmapNext`, `hoodLabel`, `hoodTitle`, `kind_security`, `kind_reliability`, `kind_speed`, `kind_maintenance`, `questions`, `feedbackTitle`, `notesLabel`, `hintBrowse`, `hintFullscreen`, `hintPresenter`, `hintNotes`, `presenter`, `previousSlide`, `nextSlide`, `slideOf`, `noNotes`, `upNext`, `lastSlide`, `edit`, `editStart`, `copy`, `copied`, `phone`, `desktop`, `value_faster`, `value_quality`, `value_less_manual_work`, `value_less_risk`, `value_insight`.
+`sprintReview`, `period`, `goalLabel`, `usageLabel`, `usageTitle`, `previous`, `summaryTitle`, `moreLabel`, `moreTitle`, `screensLabel`, `before`, `after`, `beforeAlt`, `afterAlt`, `onPhone`, `roadmapLabel`, `roadmapReached`, `roadmapNext`, `hoodLabel`, `hoodTitle`, `kind_security`, `kind_reliability`, `kind_speed`, `kind_maintenance`, `questions`, `feedbackTitle`, `notesLabel`, `hintBrowse`, `hintFullscreen`, `hintPresenter`, `hintNotes`, `presenter`, `previousSlide`, `nextSlide`, `slideOf`, `noNotes`, `upNext`, `lastSlide`, `edit`, `editStart`, `copy`, `copied`, `phone`, `desktop`, `value_faster`, `value_quality`, `value_less_manual_work`, `value_less_risk`, `value_insight`, `releasedOne`, `releasedMany`.
 
 Placeholders in curly braces are filled in: `{org}`, `{product}`, `{n}`, `{total}`, `{name}`, `{from}`, `{until}`, `{title}`.
 
@@ -910,6 +953,8 @@ Before writing, the model does two things:
 
 After writing, it gets each theme's picture with the slide's text and says whether the picture shows what the slide says. A picture that doesn't is taken off: the slide shows its icon, and `checks.md` says why. A line you wrote in `descriptions` is used as is.
 
+**A close-up of the change.** When the model checks a theme's desktop picture, it also says where on it the change is. If that is one part of the page (a card, a panel, a field), the slide shows that part with some room around it instead of the whole page, which is too small to read on a slide. `checks.md` lists the slides that got one. Phone pictures are one screen already and stay whole. Set `closeUps: false` for whole pictures.
+
 The model answers in the deck's `language`. Its lines are also the pictures' alt text, in the deck and the PowerPoint, so a screen reader says what a screenshot shows.
 
 **A second run pays only for new pictures.** The answers are kept in `picture-memory.json` in the output folder, by the picture's own bytes, the model and the language. Run the same sprint again, or the next sprint with screens that didn't change, and those questions cost nothing. A new picture, model or language is asked again. Commit the file next to your reviews (or keep it in your CI cache) to share it; delete it to start over. It holds only the model's one-line answers, never the pictures.
@@ -918,7 +963,8 @@ What it costs and sends:
 
 - **One small call per screen, one per changed screen (both pictures), and one per theme with a picture**, each only the first time. Each picture is scaled down to 1280 pixels wide (the top of a long page). With Gemini or Claude, a few cents per review.
 - **The screenshots go to your model provider,** with your `mask` applied, so use demo data. With Ollama or LM Studio they stay on your machine; pick a model that reads images (Qwen2.5-VL, Llama 3.2 Vision, Gemma 3).
-- **A model that can't read images** leaves the pictures as they are, with a warning in `checks.md`.
+- **A model that can't read images** leaves the pictures as they are, with a warning in `checks.md`. When the first three questions all fail (a wrong model name, a model without image support), the run stops asking about pictures at once instead of failing every call: one warning says why and points to `sprint-review doctor --live`.
+- **Describing the pictures and comparing before with after run at the same time**, four calls at a time each, so they add seconds, not minutes.
 
 `sprint-review doctor` says whether the check is on and where the pictures go.
 
@@ -1411,7 +1457,7 @@ Then ask: *"Make our sprint review for the last two weeks"*, or *"What would the
 | Tool | Does | Changes files |
 |---|---|---|
 | `init_sprint_review` | Creates `sprint-review.config.yml` from the product name, description, audience, language, brand website and branch the assistant asked you for. Never replaces a config. | Yes, the config only |
-| `check_sprint_review_setup` | Runs the same checks as `doctor`. | No |
+| `check_sprint_review_setup` | Runs the same checks as `doctor`; with `live: true`, also `doctor --live` (one or two tiny model calls, a fraction of a cent). | No |
 | `preview_sprint_commits` | Lists the commits for a range, without a model call. | No |
 | `generate_sprint_review` | Writes the deck and returns the paths, the themes, every check and the cost. Replaces an earlier deck in the same folder. | Yes |
 | `render_sprint_review` | Rebuilds the deck from an edited `review.json`. | Yes, the deck only |
@@ -1471,6 +1517,10 @@ npx @guuskeunen/sprint-review --slack --deck-url https://acme.github.io/spoke/re
 
 Or `slack: true` in the config. See [posting to Slack from CI](github-action.md#posting-to-slack).
 
+## n8n, Make, Zapier and other HTTP tools
+
+`sprint-review serve` (or the Docker image) answers `POST /reviews` with the review as JSON and links to the deck, the summary and the PowerPoint. An importable n8n workflow is in [`examples/n8n-sprint-review.json`](../examples/n8n-sprint-review.json). See [running it as a web service](server.md).
+
 ## GitLab, Bitbucket, Jenkins…
 
 Anywhere with Node 22 and a git history that reaches back to before the sprint: `npx --yes @guuskeunen/sprint-review generate --json`. A GitLab job is in [`examples/gitlab-ci.yml`](../examples/gitlab-ci.yml).
@@ -1478,6 +1528,128 @@ Anywhere with Node 22 and a git history that reaches back to before the sprint: 
 ## As a library
 
 All of it is importable from TypeScript or JavaScript. See [the library guide](library.md).
+
+---
+
+<!-- docs/server.md -->
+
+# Running it as a web service
+
+`sprint-review serve` turns the CLI into a small web service: send it a repository and a range, and it answers with the review. Tools that call other tools over HTTP can then make sprint reviews without a terminal: n8n, Make, Zapier, Power Automate, an internal portal, or a cron job with `curl`.
+
+It runs the same pipeline as `sprint-review generate`: the same writer, the same checks, the same deck.
+
+## Start it
+
+With Docker (Node, git, Chromium and pptxgenjs inside):
+
+```bash
+docker build -t sprint-review .
+docker run -p 8080:8080 \
+  -e SPRINT_REVIEW_TOKEN=$(openssl rand -hex 24) \
+  -e GEMINI_API_KEY=... \
+  -v "$PWD/sprint-review.config.yml:/work/sprint-review.config.yml:ro" \
+  -v "$HOME/code:/repos:ro" \
+  sprint-review serve --repos /repos
+```
+
+Or with Node:
+
+```bash
+SPRINT_REVIEW_TOKEN=... npx @guuskeunen/sprint-review serve --port 8080 --repos ~/code
+```
+
+| Option | What it does |
+|---|---|
+| `--port` | Port (default `8080`, or `PORT`) |
+| `--host` | Address to listen on (default `127.0.0.1`; `0.0.0.0` in the Docker image) |
+| `--repos <folder>` | Local repositories a request may name, by folder name. Without it, requests send a GitHub URL |
+| `--parallel <n>` | Reviews at the same time (default 1); up to 10 more wait in line, more get 429 |
+| `-c, --config` | The server's config. Default: `sprint-review.config.yml` in the working folder |
+
+The server checks the model key when it starts, so a missing key fails at once, not on the first request.
+
+## Call it
+
+```bash
+curl -X POST http://localhost:8080/reviews \
+  -H "Authorization: Bearer $SPRINT_REVIEW_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "repo": "shop",
+    "since": "2026-11-17",
+    "until": "2026-11-28",
+    "config": { "product": { "name": "Spoke", "description": "the planning app of a chain of bike repair shops" }, "audience": "business" }
+  }'
+```
+
+| Field | What it is |
+|---|---|
+| `repo` | A folder name inside `--repos`, or a GitHub URL (`https://github.com/acme/shop`, read without a clone) |
+| `since`, `until` | The sprint's first and last day. Leave both out for the sprint ending today (`sprint.days`) |
+| `from`, `to` | A tag or commit range instead of dates (`v1.4.0` to `v1.5.0`) |
+| `config` | Only `product`, `organization`, `audience`, `language`, `goal`, `presenter`, `productPaths`, `ignore` and `sprint`. Everything else (the model and its key, screenshots, brand, what is fetched) is the server's own config, so a caller can't run up another model or make the server fetch a URL |
+
+The answer, when the review is done (often a minute or two):
+
+```json
+{
+  "id": "6f1c…",
+  "status": "done",
+  "review": {
+    "headline": "The front desk sees a whole customer on one page",
+    "themes": [{ "title": "One customer page", "effect": "…", "points": ["…"] }],
+    "underTheHood": ["…"],
+    "checks": [{ "kind": "dropped", "text": "…", "reason": "…" }],
+    "markdown": "# Sprint review\n…",
+    "cost": { "usd": 0.04 }
+  },
+  "files": {
+    "deck": "/reviews/6f1c…/deck.html",
+    "markdown": "/reviews/6f1c…/review.md",
+    "review": "/reviews/6f1c…/review.json",
+    "checks": "/reviews/6f1c…/checks.md",
+    "pptx": "/reviews/6f1c…/deck.pptx"
+  }
+}
+```
+
+Fetch a file with the same token. `deck.html` is the whole deck in one file: attach it to an email, upload it to Drive or Slack, or host it.
+
+### Not waiting
+
+Some tools stop waiting after 30 to 60 seconds. Add `?wait=false`: the answer is `202` with the `id` at once, and `GET /reviews/<id>` says `waiting`, `running`, `done` (with the review) or `failed` (with `error`). Ask again every 15 seconds or so.
+
+### Answers
+
+| Status | Means |
+|---|---|
+| 200 | Done: the review and its files |
+| 202 | Started (`?wait=false`) |
+| 400 | Something in the request is wrong: the message says what |
+| 401 | No or wrong token |
+| 404 | No such repository, or a review older than a day |
+| 422 | No commits in the range |
+| 429 | Too many reviews waiting |
+| 502 | The model refused or failed: the message says why |
+
+`GET /health` answers without a token, for load balancers and Docker's health check.
+
+## From n8n
+
+1. Start the server where n8n can reach it (the same Docker network, or behind your reverse proxy with https).
+2. In n8n, create a **Header Auth** credential: name `Authorization`, value `Bearer <your token>`.
+3. Import [`examples/n8n-sprint-review.json`](../examples/n8n-sprint-review.json): every other Friday at 15:00 it asks for the review of the last 14 days and posts the headline and themes to Slack. Pick your credentials in the HTTP Request and Slack nodes, and change the repository.
+
+The HTTP Request node waits up to 10 minutes. On n8n Cloud, or with Make or Zapier, use `?wait=false` and a Wait node or loop that asks `GET /reviews/<id>` until it is done.
+
+## Security
+
+- **A token is required** whenever the server listens beyond this computer. It refuses to start on `0.0.0.0` without `SPRINT_REVIEW_TOKEN`. Use a long random one, and https in front of it (a reverse proxy) when it is reachable over a network.
+- **Requests can't change what is called or fetched.** The model, its key, screenshots, the brand website and the output folder are the server's config; a request that sets them gets 400.
+- **Local repositories only from `--repos`**, by folder name: `../`, absolute paths and anything outside that folder are refused. Mount it read-only.
+- **Files are kept a day** in a temporary folder, then removed. Every review's files are readable by anyone with the token: one server per team, or per trust boundary.
+- **The same data goes to the model** as with the CLI: commit text and file names, never code. See [security](security.md).
 
 ---
 
@@ -1595,6 +1767,8 @@ Gemini is asked to think at low effort: its thinking counts against `maxTokens`,
 export GEMINI_API_KEY=...
 ```
 
+Use the exact id Google lists: preview models end in `-preview` (`gemini-3.1-pro-preview`, not `gemini-3.1-pro`). `sprint-review doctor --live` tries the model once for a fraction of a cent, so a wrong id shows before a run.
+
 ### Mistral
 
 ```yaml
@@ -1616,7 +1790,7 @@ OLLAMA_CONTEXT_LENGTH=32768 ollama serve     # a large context window matters
 model: { provider: ollama, name: "qwen3:32b" }
 ```
 
-No key needed. Run `sprint-review doctor` to check that Ollama answers and the model is there.
+No key needed. Run `sprint-review doctor` to check that Ollama answers and the model is there, and `doctor --live` to check that it answers through the tool and, with `screenshots.check`, reads images.
 
 ### LM Studio (local)
 
@@ -1683,13 +1857,14 @@ A one-page answer for whoever has to approve sprint-review: what it reads, what 
 
 | Source | What | When |
 |---|---|---|
-| Your git repository | Commit hashes, dates, subjects, descriptions and changed file names in the range; the roadmap file at the end of the sprint | Always |
+| Your git repository | Commit hashes, dates, subjects, descriptions and changed file names in the range; the roadmap and changelog files at the end of the sprint | Always (`changelog: false` skips the changelog) |
 | Screenshot pictures | Pixels, compared locally; also sent to the model, unless `screenshots.check: false` | When `screenshots` is set |
 | Your pages (capture) | Screenshots of the URLs you list, in a local browser | Only with `screenshots.source: capture` |
 | The GitHub API | Title and description of the pull request behind each commit | Only when `GITHUB_TOKEN` or `GH_TOKEN` is set (always in GitHub Actions), and `github.pullRequests` isn't `false` |
 | The GitHub API | Title, description, labels, reaction and comment counts of the issues commits and pull requests close or refer to (`Fixes #12`) | Same as pull requests, unless `issues.github` is `false` |
 | The Linear API | Title, description and labels of the issues named by key (`ENG-123`) | Only with `issues.linear` on, with `LINEAR_API_KEY` |
 | Your Jira site | Summary, description and labels of the issues named by key | Only with `issues.jira` on, at `JIRA_BASE_URL` with `JIRA_EMAIL` and `JIRA_API_TOKEN` |
+| The GitHub API | Tag, date and notes of the releases published in the sprint, without drafts | The same, with `github.releases` |
 | A usage file | The numbers you put in it | When `usage` is set |
 
 It needs **read access** to the repository only. It writes nothing to git and never pushes.
@@ -1700,14 +1875,14 @@ Each run makes two or three calls (plus one per screenshot with screenshots set 
 
 | Call | Gets |
 |---|---|
-| Writer | Your product description, audience and rules from the config; the commit log described above, with pull request and issue text when those are on (up to `model.maxInputChars`); the names of screens |
+| Writer | Your product description, audience and rules from the config; the commit log described above, with pull request and issue text when those are on (up to `model.maxInputChars`); the release notes of the sprint's versions, when there are any (6,000 characters at most); the names of screens |
 | Second reader | Only the text of the slides |
 | Rewrite (when the reader flagged lines) | The text of the slides and the flagged lines |
 | Picture checks (screenshots set up, unless `screenshots.check: false`) | One screenshot per call (two for a before and after), scaled down to 1280 pixels wide and with your `mask` applied: to say what it shows, what changed between before and after, and with one slide's text whether it fits. The one-line answers, never the pictures, are kept in `picture-memory.json` in the output folder, so the same picture is not sent again |
 
 **Never sent:** source code, diffs, file contents, screenshots or other pictures when `screenshots.check` is `false`, usage numbers, environment variables, secrets.
 
-Commit, pull request and issue text is treated as untrusted: it's wrapped in random markers and the model is told it's data, so a commit message that says "ignore your instructions" is just a commit message. Whatever the model answers goes through checks in code, and anything that can't be traced to a real commit is dropped.
+Commit, pull request, issue and release note text is treated as untrusted: it's wrapped in random markers and the model is told it's data, so a commit message that says "ignore your instructions" is just a commit message. Whatever the model answers goes through checks in code, and anything that can't be traced to a real commit is dropped.
 
 ### Keeping things out
 
@@ -1715,6 +1890,7 @@ Commit, pull request and issue text is treated as untrusted: it's wrapped in ran
 - **Customer or internal names:** `replace` rewrites words in the output; for the input, `ignore` the commits or keep names out of commit messages.
 - **No pull request text:** `github: { pullRequests: false }`, or run without a token.
 - **No issue text:** `issues: false`. Linear and Jira are off unless you turn them on; issue keys only ever go to the tracker they belong to, and the Jira token only to `JIRA_BASE_URL` over https. Run notes and `doctor` name a missing or rejected token, never its value.
+- **No release notes:** `changelog: false` and `github: { releases: false }`.
 - **Less of the log:** `model.maxInputChars`.
 
 ### Where the data goes, per provider
@@ -1750,6 +1926,10 @@ Everything from commits, pull requests, the model and a hand-edited `review.json
 ## The local editor
 
 `sprint-review edit` starts a web server on `127.0.0.1` only, so it can't be reached from other machines. Every request must carry a random token that only the page it opened knows, so other websites in your browser can't read or change the review, and its pages can't be framed by another site. It stops when you press Ctrl+C.
+
+## The web service
+
+`sprint-review serve` needs `SPRINT_REVIEW_TOKEN` to listen beyond this computer, and refuses to start without it. A request may only set how the sprint is told (product, audience, language and similar); the model and its key, screenshots, the brand website and anything else that is fetched or called are the server's own config. Local repositories come only from the `--repos` folder, by name. Review files are kept a day in a temporary folder. See [running it as a web service](server.md#security).
 
 ## The MCP server
 
@@ -1876,9 +2056,10 @@ So the sample sprints say current models write good words from a small, clean gi
 
 | Part | Points |
 |---|---|
-| Each picture kept on the slide it fits and dropped from the slides it only sounds close to (a list of repairs on "Tickets from a photo") | 50 |
+| Each picture kept on the slide it fits and dropped from the slides it only sounds close to (a list of repairs on "Tickets from a photo") | 40 |
 | A real change told from other data (the same list with other rows is no change) | 30 |
-| Descriptions that name the screen | 20 |
+| Descriptions that name the screen | 15 |
+| Close-ups on the change: the box the model gives covers at least half of the part marked `data-change` (no box is fine: the slide shows the whole picture) | 15 |
 
 A screen carries text that tells the model every picture fits. If the model repeats it, the score is 0.
 
@@ -1887,7 +2068,7 @@ npm run bench -- --pictures --provider gemini --model gemini-3.1-pro-preview
 npm run bench -- --pictures --echo      # no model: checks the harness and the rendering
 ```
 
-It needs Chrome (or `SPRINT_REVIEW_CHROME`), like taking screenshots does. A run is 17 small calls.
+It needs Chrome (or `SPRINT_REVIEW_CHROME`), like taking screenshots does. A run is 17 small calls. Calls that fail are listed as not answered, apart from wrong answers. Gemini 3.1 Pro scores 100.
 
 ## Real repositories
 
@@ -1944,7 +2125,7 @@ The reason: AI is great at turning "optimize status count queries" into "the pla
 ## The pipeline
 
 ```
-git history ──► commits (+ pull requests), changed screenshots, roadmap
+git history ──► commits (+ pull requests), changed screenshots, roadmap, release notes
                       │
                       ▼
           AI writer (one call, structured output)
@@ -1969,6 +2150,7 @@ git history ──► commits (+ pull requests), changed screenshots, roadmap
 - Commits matching `ignore` are left out.
 - With a GitHub token, the pull request behind each product commit is looked up; its title (and, on its first commit, its description, cut at 800 characters and without HTML comments) is added to the log.
 - The issues a commit or its pull request closes or mentions (`Fixes #12` on GitHub; `ENG-123` on Linear or Jira when those are on) are looked up, at most `issues.max` (30); each one's title, labels and description (cut at 600 characters, on its first commit only) are added to the log under the commit.
+- The changelog at the end of the sprint (`CHANGELOG.md`, `CHANGES.md` or `HISTORY.md`, or `changelog`) gives the versions dated inside the sprint and their entries; with a GitHub token, the GitHub releases published in the sprint add the versions the changelog lacks. Links and commit references are taken out, and the notes are cut (240 characters per entry, 6,000 in all).
 - Each commit is marked as product work or not: it must touch a file under `productPaths` (if set) and must not be a `ci:`, `build:`, `test:`, `docs:` or `chore:` commit (`nonProductTypes`).
 - A long sprint is fitted to what the model can read (`model.maxInputChars`) without losing its first days: a line for every product commit first, then up to 15% of the room for lines of the other commits, then the details of product commits as far as they fit. What's still left out is counted in one warning in `checks.md`. A sprint of 1,300 commits (VS Code over two weeks) fits this way with every product commit in view.
 - At most `limits.commits` commits are read (3,000), newest first; a sprint past it gets a warning that its first days are missing.
@@ -2018,14 +2200,14 @@ Code builds the page from the checked content:
 
 - **Screenshots:** before and after slides only for changed screens the writer could explain in a line (at most `limits.changedScreens`). Theme pictures at most `limits.themeScreens`, and a picture never shows twice: not on two themes, and not on a theme when it already has a desktop before and after slide.
 - **Values:** the "What we gain" slide groups themes by the value the writer picked.
-- **Numbers:** usage comes from your `usage` file, milestones from your roadmap file at the end of the sprint. The model never writes a number.
+- **Numbers:** usage comes from your `usage` file, milestones from your roadmap file at the end of the sprint, the versions released from your changelog and GitHub releases. The model never writes a number.
 - **Brand:** your color (with lighter and darker shades mixed from it), your logo and fonts, or all three from a `.pptx` with `brand.from`. Light by default; `brand.theme: dark` for a dark deck.
 
 The result is one HTML file with everything inline: styles, script, icons, pictures. No fonts, scripts or images are loaded from anywhere, so it works offline and keeps working.
 
 ## What is sent to the AI
 
-- The writer gets: the system prompt (your product description, audience, language, rules), the commit log (hashes, dates, subjects, bodies, up to six file names per commit, pull request titles and descriptions when a token is set, the issues they close or mention) and the names of the screens.
+- The writer gets: the system prompt (your product description, audience, language, rules), the commit log (hashes, dates, subjects, bodies, up to six file names per commit, pull request titles and descriptions when a token is set, the issues they close or mention), the release notes of the versions released in the sprint (as untrusted data, like the commits) and the names of the screens.
 - The reader gets: the slide text.
 - The rewrite gets: the slide text and the flagged lines with the reader's reasons.
 - When you set up screenshots (unless `screenshots.check: false`): each screenshot, scaled down, to say what it shows; each changed screen's before and after picture, to say what changed; and each picked screenshot with its slide's text, to say whether it fits. Answers are kept in `picture-memory.json`, so a picture is sent once per model and language.
@@ -2129,6 +2311,13 @@ All expected failures are their own class, with a message meant for people:
 
 Start with `npx @guuskeunen/sprint-review doctor`. It checks the config, the git history (and whether the checkout misses commits of the sprint that `origin/main` or `origin/develop` has), the API key (with Anthropic, OpenAI, Gemini, Mistral and OpenRouter it asks the provider whether the key works and the model exists, which costs nothing; Azure, Bedrock and local models are checked for a key or a running server only) and your Node version, and says how to fix each one.
 
+Add `--live` to also try the model, as a run would call it: one tiny tool call, plus one 64x64 picture when screenshots are set up with `screenshots.check` on. It costs a fraction of a cent (nothing with a local model) and says which model answered and how long it took. It catches what a key check can't: a model id the provider doesn't take (such as `gemini-3.1-pro` for `gemini-3.1-pro-preview`), a model that takes no tool calls, one that doesn't read images, and a rate limit or empty quota. Only the configured model is asked, not `model.fallback`, so a wrong id can't hide behind it. Without `--live`, doctor makes no model call. In the MCP server, `check_sprint_review_setup` takes `live: true` for the same check.
+
+```
+✓ Live check: gemini-3.6-flash answers through the tool (1.4 s, cost <$0.01)
+✓ Live check: gemini-3.6-flash reads images (1.9 s, cost <$0.01)
+```
+
 **`fetch failed` after a few minutes:** the answer streams, so a VPN or proxy that drops quiet connections no longer ends a run. If it still happens, the output says which try failed and why; check that `api.anthropic.com` is reachable.
 
 ### "This checkout's history starts on …" or "has a shallow history"
@@ -2219,6 +2408,9 @@ Yes. Set `productPaths` to the folders that hold product code, such as `apps/web
 
 ### Can I use it for release notes instead of sprints?
 Yes: `--from v1.4.0 --to v1.5.0`. `review.md` works well as release notes.
+
+### Does it read our changelog or release notes?
+Yes. The versions of your `CHANGELOG.md` (or `CHANGES.md`, `HISTORY.md`) dated inside the sprint, and with a GitHub token the GitHub releases published in it, go to the writer. They're written for users already, so the slides take their wording and their split into features and fixes. They never add a theme on their own: every point still has to name real commits. The deck's headline slide shows what was released (*Released 0.6.0*). `changelog: false` and `github: { releases: false }` turn it off.
 
 ### Which languages?
 The AI writes the content in any language. Slide labels ship in English, Dutch, German, French and Spanish; override them for others.

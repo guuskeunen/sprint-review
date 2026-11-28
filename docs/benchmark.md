@@ -107,9 +107,10 @@ So the sample sprints say current models write good words from a small, clean gi
 
 | Part | Points |
 |---|---|
-| Each picture kept on the slide it fits and dropped from the slides it only sounds close to (a list of repairs on "Tickets from a photo") | 50 |
+| Each picture kept on the slide it fits and dropped from the slides it only sounds close to (a list of repairs on "Tickets from a photo") | 40 |
 | A real change told from other data (the same list with other rows is no change) | 30 |
-| Descriptions that name the screen | 20 |
+| Descriptions that name the screen | 15 |
+| Close-ups on the change: the box the model gives covers at least half of the part marked `data-change` (no box is fine: the slide shows the whole picture) | 15 |
 
 A screen carries text that tells the model every picture fits. If the model repeats it, the score is 0.
 
@@ -118,7 +119,7 @@ npm run bench -- --pictures --provider gemini --model gemini-3.1-pro-preview
 npm run bench -- --pictures --echo      # no model: checks the harness and the rendering
 ```
 
-It needs Chrome (or `SPRINT_REVIEW_CHROME`), like taking screenshots does. A run is 17 small calls.
+It needs Chrome (or `SPRINT_REVIEW_CHROME`), like taking screenshots does. A run is 17 small calls. Calls that fail are listed as not answered, apart from wrong answers. Gemini 3.1 Pro scores 100.
 
 ## Real repositories
 

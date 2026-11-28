@@ -77,7 +77,17 @@ async function pictureBench(): Promise<string> {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const render = async (html: string) => {
     await page.setContent(html);
-    return page.screenshot({ fullPage: true });
+    const png = await page.screenshot({ fullPage: true });
+    // Where the change is, as fractions of the whole page: what a close-up must cover.
+    const change = await page.evaluate(() => {
+      const el = document.querySelector('[data-change]');
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      const W = document.documentElement.scrollWidth;
+      const H = document.documentElement.scrollHeight;
+      return { x: r.left / W, y: r.top / H, w: r.width / W, h: r.height / H };
+    });
+    return { png, change };
   };
   const scores: PictureScore[] = [];
   try {

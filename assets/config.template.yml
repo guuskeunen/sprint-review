@@ -61,6 +61,9 @@ ignore:
 # Milestones: lines like "- [x] Online booking" in this file become the roadmap slide.
 roadmap: ROADMAP.md
 
+# Release notes: versions in this file dated inside the sprint go to the writer. Default: CHANGELOG.md, CHANGES.md or HISTORY.md; false to skip.
+# changelog: CHANGELOG.md
+
 # Usage numbers (optional): a JSON file you produce, like
 # [{ "label": "orders placed", "value": 312, "previous": 268 }]
 # usage: ./usage.json
@@ -68,8 +71,8 @@ roadmap: ROADMAP.md
 # Let the writer rewrite the lines the second reader got stuck on, once.
 revise: true
 
-# Pull request descriptions as context: auto uses GITHUB_TOKEN when it's set.
-# github: { pullRequests: auto }
+# Pull request descriptions and GitHub release notes as context: auto uses GITHUB_TOKEN when it's set.
+# github: { pullRequests: auto, releases: auto }
 
 # The issues commits and pull requests close (Fixes #12), as the why: GitHub with the same token.
 # Linear (LINEAR_API_KEY) and Jira (JIRA_BASE_URL, JIRA_EMAIL, JIRA_API_TOKEN) are off until you list your keys.

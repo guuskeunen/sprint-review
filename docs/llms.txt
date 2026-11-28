@@ -25,6 +25,7 @@ Quick start (Node 22+, inside a git repository):
 - [GitHub Action and CI](https://github.com/guuskeunen/sprint-review/blob/main/docs/github-action.md): schedule, Pages, Slack, GitLab
 - [Editing](https://github.com/guuskeunen/sprint-review/blob/main/docs/editing.md): the editor, review.json, PowerPoint
 - [Integrations](https://github.com/guuskeunen/sprint-review/blob/main/docs/integrations.md): MCP server, Claude Code skill, Slack, pull requests
+- [Web service](https://github.com/guuskeunen/sprint-review/blob/main/docs/server.md): `sprint-review serve` and Docker: POST /reviews for n8n, Make, Zapier
 - [Models and providers](https://github.com/guuskeunen/sprint-review/blob/main/docs/models.md)
 - [Security and privacy](https://github.com/guuskeunen/sprint-review/blob/main/docs/security.md)
 - [How it works](https://github.com/guuskeunen/sprint-review/blob/main/docs/how-it-works.md): the writer, the checks, the second reader

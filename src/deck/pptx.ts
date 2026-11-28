@@ -1,5 +1,5 @@
 import type { Review } from '../types.ts';
-import { fill, labelsFor, localeOf, type Labels } from './i18n.ts';
+import { fill, labelsFor, localeOf, releasedText, type Labels } from './i18n.ts';
 import sharp from 'sharp';
 // Types only: erased from the build, so pptxgenjs stays an optional peer.
 type PptxClass = (typeof import('pptxgenjs'))['default'];
@@ -110,6 +110,8 @@ export async function renderPptx(review: Review, options: PptxOptions = {}): Pro
         eyebrow(s, t.summaryTitle, 1.4);
         s.addText(review.headline ?? '', { x: X, y: 1.85, w: 10.5, h: 3.2, fontFace: heading, fontSize: SIZE.display, bold: true, color: pal.ink, valign: 'top', margin: 0 });
         s.addText(review.themes.map((th) => th.title).join('     '), { x: X, y: 5.5, w: CW, h: 0.5, fontFace: body, fontSize: SIZE.small, color: pal.soft, margin: 0 });
+        const released = releasedText(review.released, t);
+        if (released) s.addText(released, { x: X, y: 6.1, w: CW, h: 0.45, fontFace: body, fontSize: SIZE.small, color: pal.soft, margin: 0 });
         break;
       }
       case 'answered': {

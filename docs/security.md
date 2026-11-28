@@ -13,13 +13,14 @@ A one-page answer for whoever has to approve sprint-review: what it reads, what 
 
 | Source | What | When |
 |---|---|---|
-| Your git repository | Commit hashes, dates, subjects, descriptions and changed file names in the range; the roadmap file at the end of the sprint | Always |
+| Your git repository | Commit hashes, dates, subjects, descriptions and changed file names in the range; the roadmap and changelog files at the end of the sprint | Always (`changelog: false` skips the changelog) |
 | Screenshot pictures | Pixels, compared locally; also sent to the model, unless `screenshots.check: false` | When `screenshots` is set |
 | Your pages (capture) | Screenshots of the URLs you list, in a local browser | Only with `screenshots.source: capture` |
 | The GitHub API | Title and description of the pull request behind each commit | Only when `GITHUB_TOKEN` or `GH_TOKEN` is set (always in GitHub Actions), and `github.pullRequests` isn't `false` |
 | The GitHub API | Title, description, labels, reaction and comment counts of the issues commits and pull requests close or refer to (`Fixes #12`) | Same as pull requests, unless `issues.github` is `false` |
 | The Linear API | Title, description and labels of the issues named by key (`ENG-123`) | Only with `issues.linear` on, with `LINEAR_API_KEY` |
 | Your Jira site | Summary, description and labels of the issues named by key | Only with `issues.jira` on, at `JIRA_BASE_URL` with `JIRA_EMAIL` and `JIRA_API_TOKEN` |
+| The GitHub API | Tag, date and notes of the releases published in the sprint, without drafts | The same, with `github.releases` |
 | A usage file | The numbers you put in it | When `usage` is set |
 
 It needs **read access** to the repository only. It writes nothing to git and never pushes.
@@ -30,14 +31,14 @@ Each run makes two or three calls (plus one per screenshot with screenshots set 
 
 | Call | Gets |
 |---|---|
-| Writer | Your product description, audience and rules from the config; the commit log described above, with pull request and issue text when those are on (up to `model.maxInputChars`); the names of screens |
+| Writer | Your product description, audience and rules from the config; the commit log described above, with pull request and issue text when those are on (up to `model.maxInputChars`); the release notes of the sprint's versions, when there are any (6,000 characters at most); the names of screens |
 | Second reader | Only the text of the slides |
 | Rewrite (when the reader flagged lines) | The text of the slides and the flagged lines |
 | Picture checks (screenshots set up, unless `screenshots.check: false`) | One screenshot per call (two for a before and after), scaled down to 1280 pixels wide and with your `mask` applied: to say what it shows, what changed between before and after, and with one slide's text whether it fits. The one-line answers, never the pictures, are kept in `picture-memory.json` in the output folder, so the same picture is not sent again |
 
 **Never sent:** source code, diffs, file contents, screenshots or other pictures when `screenshots.check` is `false`, usage numbers, environment variables, secrets.
 
-Commit, pull request and issue text is treated as untrusted: it's wrapped in random markers and the model is told it's data, so a commit message that says "ignore your instructions" is just a commit message. Whatever the model answers goes through checks in code, and anything that can't be traced to a real commit is dropped.
+Commit, pull request, issue and release note text is treated as untrusted: it's wrapped in random markers and the model is told it's data, so a commit message that says "ignore your instructions" is just a commit message. Whatever the model answers goes through checks in code, and anything that can't be traced to a real commit is dropped.
 
 ### Keeping things out
 
@@ -45,6 +46,7 @@ Commit, pull request and issue text is treated as untrusted: it's wrapped in ran
 - **Customer or internal names:** `replace` rewrites words in the output; for the input, `ignore` the commits or keep names out of commit messages.
 - **No pull request text:** `github: { pullRequests: false }`, or run without a token.
 - **No issue text:** `issues: false`. Linear and Jira are off unless you turn them on; issue keys only ever go to the tracker they belong to, and the Jira token only to `JIRA_BASE_URL` over https. Run notes and `doctor` name a missing or rejected token, never its value.
+- **No release notes:** `changelog: false` and `github: { releases: false }`.
 - **Less of the log:** `model.maxInputChars`.
 
 ### Where the data goes, per provider
@@ -80,6 +82,10 @@ Everything from commits, pull requests, the model and a hand-edited `review.json
 ## The local editor
 
 `sprint-review edit` starts a web server on `127.0.0.1` only, so it can't be reached from other machines. Every request must carry a random token that only the page it opened knows, so other websites in your browser can't read or change the review, and its pages can't be framed by another site. It stops when you press Ctrl+C.
+
+## The web service
+
+`sprint-review serve` needs `SPRINT_REVIEW_TOKEN` to listen beyond this computer, and refuses to start without it. A request may only set how the sprint is told (product, audience, language and similar); the model and its key, screenshots, the brand website and anything else that is fetched or called are the server's own config. Local repositories come only from the `--repos` folder, by name. Review files are kept a day in a temporary folder. See [running it as a web service](server.md#security).
 
 ## The MCP server
 

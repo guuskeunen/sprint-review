@@ -2,6 +2,13 @@
 
 Start with `npx @guuskeunen/sprint-review doctor`. It checks the config, the git history (and whether the checkout misses commits of the sprint that `origin/main` or `origin/develop` has), the API key (with Anthropic, OpenAI, Gemini, Mistral and OpenRouter it asks the provider whether the key works and the model exists, which costs nothing; Azure, Bedrock and local models are checked for a key or a running server only) and your Node version, and says how to fix each one.
 
+Add `--live` to also try the model, as a run would call it: one tiny tool call, plus one 64x64 picture when screenshots are set up with `screenshots.check` on. It costs a fraction of a cent (nothing with a local model) and says which model answered and how long it took. It catches what a key check can't: a model id the provider doesn't take (such as `gemini-3.1-pro` for `gemini-3.1-pro-preview`), a model that takes no tool calls, one that doesn't read images, and a rate limit or empty quota. Only the configured model is asked, not `model.fallback`, so a wrong id can't hide behind it. Without `--live`, doctor makes no model call. In the MCP server, `check_sprint_review_setup` takes `live: true` for the same check.
+
+```
+✓ Live check: gemini-3.6-flash answers through the tool (1.4 s, cost <$0.01)
+✓ Live check: gemini-3.6-flash reads images (1.9 s, cost <$0.01)
+```
+
 **`fetch failed` after a few minutes:** the answer streams, so a VPN or proxy that drops quiet connections no longer ends a run. If it still happens, the output says which try failed and why; check that `api.anthropic.com` is reachable.
 
 ### "This checkout's history starts on …" or "has a shallow history"

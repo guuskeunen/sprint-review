@@ -7,11 +7,12 @@ import { ConfigError, configTemplate, findConfigFile, loadConfig, normalize, typ
 import { generate, missedWork, NothingToReview, onBranch, rangeFor } from './review/generate.ts';
 import { GitError, History, type Range } from './git/history.ts';
 import { ModelError } from './ai/model.ts';
-import { clientFor } from './ai/providers.ts';
+import { clientFor, isLocal } from './ai/providers.ts';
 import { writeOutputs } from './review/output.ts';
 import { doctorChecks } from './surfaces/doctor.ts';
 import { startEditor, validReview } from './surfaces/editor.ts';
 import { serveMcp } from './surfaces/mcp.ts';
+import { startServer } from './surfaces/server.ts';
 import { capture, CaptureError } from './screens/capture.ts';
 import { postToSlack } from './surfaces/slack.ts';
 import { PptxError } from './deck/pptx.ts';
@@ -46,8 +47,9 @@ ${bold('Commands')}
   render <file>   Rebuild the deck from an edited review.json
   edit <file>     Edit a review.json in your browser, with the deck beside it
   capture         Take today's screenshots of the pages in the config
-  doctor          Check that everything is set up
+  doctor          Check that everything is set up (--live: also try the model)
   mcp             Run as an MCP server (for Claude Code, Cursor and others)
+  serve           Run as a web service: POST /reviews (for n8n, Make, Zapier, cron)
   icons           List the icons themes can use
 
 ${bold('Options for generate')}
@@ -66,6 +68,10 @@ ${bold('Options for generate')}
   -q, --quiet       Only print the paths of what was written
   --json            Print the result as JSON
 
+${bold('Options for doctor')}
+  --live            Also make one tiny model call (two with screenshots.check), to prove the
+                    model id, the key, tool calls and images work. Costs a fraction of a cent
+
 ${bold('Options for init')}
   --website <url>      Your website, for the deck's logo, color and fonts
   --description <text> What the product is and who uses it
@@ -73,12 +79,21 @@ ${bold('Options for init')}
   --force              Replace an existing config
   In a terminal, init asks for these; elsewhere it takes the options and guesses the rest.
 
+${bold('Options for serve')}
+  --port <n>         Port to listen on (default: 8080, or PORT)
+  --host <host>      Address to listen on (default: 127.0.0.1; 0.0.0.0 in Docker)
+  --repos <folder>   Local repositories a request may name by folder name
+  --parallel <n>     Reviews at the same time (default: 1)
+  -c, --config       The server's config: model, screenshots, brand
+  Needs SPRINT_REVIEW_TOKEN unless it listens on 127.0.0.1. See docs/server.md.
+
 ${bold('Environment')}
   ANTHROPIC_API_KEY   Your Anthropic API key. Other providers (model.provider in the config):
                       OPENAI_API_KEY, OPENROUTER_API_KEY, GEMINI_API_KEY, MISTRAL_API_KEY,
                       AZURE_OPENAI_API_KEY, AWS_BEARER_TOKEN_BEDROCK; none for ollama or lmstudio
   GITHUB_TOKEN        Optional: adds pull request descriptions as context
   SLACK_WEBHOOK_URL   Optional: where --slack posts
+  SPRINT_REVIEW_TOKEN For serve: the token requests send as Authorization: Bearer <token>
 
 Docs: https://github.com/guuskeunen/sprint-review#readme`;
 
@@ -97,10 +112,14 @@ async function main(argv: string[]): Promise<number> {
       'deck-url': { type: 'string' },
       port: { type: 'string' },
       config: { type: 'string', short: 'c' },
+      host: { type: 'string' },
+      repos: { type: 'string' },
+      parallel: { type: 'string' },
       'dry-run': { type: 'boolean' },
       'no-edit': { type: 'boolean' },
       quiet: { type: 'boolean', short: 'q' },
       json: { type: 'boolean' },
+      live: { type: 'boolean' },
       force: { type: 'boolean' },
       preset: { type: 'string' },
       website: { type: 'string' },
@@ -119,7 +138,7 @@ async function main(argv: string[]): Promise<number> {
     case 'icons':
       return icons();
     case 'doctor':
-      return doctor(values.config);
+      return doctor(values.config, values.live);
     case 'render':
       return rerender(positionals[1], values.config, values.pptx);
     case 'edit':
@@ -129,6 +148,8 @@ async function main(argv: string[]): Promise<number> {
     case 'mcp':
       serveMcp();
       return new Promise<number>(() => {});
+    case 'serve':
+      return serve(values);
     case 'generate':
       return run(values);
     default:
@@ -307,7 +328,7 @@ function openBrowser(url: string): void {
   });
 }
 
-async function doctor(configPath: string | undefined): Promise<number> {
+async function doctor(configPath: string | undefined, live = false): Promise<number> {
   out(`${bold('sprint-review doctor')}\n`);
   const show = (good: boolean, text: string, fix?: string) => out(`${good ? green('✓') : red('✗')} ${text}${!good && fix ? `\n    ${dim(fix)}` : ''}`);
   let config: Config;
@@ -318,10 +339,12 @@ async function doctor(configPath: string | undefined): Promise<number> {
     show(false, (e as Error).message);
     return 1;
   }
-  const lines = await doctorChecks(config);
+  if (live) out(dim(`--live: one or two tiny calls to ${config.model.name}${isLocal(config.model.provider) ? '' : ', a fraction of a cent'}.`));
+  const lines = await doctorChecks(config, process.cwd(), process.env, fetch, { live });
   for (const l of lines) show(l.ok, l.text, l.fix);
   const ok = lines.every((l) => l.ok);
-  out(ok ? `\n${green('All set.')} Run ${bold('sprint-review generate')}.` : `\n${yellow('Fix the items above, then run doctor again.')}`);
+  const next = live ? '' : ` ${dim('To try the model too, run sprint-review doctor --live (a fraction of a cent).')}`;
+  out(ok ? `\n${green('All set.')} Run ${bold('sprint-review generate')}.${next}` : `\n${yellow('Fix the items above, then run doctor again.')}`);
   return ok ? 0 : 1;
 }
 
@@ -368,11 +391,32 @@ async function init(flags: { force?: boolean; preset?: string; website?: string;
     !answers.description && 'Fill in the product description',
     !answers.website && 'Set brand.from to your website, for your logo, color and fonts',
     'export ANTHROPIC_API_KEY=...',
-    `${bold('npx @guuskeunen/sprint-review doctor')} to check the setup`,
+    `${bold('npx @guuskeunen/sprint-review doctor --live')} to check the setup and try the model once (a fraction of a cent)`,
     `${bold('npx @guuskeunen/sprint-review')} to write the review`,
   ].filter(Boolean);
   out(`Next:\n${steps.map((x, i) => `  ${i + 1}. ${x}`).join('\n')}`);
   return 0;
+}
+
+/** sprint-review serve: the web service, until it is stopped. */
+async function serve(flags: { port?: string; host?: string; repos?: string; parallel?: string; config?: string }): Promise<number> {
+  const port = Number(flags.port ?? process.env.PORT ?? 8080);
+  const parallel = Number(flags.parallel ?? 1);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new ConfigError('--port must be a port number.');
+  if (!Number.isInteger(parallel) || parallel < 1 || parallel > 8) throw new ConfigError('--parallel must be 1 to 8.');
+  const configFile = flags.config ? resolve(flags.config) : findConfigFile(process.cwd());
+  const reposRoot = flags.repos ? resolve(flags.repos) : null;
+  if (reposRoot && !existsSync(reposRoot)) throw new ConfigError(`--repos ${reposRoot} does not exist.`);
+  // A missing model key would fail every request: say so now, before anyone calls.
+  clientFor((configFile ? loadConfig(configFile) : configOrDefaults(undefined)).model);
+  const host = flags.host ?? process.env.HOST ?? '127.0.0.1';
+  const running = await startServer({ port, host, token: process.env.SPRINT_REVIEW_TOKEN || null, configFile, reposRoot, parallel, log: (l) => out(`  ${dim('›')} ${l}`) });
+  out(`${orange('●')} ${bold('sprint-review')} ${dim(`v${pkg.version}`)} serving on ${running.url}`);
+  out(dim(`  config: ${configFile ?? 'defaults'} · repos: ${reposRoot ?? 'GitHub URLs only'} · token: ${process.env.SPRINT_REVIEW_TOKEN ? 'required' : 'none (this computer only)'}`));
+  const stop = () => void running.close().then(() => process.exit(0));
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+  return new Promise<number>(() => {});
 }
 
 /** Works without a config: sensible defaults, the product named after the folder or package.json. */

@@ -1,5 +1,6 @@
 import type { Commit } from '../types.ts';
 import type { History } from './history.ts';
+import { parseNotes, type Release } from './releases.ts';
 
 export const GITHUB_API = 'https://api.github.com';
 const MAX_LOOKUPS = 150;
@@ -80,4 +81,48 @@ export async function withPullRequests(
     }
   }
   return { commits: out, found: byNumber.size };
+}
+
+/** Pages of releases read at most: 100 each, newest first, so a few reach back far enough. */
+const RELEASE_PAGES = 3;
+
+interface ApiRelease {
+  tag_name?: string;
+  name?: string | null;
+  body?: string | null;
+  draft?: boolean;
+  published_at?: string | null;
+}
+
+/**
+ * The GitHub releases published inside the range (both days included), newest first, without
+ * drafts. A release body is text the team wrote, read as untrusted like the commits. Any failure
+ * gives what was read so far, so this never breaks a run.
+ */
+export async function githubReleases(repo: string, token: string | null, from: string, until: string, fetchImpl: typeof fetch = fetch): Promise<Release[]> {
+  const out: Release[] = [];
+  for (let page = 1; page <= RELEASE_PAGES; page++) {
+    let list: ApiRelease[];
+    try {
+      const res = await fetchImpl(`${GITHUB_API}/repos/${repo}/releases?per_page=100&page=${page}`, { headers: githubHeaders(token), signal: AbortSignal.timeout(15_000) });
+      if (!res.ok) break;
+      list = (await res.json()) as ApiRelease[];
+    } catch {
+      break;
+    }
+    if (!Array.isArray(list)) break;
+    for (const r of list) {
+      const date = r.published_at?.slice(0, 10) ?? '';
+      if (r.draft || !r.tag_name || date < from || date > until) continue;
+      out.push({ version: versionOf(r.tag_name), date, sections: parseNotes(r.body ?? '') });
+    }
+    // Newest first: once a page reaches back before the range, older pages hold nothing for it.
+    if (list.length < 100 || list.some((r) => (r.published_at ?? '9') < from)) break;
+  }
+  return out;
+}
+
+/** The version in a tag: `v0.6.0` and `sprint-review-v0.6.0` give `0.6.0`; a tag without one stays as it is. */
+export function versionOf(tag: string): string {
+  return /(\d+\.\d+(?:\.\d+)?(?:-[\w.]+)?)$/.exec(tag)?.[1] ?? tag;
 }

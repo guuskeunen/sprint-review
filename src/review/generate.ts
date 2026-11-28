@@ -6,11 +6,14 @@ import { History, type Range } from '../git/history.ts';
 import { rangeDays, screens as openScreens, type Screens } from '../screens/screenshots.ts';
 import { capture } from '../screens/capture.ts';
 import { write } from '../ai/writer.ts';
-import { checkPicks, describeChanges, describePictures, type Picture } from '../ai/pictures.ts';
-import { NO_MEMORY, pictureMemory, type PictureMemory } from '../ai/picture-memory.ts';
+import { Breaker, checkPicks, describeChanges, describePictures, type Looking, type Picture } from '../ai/pictures.ts';
+import { closeUp } from '../screens/close-ups.ts';
+import { NO_MEMORY, pictureMemory } from '../ai/picture-memory.ts';
 import { githubRepo, githubToken, wantsGithub, withPullRequests } from '../git/github.ts';
 import { withIssues } from '../issues/issues.ts';
 import type { ModelClient, Usage } from '../ai/model.ts';
+import { githubReleases } from '../git/github.ts';
+import { changelogReleases, inRange, merged, notesText, releasedVersions, type Release } from '../git/releases.ts';
 import { fill, labelsFor, longDate, shortDate } from '../deck/i18n.ts';
 import { renderDeck } from '../deck/render.ts';
 import { validReview } from './review.ts';
@@ -155,23 +158,34 @@ export async function generate(config: Config, options: GenerateOptions): Promis
   const meter = metered(options.model, step);
   const looking = config.screenshots.source !== 'none' && config.screenshots.check;
   const memory = looking ? pictureMemory(config) : NO_MEMORY;
-  const looked = await describeScreens(meter, config, available, shots, step, memory);
+  const look: Looking = { memory, breaker: new Breaker() };
+  // Describing the pictures and comparing before with after don't need each other: both at once.
+  const [looked, compared] = await Promise.all([
+    describeScreens(meter, config, available, shots, step, look),
+    looking ? compareScreens(meter, config, changed, step, look) : { shown: changed, changes: {}, checks: [] },
+  ]);
   config = looked.config;
-  const compared = looking ? await compareScreens(meter, config, changed, step, memory) : { shown: changed, changes: {}, checks: [] };
 
   step(`Writing the slides with ${config.model.name}${config.model.provider === 'anthropic' ? '' : ` via ${config.model.provider}`}`);
   const { end } = history.ends(range);
+  const until = range.kind === 'dates' ? range.until : (commits[0]?.date ?? today());
+  const from = range.kind === 'dates' ? range.from : (commits.at(-1)?.date ?? until);
+  const releases = await sprintReleases(config, history, { end, from, until, token: githubToken() }, options.fetch ?? fetch, step);
   const roadmap = history.milestones(end, config.roadmap);
   const staged = roadmap.filter((m) => m.stage);
   const requests = history.requests(end, config.feedback);
-  const { written } = await write(meter, config, commits, compared.shown.map((c) => c.name), [...available.keys()], staged.map((m) => `${m.stage === 'now' ? 'Now' : 'Next'}: ${m.text}`), requests, staged.length ? [] : roadmap.map((m) => `${m.done ? '[x]' : '[ ]'} ${m.text}`), { changes: compared.changes });
+  const { written } = await write(meter, config, commits, compared.shown.map((c) => c.name), [...available.keys()], staged.map((m) => `${m.stage === 'now' ? 'Now' : 'Next'}: ${m.text}`), requests, staged.length ? [] : roadmap.map((m) => `${m.done ? '[x]' : '[ ]'} ${m.text}`), { changes: compared.changes }, notesText(releases));
   const lookedChecks = [...looked.checks, ...compared.checks];
   if (looking && written.themes.some((t) => t.screen)) {
     step('Checking the picture on each slide');
-    const checked = await checkPicks(meter, config, written.themes, (label) => pictureFor(available.get(label), shots), memory);
+    const checked = await checkPicks(meter, config, written.themes, (label) => pictureFor(available.get(label), shots), look);
     written.themes = checked.themes;
     lookedChecks.push(...checked.checks);
   }
+  const stopped = look.breaker!.warning(config);
+  if (stopped) lookedChecks.push(stopped);
+  const closeUps = looking && config.screenshots.source !== 'none' && config.screenshots.closeUps ? await closeUpsOf(written.themes, available, shots) : new Map<number, Buffer>();
+  if (closeUps.size) lookedChecks.push({ kind: 'corrected', text: 'Close-ups', reason: `The slides of ${[...closeUps.keys()].map((i) => written.themes[i]!.title).join(', ')} show the part of their picture where the change is. Set screenshots.closeUps: false for whole pictures.` });
   const unsaved = memory.save();
   if (unsaved) lookedChecks.push({ kind: 'warning', text: 'Picture answers not kept', reason: unsaved });
   written.checks = [...written.checks, ...lookedChecks];
@@ -181,9 +195,7 @@ export async function generate(config: Config, options: GenerateOptions): Promis
   const models = [...new Set(meter.calls.map((c) => c.model))];
 
   const reviewScreens = explained(compared.shown, written.screenCaptions, config.limits.changedScreens, compared.changes);
-  const themes = withVideos(withScreens(written.themes, reviewScreens, available, shots, config.limits.themeScreens, config.screenshots.source === 'none' ? {} : config.screenshots.descriptions), config, step);
-  const until = range.kind === 'dates' ? range.until : (commits[0]?.date ?? today());
-  const from = range.kind === 'dates' ? range.from : (commits.at(-1)?.date ?? until);
+  const themes = withVideos(withScreens(written.themes, reviewScreens, available, shots, config.limits.themeScreens, config.screenshots.source === 'none' ? {} : config.screenshots.descriptions, closeUps), config, step);
 
   const milestones = staged.length ? plannedItems(staged, written.roadmap) : roadmap;
   const said = lastTime(previousReview(config, until), milestones);
@@ -211,11 +223,25 @@ export async function generate(config: Config, options: GenerateOptions): Promis
       ...(commits.length >= config.limits.commits ? [{ kind: 'warning' as const, text: `Only the newest ${commits.length} commits were read`, reason: `The sprint has more commits than limits.commits, so its first days are missing. Raise limits.commits, or narrow ignore.` }] : []),
       ...written.checks,
     ],
+    ...(releases.length ? { released: releasedVersions(releases) } : {}),
     ...(said ? { lastTime: said } : {}),
     ...(written.answered.length ? { answered: written.answered.map((a) => ({ ask: requests[a.item]!, did: a.text })) } : {}),
   };
   step('Building the deck');
   return { review, ...render(review, config), usage, cost, models };
+}
+
+/**
+ * The versions released in the sprint with their notes: the changelog file as it was at the end
+ * of the range, and the GitHub releases published in it that the changelog doesn't have.
+ */
+async function sprintReleases(config: Config, history: History, at: { end: string | null; from: string; until: string; token: string | null }, fetchImpl: typeof fetch, step: (m: string) => void): Promise<Release[]> {
+  const own = inRange(changelogReleases(history, at.end, config.changelog), at.from, at.until);
+  const repo = wantsGithub(config.github.releases, at.token) ? githubRepo(history, config.github.repo) : null;
+  const published = repo ? await githubReleases(repo, at.token, at.from, at.until, fetchImpl) : [];
+  const releases = merged(own, published);
+  if (releases.length) step(`${releases.length} release${releases.length === 1 ? '' : 's'} in this sprint: ${releasedVersions(releases).join(', ')}`);
+  return releases;
 }
 
 /** Render a stored review again: after editing review.json, or after a brand change. */
@@ -251,7 +277,7 @@ export function resolvedBrand(config: Config): Brand {
  * screenshots.check: the model says what each screen's picture shows (the desktop one, else the
  * phone one), so the writer chooses by what is on it. A description in the config wins.
  */
-async function describeScreens(model: ModelClient, config: Config, available: Map<string, { key: string; device: 'desktop' | 'phone' }>, shots: Screens, step: (m: string) => void, memory: PictureMemory): Promise<{ config: Config; checks: Review['checks'] }> {
+async function describeScreens(model: ModelClient, config: Config, available: Map<string, { key: string; device: 'desktop' | 'phone' }>, shots: Screens, step: (m: string) => void, look: Looking): Promise<{ config: Config; checks: Review['checks'] }> {
   const s = config.screenshots;
   if (s.source === 'none' || !s.check) return { config, checks: [] };
   const pictures: Record<string, Picture> = {};
@@ -263,8 +289,24 @@ async function describeScreens(model: ModelClient, config: Config, available: Ma
   const count = Object.keys(pictures).length;
   if (!count) return { config, checks: [] };
   step(`Looking at ${count} picture${count === 1 ? '' : 's'}`);
-  const seen = await describePictures(model, config, pictures, memory);
+  const seen = await describePictures(model, config, pictures, look);
   return { config: { ...config, screenshots: { ...s, descriptions: { ...seen.descriptions, ...s.descriptions } } }, checks: seen.checks };
+}
+
+/**
+ * screenshots.closeUps: a theme whose picture the model found the change on, in one part of a
+ * desktop picture, gets that part. Phone pictures are one screen already and stay whole.
+ */
+async function closeUpsOf(themes: WrittenTheme[], available: Map<string, { key: string; device: 'desktop' | 'phone' }>, shots: Screens): Promise<Map<number, Buffer>> {
+  const out = new Map<number, Buffer>();
+  for (const [i, th] of themes.entries()) {
+    const chosen = th.screen ? available.get(th.screen) : undefined;
+    if (!chosen || chosen.device !== 'desktop' || !th.screenArea) continue;
+    const png = shots.picture(chosen.key, chosen.device);
+    const part = png ? await closeUp(png, th.screenArea) : null;
+    if (part) out.set(i, part);
+  }
+  return out;
 }
 
 /** Changed screens compared, at most this many: more never get a slide (limits.changedScreens). */
@@ -274,11 +316,11 @@ const COMPARED_PER_SLIDE = 2;
  * screenshots.check: the model compares each changed screen's before and after picture. A screen
  * whose pictures differ only in their data gets no slide; the others tell the writer what changed.
  */
-async function compareScreens(model: ModelClient, config: Config, changed: ChangedScreen[], step: (m: string) => void, memory: PictureMemory): Promise<{ shown: ChangedScreen[]; changes: Record<string, string>; checks: Review['checks'] }> {
+async function compareScreens(model: ModelClient, config: Config, changed: ChangedScreen[], step: (m: string) => void, look: Looking): Promise<{ shown: ChangedScreen[]; changes: Record<string, string>; checks: Review['checks'] }> {
   const pairs = changed.slice(0, Math.max(1, config.limits.changedScreens) * COMPARED_PER_SLIDE);
   if (!pairs.length) return { shown: changed, changes: {}, checks: [] };
   step(`Comparing ${pairs.length} before and after picture${pairs.length === 1 ? '' : 's'}`);
-  const seen = await describeChanges(model, config, pairs, memory);
+  const seen = await describeChanges(model, config, pairs, look);
   const dropped = seen.unchanged.map((name) => ({ kind: 'dropped' as const, text: `Before and after: ${name}`, reason: 'The pictures differ only in their data: a viewer sees no change on this screen.' }));
   return { shown: changed.filter((c) => !seen.unchanged.includes(c.name)), changes: seen.changes, checks: [...dropped, ...seen.checks] };
 }
@@ -300,16 +342,19 @@ function explained(changed: ChangedScreen[], captions: Record<string, string>, m
  * Each theme with the screenshot it chose. A picture shows once: not on a second theme, and not
  * on a theme when it already has a desktop before-and-after slide.
  */
-function withScreens(themes: WrittenTheme[], shown: ReviewScreen[], available: Map<string, { key: string; device: 'desktop' | 'phone' }>, shots: Screens, max: number, descriptions: Record<string, string> = {}): ReviewTheme[] {
+function withScreens(themes: WrittenTheme[], shown: ReviewScreen[], available: Map<string, { key: string; device: 'desktop' | 'phone' }>, shots: Screens, max: number, descriptions: Record<string, string> = {}, closeUps = new Map<number, Buffer>()): ReviewTheme[] {
   const used = new Set(shown.filter((s) => s.device === 'desktop').map((s) => `${s.name}|desktop`));
   let added = 0;
-  return themes.map((th) => {
+  return themes.map((written, i) => {
+    // Where the change is was only for the close-up: the review keeps the picture itself.
+    const { screenArea, ...th } = written;
+    void screenArea;
     const chosen = th.screen ? available.get(th.screen) : undefined;
     let screen: ReviewTheme['screen'] = null;
     if (chosen && added < max) {
       const name = shots.name(chosen.key);
       const id = `${name}|${chosen.device}`;
-      const image = shots.picture(chosen.key, chosen.device);
+      const image = closeUps.get(i) ?? shots.picture(chosen.key, chosen.device);
       if (image && !used.has(id)) {
         used.add(id);
         added++;

@@ -142,7 +142,11 @@ function register(language: string): string {
   return '';
 }
 
-export function writerSystem(c: Config): string {
+/** Said only when the writer gets release notes, so the prompt of a team without them stays the same. */
+export const RELEASE_NOTES_RULE =
+  "The release notes show how the team itself words its changes for users, and which changes it counts as features, fixes or breaking changes. Use their wording where it fits, and follow their split into features and fixes. Something that is only in the release notes and in none of the commits is no theme: every point still names the hashes of its commits.";
+
+export function writerSystem(c: Config, releaseNotes = false): string {
   const replace = Object.entries(c.replace);
   return [
     `You write the content of the sprint review presentation for ${c.product.name}. You get the commits of the sprint.`,
@@ -174,6 +178,7 @@ Rules:
 - The questions for the audience close the presentation. Each asks about one specific change, so the answer is more than "looks good", and is one this audience can answer from their own work: what they still do by hand, miss or would use. "Which repairs would you still type in by hand?", not "Any questions?" and not "Which fields should the sync add?".`,
     replace.length ? `- Use the team's words: ${replace.map(([a, b]) => `"${b}", not "${a}"`).join('; ')}.` : '',
     ...c.rules.map((r) => `- ${r}`),
+    releaseNotes ? RELEASE_NOTES_RULE : '',
     UNTRUSTED_RULE,
   ]
     .filter(Boolean)

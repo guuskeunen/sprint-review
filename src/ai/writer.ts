@@ -38,7 +38,7 @@ export interface SeenOnScreens {
   changes: Record<string, string>;
 }
 
-export async function write(model: ModelClient, config: Config, commits: Commit[], changedScreens: string[], availableScreens: string[], roadmapItems: string[] = [], requests: string[] = [], milestones: string[] = [], seen: SeenOnScreens = { changes: {} }): Promise<WriteResult> {
+export async function write(model: ModelClient, config: Config, commits: Commit[], changedScreens: string[], availableScreens: string[], roadmapItems: string[] = [], requests: string[] = [], milestones: string[] = [], seen: SeenOnScreens = { changes: {} }, releaseNotes = ''): Promise<WriteResult> {
   const { log, skipped } = fitLog(commits, config.model.maxInputChars);
   const screens = changedScreens.length ? `The screenshots of these screens changed during the sprint: ${changedScreens.join(', ')}. ` : '';
   // Issues say why: what problem a change solved and how much it was asked for. Still data, like the commits.
@@ -48,13 +48,14 @@ export async function write(model: ModelClient, config: Config, commits: Commit[
     ...(roadmapItems.length ? [untrusted(roadmapItems.map((r, i) => `${i}. ${r}`).join('\n'), "the team's roadmap: what they work on now and next, numbered")] : []),
     ...(milestones.length ? [untrusted(milestones.map((m, i) => `${i}. ${m}`).join('\n'), "the team's milestones, numbered; [x] is reached, [ ] is planned")] : []),
     ...(requests.length ? [untrusted(requests.map((r, i) => `${i}. ${r}`).join('\n'), 'requests from users and stakeholders, numbered')] : []),
+    ...(releaseNotes ? [untrusted(releaseNotes, "the team's release notes of the versions released in this sprint, newest first, grouped by section")] : []),
     ...(changeLines(seen, changedScreens) ? [untrusted(changeLines(seen, changedScreens), 'what visibly changed on each changed screen, as seen on its before and after picture; write each before and after sentence from this')] : []),
     `${screens}${why}Now create the content of the presentation.`,
   ];
   // The retry below resends the whole request, so all of it can come from the prompt cache.
   const ask = () =>
     model.ask({
-      system: writerSystem(config),
+      system: writerSystem(config, releaseNotes !== ''),
       tool: writerTool(config, changedScreens, availableScreens, roadmapItems.length, requests.length, milestones.length),
       maxTokens: config.model.maxTokens,
       messages,

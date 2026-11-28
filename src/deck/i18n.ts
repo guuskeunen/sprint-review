@@ -67,6 +67,8 @@ const EN = {
   roadmapPlanTitle: 'What we are working on',
   answeredLabel: 'You asked',
   answeredTitle: 'What we did with your requests',
+  releasedOne: 'Released {version}',
+  releasedMany: '{n} releases: {first} → {last}',
 };
 
 export type LabelKey = keyof typeof EN;
@@ -136,6 +138,8 @@ const NL: Labels = {
   roadmapPlanTitle: 'Waar we aan werken',
   answeredLabel: 'Jullie vroegen',
   answeredTitle: 'Wat we met jullie verzoeken deden',
+  releasedOne: 'Versie {version} uitgebracht',
+  releasedMany: '{n} versies: {first} → {last}',
 };
 
 const DE: Labels = {
@@ -202,6 +206,8 @@ const DE: Labels = {
   roadmapPlanTitle: 'Woran wir arbeiten',
   answeredLabel: 'Sie haben gefragt',
   answeredTitle: 'Was wir mit Ihren Wünschen gemacht haben',
+  releasedOne: 'Version {version} veröffentlicht',
+  releasedMany: '{n} Versionen: {first} → {last}',
 };
 
 const FR: Labels = {
@@ -268,6 +274,8 @@ const FR: Labels = {
   roadmapPlanTitle: 'Ce sur quoi nous travaillons',
   answeredLabel: 'Vous avez demandé',
   answeredTitle: 'Ce que nous avons fait de vos demandes',
+  releasedOne: 'Version {version} publiée',
+  releasedMany: '{n} versions : {first} → {last}',
 };
 
 const ES: Labels = {
@@ -334,6 +342,8 @@ const ES: Labels = {
   roadmapPlanTitle: 'En qué estamos trabajando',
   answeredLabel: 'Ustedes pidieron',
   answeredTitle: 'Lo que hicimos con sus peticiones',
+  releasedOne: 'Versión {version} publicada',
+  releasedMany: '{n} versiones: {first} → {last}',
 };
 
 const NAMES: Record<string, string> = { english: 'en', dutch: 'nl', nederlands: 'nl', german: 'de', deutsch: 'de', french: 'fr', 'français': 'fr', spanish: 'es', 'español': 'es' };
@@ -369,4 +379,11 @@ export function longDate(iso: string, language: string): string {
 
 export function shortDate(iso: string, language: string): string {
   return new Intl.DateTimeFormat(localeOf(language), { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
+}
+
+/** The versions a sprint released, as one short line: "Released 0.6.0", or "3 releases: 0.5.1 → 0.6.0". Null when none. */
+export function releasedText(versions: string[] | undefined, t: Labels): string | null {
+  if (!versions?.length) return null;
+  if (versions.length === 1) return fill(t.releasedOne, { version: versions[0]! });
+  return fill(t.releasedMany, { n: versions.length, first: versions[0]!, last: versions.at(-1)! });
 }

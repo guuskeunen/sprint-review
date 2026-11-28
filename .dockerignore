@@ -1,0 +1,9 @@
+node_modules
+dist
+.git
+sprint-reviews
+bench/results
+*.tgz
+*.mcpb
+.env
+.env.*

@@ -179,6 +179,8 @@ Before writing, the model does two things:
 
 After writing, it gets each theme's picture with the slide's text and says whether the picture shows what the slide says. A picture that doesn't is taken off: the slide shows its icon, and `checks.md` says why. A line you wrote in `descriptions` is used as is.
 
+**A close-up of the change.** When the model checks a theme's desktop picture, it also says where on it the change is. If that is one part of the page (a card, a panel, a field), the slide shows that part with some room around it instead of the whole page, which is too small to read on a slide. `checks.md` lists the slides that got one. Phone pictures are one screen already and stay whole. Set `closeUps: false` for whole pictures.
+
 The model answers in the deck's `language`. Its lines are also the pictures' alt text, in the deck and the PowerPoint, so a screen reader says what a screenshot shows.
 
 **A second run pays only for new pictures.** The answers are kept in `picture-memory.json` in the output folder, by the picture's own bytes, the model and the language. Run the same sprint again, or the next sprint with screens that didn't change, and those questions cost nothing. A new picture, model or language is asked again. Commit the file next to your reviews (or keep it in your CI cache) to share it; delete it to start over. It holds only the model's one-line answers, never the pictures.
@@ -187,7 +189,8 @@ What it costs and sends:
 
 - **One small call per screen, one per changed screen (both pictures), and one per theme with a picture**, each only the first time. Each picture is scaled down to 1280 pixels wide (the top of a long page). With Gemini or Claude, a few cents per review.
 - **The screenshots go to your model provider,** with your `mask` applied, so use demo data. With Ollama or LM Studio they stay on your machine; pick a model that reads images (Qwen2.5-VL, Llama 3.2 Vision, Gemma 3).
-- **A model that can't read images** leaves the pictures as they are, with a warning in `checks.md`.
+- **A model that can't read images** leaves the pictures as they are, with a warning in `checks.md`. When the first three questions all fail (a wrong model name, a model without image support), the run stops asking about pictures at once instead of failing every call: one warning says why and points to `sprint-review doctor --live`.
+- **Describing the pictures and comparing before with after run at the same time**, four calls at a time each, so they add seconds, not minutes.
 
 `sprint-review doctor` says whether the check is on and where the pictures go.
 

@@ -91,17 +91,21 @@ Every option is in the [configuration reference](configuration.md).
 ## 3. Check your setup
 
 ```bash
-npx @guuskeunen/sprint-review doctor
+npx @guuskeunen/sprint-review doctor --live
 ```
 
 ```
 ✓ Config read from .
 ✓ Git history readable in .
 ✓ ANTHROPIC_API_KEY is set
+✓ Anthropic accepts the key and knows claude-opus-5-5
+✓ Live check: claude-opus-5-5 answers through the tool (1.2 s, cost <$0.01)
 ✓ Node 22.11.0
 
 All set. Run sprint-review generate.
 ```
+
+`--live` makes one tiny model call (two with screenshots and `screenshots.check`), a fraction of a cent, so a wrong model id or key shows now and not halfway through a run. Run it once after `init` and after you change the model; plain `doctor` makes no model call.
 
 ## 4. Review the draft
 
