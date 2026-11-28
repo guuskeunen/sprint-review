@@ -128,7 +128,7 @@ Turn on Pages first: Settings → Pages → Source: **GitHub Actions**. Pages on
 |---|---|---|
 | `anthropic-api-key` | | Your Anthropic API key, from a secret. Required unless you use OpenAI. |
 | `openai-api-key` | | Your OpenAI API key, for `model.provider: openai`. |
-| `github-token` | `github.token` | Reads pull request titles and descriptions as context, and repositories given as a GitHub URL in the config. `''` turns it off. |
+| `github-token` | `github.token` | Reads pull request titles and descriptions, and the issues they close, as context, and repositories given as a GitHub URL in the config. `''` turns it off. |
 | `config` | auto | Path to the config file. |
 | `since` | | First day of the sprint, `YYYY-MM-DD`. |
 | `until` | today | Last day of the sprint. |
@@ -219,12 +219,13 @@ Create an [incoming webhook](https://api.slack.com/messaging/webhooks), store it
 
 ## Pull request descriptions
 
-In GitHub Actions the action passes the workflow's `GITHUB_TOKEN`, so pull request titles and descriptions are read automatically (see [`github`](configuration.md#github) in the config). Give the job `pull-requests: read` permission if your repository restricts the token:
+In GitHub Actions the action passes the workflow's `GITHUB_TOKEN`, so pull request titles and descriptions are read automatically (see [`github`](configuration.md#github) in the config). Give the job `pull-requests: read` permission if your repository restricts the token, and `issues: read` for the [issues](configuration.md#issues) they close:
 
 ```yaml
 permissions:
   contents: read
   pull-requests: read
+  issues: read
 ```
 
 ## Screenshots taken in CI

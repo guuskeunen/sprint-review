@@ -1,7 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import type { Config, ModelConfig } from '../config.ts';
-import type { ModelAnswer, ModelClient, ModelRequest } from './model.ts';
+import type { ModelAnswer, ModelClient, ModelRequest, Usage } from './model.ts';
 
 /**
  * List prices in US dollars per million tokens, on the provider's own API. A price applies from
@@ -31,13 +31,34 @@ const LIST_PRICES: Record<'anthropic' | 'gemini', Record<string, [from: string, 
 export interface Price {
   input: number;
   output: number;
+  /** Per million input tokens read from the prompt cache, and written to it. */
+  cacheRead: number;
+  cacheWrite: number;
   source: 'list' | 'config';
 }
 
-export interface Call {
+export interface Call extends Usage {
   model: string;
-  input: number;
-  output: number;
+}
+
+/**
+ * What cached input costs, as a share of the input price, unless model.price says. Anthropic
+ * (also on Bedrock): writing 1.25x, reading 0.1x. Amazon Nova: reading 0.25x, writing free.
+ * The OpenAI-compatible services cache on their own and charge nothing to write; their read
+ * discount differs per model, so these are estimates: Gemini 0.25x, OpenAI and Azure 0.1x,
+ * others 0.5x. Set model.price.cacheRead for the exact price.
+ */
+function cacheRates(provider: ModelConfig['provider'], model: string): { read: number; write: number } {
+  if (provider === 'anthropic' || (provider === 'bedrock' && /anthropic\.claude/i.test(model))) return { read: 0.1, write: 1.25 };
+  if (provider === 'bedrock') return { read: 0.25, write: 1 };
+  if (provider === 'gemini') return { read: 0.25, write: 1 };
+  if (provider === 'openai' || provider === 'azure') return { read: 0.1, write: 1 };
+  return { read: 0.5, write: 1 };
+}
+
+function withCacheRates(config: ModelConfig, model: string, input: number, output: number, source: Price['source']): Price {
+  const rate = cacheRates(config.provider, model);
+  return { input, output, cacheRead: config.price?.cacheRead ?? input * rate.read, cacheWrite: config.price?.cacheWrite ?? input * rate.write, source };
 }
 
 export interface Cost {
@@ -49,11 +70,11 @@ export interface Cost {
 
 /** The price of one model on a day: model.price from the config first, then the list prices. */
 export function priceOf(config: ModelConfig, model: string, on: string): Price | null {
-  if (config.price) return { ...config.price, source: 'config' };
+  if (config.price) return withCacheRates(config, model, config.price.input, config.price.output, 'config');
   if (config.provider !== 'anthropic' && config.provider !== 'gemini') return null;
   const rows = LIST_PRICES[config.provider][model.replace(/^models\//, '')] ?? [];
   const row = rows.filter(([from]) => from <= on).at(-1);
-  return row ? { input: row[1], output: row[2], source: 'list' } : null;
+  return row ? withCacheRates(config, model, row[1], row[2], 'list') : null;
 }
 
 /** What the calls of one run cost, each at the price of the model that answered it. */
@@ -62,10 +83,30 @@ export function costOf(calls: Call[], config: ModelConfig, on: string): Cost {
   const unpriced = new Set<string>();
   for (const c of calls) {
     const p = priceOf(config, c.model, on);
-    if (p) usd += (c.input * p.input + c.output * p.output) / 1_000_000;
+    if (p) usd += callUsd(c, p);
     else unpriced.add(c.model);
   }
   return { usd: unpriced.size ? null : usd, unpriced: [...unpriced] };
+}
+
+/** One call in dollars: cached input at its own price, the rest of the input at the input price. */
+function callUsd(c: Call, p: Price): number {
+  const read = c.cacheRead ?? 0;
+  const write = c.cacheWrite ?? 0;
+  const fresh = Math.max(0, c.input - read - write);
+  return (fresh * p.input + read * p.cacheRead + write * p.cacheWrite + c.output * p.output) / 1_000_000;
+}
+
+/** The tokens of all calls together; cacheRead and cacheWrite are part of input. */
+export function totalUsage(calls: Usage[]): Required<Usage> {
+  const sum = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  for (const c of calls) {
+    sum.input += c.input;
+    sum.output += c.output;
+    sum.cacheRead += c.cacheRead ?? 0;
+    sum.cacheWrite += c.cacheWrite ?? 0;
+  }
+  return sum;
 }
 
 /** A model client that writes down every answer's model and tokens, for the cost of the run. */
@@ -75,7 +116,7 @@ export function metered(model: ModelClient, progress?: (message: string) => void
     calls,
     async ask(request: ModelRequest): Promise<ModelAnswer> {
       const answer = await model.ask(progress ? { ...request, progress } : request);
-      calls.push({ model: answer.model, input: answer.usage.input, output: answer.usage.output });
+      calls.push({ model: answer.model, ...answer.usage });
       return answer;
     },
   };
@@ -120,7 +161,7 @@ export function recordCost(config: Config, e: LedgerEntry): { file: string; runs
 export interface Run {
   review: { from: string; until: string };
   models: string[];
-  usage: { input: number; output: number };
+  usage: Usage;
   cost: Cost;
 }
 

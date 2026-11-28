@@ -19,14 +19,36 @@ export interface ModelRequest {
   images?: ModelImage[];
   tool: ToolSpec;
   maxTokens: number;
+  /**
+   * How many of the messages are sent again exactly the same (the writer's retry resends them all).
+   * Providers that cache on request put a cache breakpoint after them; the system prompt always gets one.
+   */
+  cacheMessages?: number;
   /** Told what happens while the answer is on its way: still writing, a retry and why, the fallback. */
   progress?: (message: string) => void;
+}
+
+/**
+ * Tokens of one answer. `input` counts every input token, cached or not, so summing input and
+ * output stays right; cacheRead and cacheWrite say how many of them came from or went into the
+ * provider's prompt cache, and are priced differently.
+ */
+export interface Usage {
+  input: number;
+  output: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+}
+
+/** Usage with the cache counts only when there are any, so an uncached answer looks as before. */
+export function usageOf(input: number, output: number, cacheRead = 0, cacheWrite = 0): Usage {
+  return { input, output, ...(cacheRead ? { cacheRead } : {}), ...(cacheWrite ? { cacheWrite } : {}) };
 }
 
 export interface ModelAnswer {
   toolInput: Record<string, unknown> | null;
   model: string;
-  usage: { input: number; output: number };
+  usage: Usage;
 }
 
 /** What the writer needs from a model. Swap it for a fake in tests, or for another provider. */
@@ -109,12 +131,14 @@ export class AnthropicClient implements ModelClient {
   private readonly model: string;
   private readonly fallback: string | null;
   private readonly fetchImpl: typeof fetch;
+  private readonly cache: boolean;
 
-  constructor(apiKey: string, model: string, fallback: string | null, fetchImpl: typeof fetch = fetch) {
+  constructor(apiKey: string, model: string, fallback: string | null, fetchImpl: typeof fetch = fetch, cache = true) {
     this.apiKey = apiKey;
     this.model = model;
     this.fallback = fallback;
     this.fetchImpl = fetchImpl;
+    this.cache = cache;
     if (!apiKey) throw new ModelError('ANTHROPIC_API_KEY is not set. Create a key at https://console.anthropic.com and set it as an environment variable (in GitHub: a repository secret).');
   }
 
@@ -132,8 +156,8 @@ export class AnthropicClient implements ModelClient {
     const body = JSON.stringify({
       model,
       max_tokens: request.maxTokens,
-      system: withToolInstruction(request),
-      messages: [{ role: 'user', content: [...(request.images ?? []).map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mediaType, data: i.data } })), ...request.messages.map((text) => ({ type: 'text', text }))] }],
+      system: [{ type: 'text', text: withToolInstruction(request), ...(this.cache ? CACHED : {}) }],
+      messages: [{ role: 'user', content: withCacheMark([...(request.images ?? []).map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mediaType, data: i.data } })), ...request.messages.map((text) => ({ type: 'text', text }))], this.cache ? cachedBlock(request) : -1) }],
       // Strict: the arguments always match the schema. Without it, a large answer sometimes came
       // back with a list as broken JSON text.
       tools: [{ ...request.tool, strict: true }],
@@ -198,7 +222,7 @@ export class AnthropicClient implements ModelClient {
         return {
           toolInput: unpackStrings(toolInput),
           model: data.model ?? model,
-          usage: { input: data.usage?.input_tokens ?? 0, output: data.usage?.output_tokens ?? 0 },
+          usage: anthropicUsage(data.usage),
         };
       } catch (e) {
         if (e instanceof ModelError && !/Anthropic API (429|5\d\d)/.test(e.message)) throw e;
@@ -214,6 +238,28 @@ export class AnthropicClient implements ModelClient {
   }
 }
 
+/** An Anthropic cache breakpoint: the prompt up to and including this block is cached for five minutes. */
+const CACHED = { cache_control: { type: 'ephemeral' } };
+
+/**
+ * The content block a cache breakpoint goes on: the last of the messages the request says are
+ * sent again, after any pictures. -1 when none are.
+ */
+export function cachedBlock(request: ModelRequest): number {
+  const n = Math.min(request.cacheMessages ?? 0, request.messages.length);
+  return n > 0 ? (request.images?.length ?? 0) + n - 1 : -1;
+}
+
+function withCacheMark(blocks: Record<string, unknown>[], at: number): Record<string, unknown>[] {
+  return blocks.map((b, i) => (i === at ? { ...b, ...CACHED } : b));
+}
+
+/** Anthropic counts cached input apart from input_tokens; Usage.input holds all of it. */
+function anthropicUsage(u: AnthropicMessage['usage']): Usage {
+  const cacheRead = u?.cache_read_input_tokens ?? 0;
+  const cacheWrite = u?.cache_creation_input_tokens ?? 0;
+  return usageOf((u?.input_tokens ?? 0) + cacheRead + cacheWrite, u?.output_tokens ?? 0, cacheRead, cacheWrite);
+}
 
 /** How an OpenAI-compatible endpoint is called. Presets for known services are in providers.ts. */
 export interface CompatibleOptions {
@@ -357,7 +403,7 @@ export class OpenAIClient implements ModelClient {
         const data = JSON.parse(text) as {
           choices?: { finish_reason?: string; message?: { content?: string | null; tool_calls?: { function?: { name?: string; arguments?: string } }[] } }[];
           model?: string;
-          usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+          usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } };
         };
         const message = data.choices?.[0]?.message;
         const call = message?.tool_calls?.find((t) => t.function?.name === request.tool.name) ?? message?.tool_calls?.[0];
@@ -366,7 +412,9 @@ export class OpenAIClient implements ModelClient {
         // Gemini leaves its thinking out of completion_tokens but bills it as output: total minus prompt has it.
         const prompt = data.usage?.prompt_tokens ?? 0;
         const output = Math.max(data.usage?.completion_tokens ?? 0, (data.usage?.total_tokens ?? 0) - prompt);
-        return { toolInput: unpackStrings(input), model: data.model ?? model, usage: { input: prompt, output } };
+        // Caching here is automatic, by prefix: prompt_tokens includes the cached ones, when the service reports them.
+        const usage = usageOf(prompt, output, data.usage?.prompt_tokens_details?.cached_tokens);
+        return { toolInput: unpackStrings(input), model: data.model ?? model, usage };
       } catch (e) {
         if (e instanceof ModelError && !new RegExp(`${label} API (429|5\\d\\d)`).test(e.message)) throw e;
         if (e instanceof Error && e.name === 'TypeError' && /fetch failed/.test(e.message)) {

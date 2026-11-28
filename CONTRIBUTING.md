@@ -34,6 +34,7 @@ Every file has one obvious home: one folder per area, the entry points at the to
 | `src/index.ts`, `src/cli.ts` | The library's public exports, and the command line. |
 | `src/config.ts`, `src/config-fields.ts`, `src/types.ts` | The config and its defaults, and the readers that check each field; the shapes every area shares. |
 | `src/git/` | What is read from git and GitHub: commits, files, the roadmap, pull request text; a checkout (`history.ts`) or the GitHub API (`remote.ts`). |
+| `src/issues/` | Issues from trackers (GitHub, Linear, Jira): their settings, finding their keys in commits and pull requests, and reading them. |
 | `src/screens/` | Screenshots: their settings, finding them in git or a folder, comparing them, taking them with Playwright. |
 | `src/ai/` | The model: clients and provider presets, cost, the prompts, and every check on what comes back (`writer.ts`). |
 | `src/review/` | The pipeline that puts it together (`generate.ts`), reading the commits of one repository or several (`sprint.ts`), and the check on a stored `review.json`. |
@@ -54,7 +55,7 @@ Keeping it that way:
 - **Tests mirror the code:** a test for `src/<area>/x.ts` goes in `test/<area>/`. Reuse the fakes in `test/helpers.ts` instead of writing new ones.
 - **Keep files short.** Past about 400 lines, see whether a file does more than one job, and split it by job when you change it.
 - **Moves get their own commit,** made with `git mv` and without other changes, so history follows the files.
-- **Areas depend inward:** `surfaces/` and `cli.ts` may use every area, `review/` uses the areas it puts together, and `deck/`, `ai/`, `git/`, `screens/` and `brand/` don't import from `review/` or `surfaces/`.
+- **Areas depend inward:** `surfaces/` and `cli.ts` may use every area, `review/` uses the areas it puts together, and `deck/`, `ai/`, `git/`, `issues/`, `screens/` and `brand/` don't import from `review/` or `surfaces/`.
 
 ## Guidelines
 

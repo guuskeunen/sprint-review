@@ -6,6 +6,9 @@ import type { FontFace } from './brand/fonts.ts';
 import { bool, ConfigError, int, obj, str, strList, strMap } from './config-fields.ts';
 import { screenshots, type ScreenshotConfig } from './screens/settings.ts';
 import { githubUrl } from './git/remote.ts';
+import { issues, type IssuesConfig } from './issues/settings.ts';
+
+export type { IssuesConfig, TrackerConfig } from './issues/settings.ts';
 
 export { ConfigError } from './config-fields.ts';
 export type { ScreenshotConfig, CaptureConfig } from './screens/settings.ts';
@@ -113,6 +116,8 @@ export interface Config {
   revise: boolean;
   /** Pull request titles and descriptions as extra context, from the GitHub API. */
   github: { pullRequests: 'auto' | 'on' | 'off'; repo: string | null };
+  /** The issues commits and pull requests close or mention, as the why behind the work. */
+  issues: IssuesConfig;
   areas: Record<string, Area>;
   screenshots: ScreenshotConfig;
   roadmap: string | null;
@@ -141,6 +146,7 @@ export interface RepoConfig {
 
 export type Provider = ProviderName;
 
+
 export interface ModelConfig {
   provider: Provider;
   name: string;
@@ -154,8 +160,13 @@ export interface ModelConfig {
   maxInputChars: number;
   /** Bedrock: the AWS region. Default AWS_REGION. */
   region: string | null;
-  /** US dollars per million input and output tokens, for the cost of a run. Default: the provider's list price, when known. */
-  price: { input: number; output: number } | null;
+  /**
+   * US dollars per million input and output tokens, for the cost of a run, and optionally for
+   * cached input read and written. Default: the provider's list price, when known.
+   */
+  price: { input: number; output: number; cacheRead?: number; cacheWrite?: number } | null;
+  /** Mark the parts of a prompt that repeat for the provider's prompt cache (Anthropic, Bedrock). Default on. */
+  cache: boolean;
 }
 
 const DEFAULT_FILES = ['sprint-review.config.yml', 'sprint-review.config.yaml', 'sprint-review.config.json'];
@@ -254,6 +265,7 @@ export function normalize(raw: unknown, root: string): Config {
     labels: strMap(r.labels, 'labels'),
     revise: r.revise === undefined ? true : bool(r.revise, 'revise'),
     github: github(r.github),
+    issues: issues(r.issues),
     areas,
     screenshots: screenshots(r.screenshots),
     roadmap: r.roadmap === false ? null : (str(r.roadmap, 'roadmap') ?? 'ROADMAP.md'),
@@ -370,6 +382,11 @@ function modelConfig(model: Record<string, unknown>): ModelConfig {
     const p = obj(model.price, 'model.price');
     if (typeof p.input !== 'number' || typeof p.output !== 'number' || p.input < 0 || p.output < 0) throw new ConfigError('model.price must be { input, output }: US dollars per million tokens, such as { input: 3, output: 15 }.');
     price = { input: p.input, output: p.output };
+    for (const k of ['cacheRead', 'cacheWrite'] as const) {
+      if (p[k] === undefined || p[k] === null) continue;
+      if (typeof p[k] !== 'number' || p[k] < 0) throw new ConfigError(`model.price.${k} must be US dollars per million tokens, such as 0.3.`);
+      price[k] = p[k];
+    }
   }
   return {
     provider,
@@ -381,6 +398,7 @@ function modelConfig(model: Record<string, unknown>): ModelConfig {
     maxInputChars: int(model.maxInputChars, 'model.maxInputChars', local ? 24_000 : 120_000, 4_000, 400_000),
     region,
     price,
+    cache: model.cache === undefined ? true : bool(model.cache, 'model.cache'),
   };
 }
 

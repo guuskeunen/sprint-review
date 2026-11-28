@@ -9,9 +9,25 @@ export interface Commit {
   /** Whether the commit touched product code (see `productPaths` in the config). */
   product: boolean;
   /** The pull request that brought the commit in, when the GitHub API was reachable. */
-  pullRequest?: { number: number; title: string; body: string };
+  pullRequest?: { number: number; title: string; body: string; branch?: string };
+  /** The issues the commit or its pull request closes or mentions, from GitHub, Linear or Jira. */
+  issues?: Issue[];
   /** The repository's name, when the review reads several (repos in the config). */
   repo?: string;
+}
+
+/** An issue from a tracker: what problem the work solved, in the words of whoever asked. */
+export interface Issue {
+  tracker: 'github' | 'linear' | 'jira';
+  /** How the commits name it: #12 or owner/name#12 on GitHub, ENG-123 on Linear and Jira. */
+  key: string;
+  title: string;
+  /** The description, clipped. Empty after the first commit that names the issue, to keep the log short. */
+  body: string;
+  labels: string[];
+  /** GitHub only: how many people reacted and commented, a hint of how much it was asked for. */
+  reactions?: number;
+  comments?: number;
 }
 
 export interface Screenshot {
@@ -119,6 +135,8 @@ export interface StoredPicture {
   image: string;
   /** A short muted loop of the same screen (a data URI, mp4 or webm), played instead of the picture. */
   video?: string;
+  /** What the picture shows, for people who can't see it: the deck's alt text. */
+  about?: string;
 }
 
 export interface ReviewTheme extends Omit<WrittenTheme, 'screen'> {
@@ -135,6 +153,8 @@ export interface ReviewScreen {
   before: string;
   after: string;
   caption: string | null;
+  /** What visibly changed between the pictures, as the model saw it: the after picture's alt text. */
+  about?: string;
   /** The changed area, framed on the after picture while the rest dims. Remove it to show the pictures plain. */
   focus?: Focus;
 }

@@ -15,7 +15,7 @@ inputs:
     required: false
     default: ''
   github-token:
-    description: Token to read pull request titles and descriptions as context, and repositories given as a GitHub URL in the config. Empty string turns it off.
+    description: Token to read pull request titles and descriptions, and the issues they close, as context, and repositories given as a GitHub URL in the config. Empty string turns it off.
     required: false
     default: ${{ github.token }}
   config:

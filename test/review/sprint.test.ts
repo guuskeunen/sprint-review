@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { normalize } from '../../src/config.ts';
-import { fairShare, mergeNewestFirst, readSprint, uniqueHashes, withAllPullRequests } from '../../src/review/sprint.ts';
+import { fairShare, mergeNewestFirst, readSprint, uniqueHashes, withContext } from '../../src/review/sprint.ts';
 import { commitLog } from '../../src/ai/prompt.ts';
 import type { Commit } from '../../src/types.ts';
 import { backendRepo, demoRepo, fakeGitHub } from '../helpers.ts';
@@ -59,9 +59,15 @@ test('several repositories: each with its own settings, marked by name, merged a
   execFileSync('git', ['-C', api, 'remote', 'add', 'origin', 'git@github.com:acme/api.git']);
   const asked: string[] = [];
   const fake = (async (url: string) => (asked.push(String(url)), Response.json([]))) as unknown as typeof fetch;
-  await withAllPullRequests(sprint, { ...config, github: { pullRequests: 'on', repo: null } }, null, fake, () => {});
+  await withContext(sprint, { ...config, github: { pullRequests: 'on', repo: null }, issues: { ...config.issues, max: 0 } }, fake, () => {});
   assert.ok(asked.some((u) => u.includes('/repos/acme/web/')) && asked.some((u) => u.includes('/repos/acme/api/')));
   assert.ok(asked.filter((u) => u.includes('/repos/acme/api/')).every((u) => apiCommits.some((c) => u.includes(`/commits/${c.hash}/`))), 'each commit is looked up in its own repository');
+
+  // A bare #3 is an issue of the commit's own repository.
+  asked.length = 0;
+  const fixing = { ...sprint, commits: sprint.commits.map((c) => ({ ...c, body: 'Fixes #3' })) };
+  await withContext(fixing, { ...config, github: { pullRequests: 'off', repo: null }, issues: { ...config.issues, github: 'on' } }, fake, () => {});
+  assert.ok(asked.includes('https://api.github.com/repos/acme/web/issues/3') && asked.includes('https://api.github.com/repos/acme/api/issues/3'), asked.join('\n'));
 });
 
 test('a repository URL is read through the GitHub API; tags work on one repository only', async () => {

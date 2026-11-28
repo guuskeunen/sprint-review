@@ -2,7 +2,8 @@ import type { Config } from '../config.ts';
 import type { Commit } from '../types.ts';
 import { GitError, History, type Range, type RepoHistory } from '../git/history.ts';
 import { openHistory } from '../git/remote.ts';
-import { githubRepo, withPullRequests } from '../git/github.ts';
+import { githubRepo, githubToken, wantsGithub, withPullRequests } from '../git/github.ts';
+import { withIssues } from '../issues/issues.ts';
 
 /** One repository of the review, with the settings its commits are read with. */
 export interface Source {
@@ -163,14 +164,20 @@ export async function uniqueHashes(commits: Commit[], fullOf: (c: Commit) => str
 }
 
 /**
- * Adds the pull requests, per repository: a GitHub URL names its own repository; a checkout takes
- * github.repo or GITHUB_REPOSITORY when it is the only (or the first) one, else its origin remote.
+ * The commits with the pull requests and issues they came with, when those are on, per
+ * repository: a GitHub URL names its own repository; a checkout takes github.repo or
+ * GITHUB_REPOSITORY when it is the only (or the first) one, else its origin remote. A bare #12
+ * is an issue of the commit's own repository. Never fails a run.
  */
-export async function withAllPullRequests(sprint: Sprint, config: Config, token: string | null, fetchImpl: typeof fetch, step: (m: string) => void): Promise<Commit[]> {
+export async function withContext(sprint: Sprint, config: Config, fetchImpl: typeof fetch, step: (m: string) => void): Promise<Commit[]> {
+  const token = githubToken();
+  const wantPrs = wantsGithub(config.github.pullRequests, token);
+  const wantIssues = wantsGithub(config.issues.github, token);
+  const repos = sprint.sources.map((s, i) => (wantPrs || wantIssues ? githubRepo(s.history, i === 0 ? config.github.repo : null, i === 0 ? process.env : {}) : null));
   let commits = sprint.commits;
   for (const [i, s] of sprint.sources.entries()) {
-    const repo = githubRepo(s.history, i === 0 ? config.github.repo : null, i === 0 ? process.env : {});
-    if (!repo) continue;
+    const repo = repos[i];
+    if (!repo || !wantPrs) continue;
     step(`Reading pull requests from ${repo}`);
     const own = commits.filter((c) => (c.repo ?? null) === s.name);
     const withPrs = await withPullRequests(own, repo, token, fetchImpl);
@@ -178,5 +185,10 @@ export async function withAllPullRequests(sprint: Sprint, config: Config, token:
     commits = commits.map((c) => replaced.get(c) ?? c);
     step(`${withPrs.found} pull request${withPrs.found === 1 ? '' : 's'} found`);
   }
-  return commits;
+  if (config.issues.max === 0) return commits;
+  const repoOf = (c: Commit) => (wantIssues ? (repos[sprint.sources.findIndex((s) => s.name === (c.repo ?? null))] ?? null) : null);
+  const read = await withIssues(commits, config.issues, { githubRepo: wantIssues ? (repos.find(Boolean) ?? null) : null, githubRepoOf: repoOf, githubToken: token, env: process.env, fetch: fetchImpl });
+  for (const note of read.notes) step(note);
+  if (read.found) step(`${read.found} issue${read.found === 1 ? '' : 's'} found`);
+  return read.commits;
 }

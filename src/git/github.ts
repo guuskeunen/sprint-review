@@ -1,7 +1,7 @@
 import type { Commit } from '../types.ts';
 import { GitError, type RepoHistory } from './history.ts';
 
-const API = 'https://api.github.com';
+export const GITHUB_API = 'https://api.github.com';
 const MAX_LOOKUPS = 150;
 const TIMEOUT_MS = 20_000;
 
@@ -51,7 +51,7 @@ export class GitHubApi {
   private async get(path: string, accept: string, missingOk: boolean): Promise<Response | null> {
     let res: Response;
     try {
-      res = await this.fetchImpl(`${API}/repos/${this.repo}${path}`, { headers: githubHeaders(this.token, accept), signal: AbortSignal.timeout(TIMEOUT_MS) });
+      res = await this.fetchImpl(`${GITHUB_API}/repos/${this.repo}${path}`, { headers: githubHeaders(this.token, accept), signal: AbortSignal.timeout(TIMEOUT_MS) });
     } catch (e) {
       const why = (e as Error).name === 'TimeoutError' ? `no answer within ${TIMEOUT_MS / 1000} seconds` : (e as Error).message;
       throw new GitError(this.hide(`Could not reach the GitHub API for ${this.repo}: ${why}`));
@@ -92,6 +92,16 @@ export function githubRepo(history: RepoHistory, configured: string | null, env 
   return history.githubName();
 }
 
+/** The GitHub token from the environment: GITHUB_TOKEN, else GH_TOKEN. */
+export function githubToken(env = process.env): string | null {
+  return env.GITHUB_TOKEN || env.GH_TOKEN || null;
+}
+
+/** Whether an auto, on or off setting reads from GitHub: auto only with a token. */
+export function wantsGithub(setting: 'auto' | 'on' | 'off', token: string | null): boolean {
+  return setting === 'on' || (setting === 'auto' && token !== null);
+}
+
 /**
  * Adds the pull request each commit came in with. A team's PR descriptions often say why a
  * change was made, which a commit subject rarely does. One request per pull request found, at
@@ -105,7 +115,7 @@ export async function withPullRequests(
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ commits: Commit[]; found: number }> {
   const headers = githubHeaders(token);
-  const byNumber = new Map<number, { number: number; title: string; body: string }>();
+  const byNumber = new Map<number, NonNullable<Commit['pullRequest']>>();
   const out: Commit[] = [];
   let lookups = 0;
   let failed = false;
@@ -116,20 +126,21 @@ export async function withPullRequests(
     }
     lookups++;
     try {
-      const res = await fetchImpl(`${API}/repos/${repo}/commits/${c.hash}/pulls`, { headers, signal: AbortSignal.timeout(15_000) });
+      const res = await fetchImpl(`${GITHUB_API}/repos/${repo}/commits/${c.hash}/pulls`, { headers, signal: AbortSignal.timeout(15_000) });
       if (!res.ok) {
         // 401/403/404 mean no access or no such repo: stop asking. Rate limits too.
         if ([401, 403, 404, 422, 429].includes(res.status)) failed = true;
         out.push(c);
         continue;
       }
-      const list = (await res.json()) as { number?: number; title?: string; body?: string | null; merged_at?: string | null }[];
+      const list = (await res.json()) as { number?: number; title?: string; body?: string | null; merged_at?: string | null; head?: { ref?: string } }[];
       // Merged pull requests only: an open one (maybe from a fork) is text anyone could write.
       const pr = Array.isArray(list) ? list.find((p) => p.merged_at) : undefined;
       if (pr && typeof pr.number === 'number' && typeof pr.title === 'string') {
         const seen = byNumber.get(pr.number);
         // The description goes with the first commit of a pull request only, to keep the log short.
-        const entry = seen ? { number: pr.number, title: pr.title, body: '' } : { number: pr.number, title: pr.title, body: pr.body ?? '' };
+        const branch = typeof pr.head?.ref === 'string' ? pr.head.ref : '';
+        const entry = { number: pr.number, title: pr.title, body: seen ? '' : (pr.body ?? ''), ...(branch ? { branch } : {}) };
         byNumber.set(pr.number, entry);
         out.push({ ...c, pullRequest: entry });
       } else {
