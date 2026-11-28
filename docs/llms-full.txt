@@ -702,7 +702,8 @@ A theme's layout (beside its screenshot, a large screenshot, the icon, or a card
 | `mode` | `tools` | `json` asks for JSON matching the schema instead of forcing a tool call. Default `json` for `ollama` and `lmstudio`. |
 | `maxInputChars` | `120000` | How much of the commit log the model gets. `24000` for local models. A longer sprint is fitted to it: a line for every product commit first, then details as far as they fit; `checks.md` counts what was left out. |
 | `region` | `AWS_REGION` | `bedrock` only. |
-| `price` | list price | `{ input, output }`: US dollars per million tokens, for the cost of each run. Built in for Claude on the Anthropic API and for Gemini; set it for Bedrock, Azure, OpenRouter, a gateway, or a model the list doesn't know. |
+| `price` | list price | `{ input, output }`: US dollars per million tokens, for the cost of each run. Built in for Claude on the Anthropic API and for Gemini; set it for Bedrock, Azure, OpenRouter, a gateway, or a model the list doesn't know. Add `cacheRead` and `cacheWrite` for the price of cached input; without them it is estimated from `input` (see [prompt caching](models.md#prompt-caching)). |
+| `cache` | `true` | Mark the parts of each prompt that repeat for the provider's prompt cache (Anthropic and Bedrock), so a repeat costs less. `false` sends no cache marks, for a gateway or an older Bedrock model that rejects them. OpenAI-compatible services cache on their own either way. |
 
 The key always comes from the environment, never from the config, so the config can be committed: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `AZURE_OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `MISTRAL_API_KEY`, or `AWS_BEARER_TOKEN_BEDROCK` (or AWS access keys) for Bedrock. Local models need none.
 
@@ -721,7 +722,7 @@ model:
 | `markdown` | `true` | Also write `review.md`. |
 | `pptx` | `auto` | Also write `deck.pptx`, an editable PowerPoint with speaker notes. `auto` writes it whenever `pptxgenjs` is installed (`npm i -D pptxgenjs`); `true` requires it, `false` turns it off. `--pptx` asks for it for one run. |
 
-Every run also adds a line to `<dir>/costs.csv`: the dates, the models that answered, the tokens and the estimated cost in US dollars. The CLI prints the run's cost and the total so far.
+Every run also adds a line to `<dir>/costs.csv`: the dates, the models that answered, the tokens and the estimated cost in US dollars (input read from or written to the prompt cache priced at its own rate). The CLI prints the run's cost and the total so far.
 
 ---
 
@@ -1635,6 +1636,22 @@ model:
   baseUrl: https://my-gateway.example.com/v1
 ```
 
+## Prompt caching
+
+One run asks the model several times: the writer (and once more if its first answer was unusable), the reader, the rewrite, and one call per screenshot. Where a provider caches prompts, the part that is sent again is billed at a fraction of the input price.
+
+| Provider | How | What is marked |
+|---|---|---|
+| `anthropic` | `cache_control` breakpoints, cached for five minutes | The system prompt (with the tool before it) on every call; on the writer also the end of its messages, the commit log included, since a retry sends exactly the same |
+| `bedrock` | `cachePoint` blocks, in the same places | Only for Claude and Amazon Nova; other models reject them and get none. An application inference profile ARN does not name its model, so it gets none either |
+| OpenAI, Gemini, Azure and the other compatible services | Automatic, by prefix | Nothing to mark: the system prompt always comes first |
+
+The cache only works for a prefix that is long enough (about a thousand tokens or more, by model) and is identical up to the mark. The writer's system prompt and tool clear that; the reader's and the screenshot calls' prompts are short, so they are usually sent uncached at no extra charge. The calls use different tools and system prompts, so they don't share a cache with each other: the saving is on a writer retry, on a fallback to JSON mode, and on running the same range again within five minutes.
+
+The ledger prices cached input apart. Anthropic and Claude on Bedrock: writing to the cache costs 1.25 times the input price, reading 0.1 times. Amazon Nova: reading 0.25 times, writing at the input price. The OpenAI-compatible services charge nothing extra to write; reading is estimated at 0.25 times the input price for Gemini, 0.1 times for OpenAI and Azure and 0.5 times for the others, since it differs per model. Set `model.price.cacheRead` (and `cacheWrite`) for the exact price.
+
+Writing to the cache costs a little more than a plain call, so a run that never repeats a prefix pays slightly more (a quarter extra on the writer's input for Anthropic). Turn it off with `model.cache: false`, also for a gateway or an older Bedrock model that rejects cache marks.
+
 ## Settings for smaller and local models
 
 | Setting | What it does |
@@ -1711,6 +1728,8 @@ Data handling follows **your** agreement with the provider you pick. sprint-revi
 | `bedrock` | Amazon Bedrock in your AWS account and region | Uses your AWS credentials or a Bedrock API key |
 | `openrouter`, `gemini`, `mistral` | That service | |
 | `ollama`, `lmstudio` | A model on your own machine or server | **Nothing leaves your network** |
+
+With Anthropic and Bedrock, sprint-review marks the repeated part of each prompt for the provider's prompt cache, which keeps it for a few minutes for your account only; `model.cache: false` turns that off. The OpenAI-compatible services cache prompts on their own.
 
 ## Keys and secrets
 
@@ -2002,7 +2021,7 @@ await writeOutputs(review, config, 'sprint-reviews/2026-11-16', { pptx: true });
 | `renderPptx(review, options)` | The PowerPoint as a Buffer (needs `pptxgenjs`). |
 | `brandFromPptx(file)` | `{ color, fonts, logo }` from a presentation's theme and master. |
 | `brandFromWebsite(url)`, `withWebsiteBrand(config)` | `{ color, fonts, logo }` from a website; the config with a website in `brand.from` filled in. `render` needs the second first. |
-| `costOf(calls, config.model, date)`, `priceOf(...)`, `recordCost(config, entry)` | What a run cost, the price of a model, and the ledger in `costs.csv`. |
+| `costOf(calls, config.model, date)`, `priceOf(...)`, `recordCost(config, entry)`, `totalUsage(calls)` | What a run cost, the price of a model, the ledger in `costs.csv`, and the tokens of all calls together. A call's `usage` is `{ input, output }`, plus `cacheRead` and `cacheWrite` when the provider's prompt cache was used; those are part of `input`. |
 | `capture(config.screenshots.capture, root)` | Takes today's screenshots (needs Playwright). |
 | `startEditor(file, config, port?)` | Starts the local editor; returns `{ url, close }`. |
 | `withPullRequests(commits, repo, token)` | Adds pull request titles and descriptions. |

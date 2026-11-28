@@ -10,14 +10,14 @@ import { checkPicks, describeChanges, describePictures, type Picture } from '../
 import { NO_MEMORY, pictureMemory, type PictureMemory } from '../ai/picture-memory.ts';
 import { githubRepo, githubToken, wantsGithub, withPullRequests } from '../git/github.ts';
 import { withIssues } from '../issues/issues.ts';
-import type { ModelClient } from '../ai/model.ts';
+import type { ModelClient, Usage } from '../ai/model.ts';
 import { fill, labelsFor, longDate, shortDate } from '../deck/i18n.ts';
 import { renderDeck } from '../deck/render.ts';
 import { validReview } from './review.ts';
 import { renderMarkdown } from '../deck/markdown.ts';
 import { brandFromPptx, type Brand } from '../brand/brand.ts';
 import { isWebsite, withWebsiteBrand } from '../brand/website.ts';
-import { costOf, metered, type Cost } from '../ai/costs.ts';
+import { costOf, metered, totalUsage, type Cost } from '../ai/costs.ts';
 import { lastTime, previousReview } from './previous.ts';
 import { fontFaces } from '../brand/fonts.ts';
 
@@ -37,7 +37,7 @@ export interface Generated {
   review: Review;
   html: string;
   markdown: string;
-  usage: { input: number; output: number };
+  usage: Usage;
   /** The estimated price of the run, each call at the model that answered it. */
   cost: Cost;
   /** The models that answered: the fallback shows up here when it was needed. */
@@ -176,7 +176,7 @@ export async function generate(config: Config, options: GenerateOptions): Promis
   if (unsaved) lookedChecks.push({ kind: 'warning', text: 'Picture answers not kept', reason: unsaved });
   written.checks = [...written.checks, ...lookedChecks];
   // Every call went through the meter: the writer's, the reader's and the ones that looked at pictures.
-  const usage = meter.calls.reduce((sum, c) => ({ input: sum.input + c.input, output: sum.output + c.output }), { input: 0, output: 0 });
+  const usage = totalUsage(meter.calls);
   const cost = costOf(meter.calls, config.model, today());
   const models = [...new Set(meter.calls.map((c) => c.model))];
 

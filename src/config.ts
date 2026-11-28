@@ -151,8 +151,13 @@ export interface ModelConfig {
   maxInputChars: number;
   /** Bedrock: the AWS region. Default AWS_REGION. */
   region: string | null;
-  /** US dollars per million input and output tokens, for the cost of a run. Default: the provider's list price, when known. */
-  price: { input: number; output: number } | null;
+  /**
+   * US dollars per million input and output tokens, for the cost of a run, and optionally for
+   * cached input read and written. Default: the provider's list price, when known.
+   */
+  price: { input: number; output: number; cacheRead?: number; cacheWrite?: number } | null;
+  /** Mark the parts of a prompt that repeat for the provider's prompt cache (Anthropic, Bedrock). Default on. */
+  cache: boolean;
 }
 
 export type ScreenshotConfig =
@@ -472,6 +477,11 @@ function modelConfig(model: Record<string, unknown>): ModelConfig {
     const p = obj(model.price, 'model.price');
     if (typeof p.input !== 'number' || typeof p.output !== 'number' || p.input < 0 || p.output < 0) throw new ConfigError('model.price must be { input, output }: US dollars per million tokens, such as { input: 3, output: 15 }.');
     price = { input: p.input, output: p.output };
+    for (const k of ['cacheRead', 'cacheWrite'] as const) {
+      if (p[k] === undefined || p[k] === null) continue;
+      if (typeof p[k] !== 'number' || p[k] < 0) throw new ConfigError(`model.price.${k} must be US dollars per million tokens, such as 0.3.`);
+      price[k] = p[k];
+    }
   }
   return {
     provider,
@@ -483,6 +493,7 @@ function modelConfig(model: Record<string, unknown>): ModelConfig {
     maxInputChars: int(model.maxInputChars, 'model.maxInputChars', local ? 24_000 : 120_000, 4_000, 400_000),
     region,
     price,
+    cache: model.cache === undefined ? true : bool(model.cache, 'model.cache'),
   };
 }
 

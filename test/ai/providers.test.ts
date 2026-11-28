@@ -116,6 +116,9 @@ test('a smaller input limit cuts what the model reads, and the check log names w
   await generate(config, { model, range: { kind: 'dates', from: '2026-01-01', until: '2099-01-01' } }).catch(() => {});
   const sent = model.requests[0]!.messages[0]!;
   assert.ok(sent.length < 4300, `sent ${sent.length} characters`);
+  const writer = model.requests.find((r) => r.tool.name === 'presentation')!;
+  assert.equal(writer.cacheMessages, writer.messages.length, 'a retry of the writer resends it all, so all of it may be cached');
+  assert.ok(model.requests.filter((r) => r.tool.name !== 'presentation').every((r) => !r.cacheMessages), 'calls whose messages never repeat mark only the system prompt');
 });
 
 test('AWS Signature Version 4 matches the official get-vanilla test vector', () => {
@@ -145,6 +148,59 @@ test('Bedrock: Converse with a forced tool, signed with a key or an API token', 
   assert.equal(bedrockAuth({}).kind, 'none');
   assert.throws(() => clientFor({ provider: 'bedrock', name: 'm', fallback: null }, {}), /AWS credentials/);
   assert.throws(() => clientFor({ provider: 'bedrock', name: 'm', fallback: null }, { AWS_BEARER_TOKEN_BEDROCK: 'tok' }), /region/);
+});
+
+test('Anthropic: the system prompt and the messages that repeat get a cache breakpoint, and cached tokens are read', async () => {
+  const claude = recorder({ model: 'c', content: [{ type: 'tool_use', name: 'presentation', input: {} }], usage: { input_tokens: 100, cache_creation_input_tokens: 3_000, cache_read_input_tokens: 9_000, output_tokens: 50 } });
+  const answer = await new AnthropicClient('k', 'c', null, claude.impl).ask({ ...request, cacheMessages: 1, images: [{ mediaType: 'image/jpeg', data: 'QUJD' }] });
+  const body = claude.calls[0]!.body;
+  assert.deepEqual(body.system[0].cache_control, { type: 'ephemeral' });
+  const parts = body.messages[0].content;
+  assert.deepEqual(parts.map((p: { cache_control?: unknown }) => p.cache_control ?? null), [null, { type: 'ephemeral' }, null], 'after the picture and the first message, not the last');
+  assert.ok(JSON.stringify(body).split('cache_control').length - 1 <= 4, 'at most four breakpoints');
+  assert.deepEqual(answer.usage, { input: 12_100, output: 50, cacheRead: 9_000, cacheWrite: 3_000 });
+
+  // No repeated messages: only the system prompt. Caching off: no marks at all.
+  const plain = recorder({ model: 'c', content: [], usage: {} });
+  await new AnthropicClient('k', 'c', null, plain.impl).ask(request);
+  assert.equal(JSON.stringify(plain.calls[0]!.body).split('cache_control').length - 1, 1);
+  const off = recorder({ model: 'c', content: [], usage: {} });
+  await clientFor({ provider: 'anthropic', name: 'c', fallback: null, cache: false }, { ANTHROPIC_API_KEY: 'k' }, off.impl).ask({ ...request, cacheMessages: 2 });
+  assert.doesNotMatch(JSON.stringify(off.calls[0]!.body), /cache_control/);
+});
+
+test('Bedrock: cache points for Claude and Nova only, after the system prompt and the messages that repeat', async () => {
+  const reply = { output: { message: { content: [{ toolUse: { name: 'presentation', input: {} } }] } }, usage: { inputTokens: 100, outputTokens: 20, cacheReadInputTokens: 5_000, cacheWriteInputTokens: 0 } };
+  for (const id of ['us.anthropic.claude-opus-5-5-v1:0', 'anthropic.claude-sonnet-5-5-v1:0', 'eu.amazon.nova-pro-v1:0']) {
+    const r = recorder(reply);
+    const answer = await new BedrockClient(id, null, { kind: 'token', token: 't' }, 'us-east-1', r.impl).ask({ ...request, cacheMessages: 1 });
+    assert.deepEqual(r.calls[0]!.body.system, [{ text: 'sys\n\nAnswer by calling the presentation tool once, with the complete answer. Write nothing else.' }, { cachePoint: { type: 'default' } }], id);
+    assert.deepEqual(r.calls[0]!.body.messages[0].content, [{ text: 'a' }, { cachePoint: { type: 'default' } }, { text: 'b' }], id);
+    assert.deepEqual(answer.usage, { input: 5_100, output: 20, cacheRead: 5_000 });
+  }
+  // Other models reject a cache point, and so may an application inference profile: none is sent.
+  for (const id of ['meta.llama4-maverick-17b-instruct-v1:0', 'mistral.mistral-large-2407-v1:0', 'arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc']) {
+    const r = recorder(reply);
+    await new BedrockClient(id, null, { kind: 'token', token: 't' }, 'us-east-1', r.impl).ask({ ...request, cacheMessages: 1 });
+    assert.doesNotMatch(JSON.stringify(r.calls[0]!.body), /cachePoint/, id);
+  }
+  const off = recorder(reply);
+  await clientFor({ provider: 'bedrock', name: 'us.anthropic.claude-opus-5-5-v1:0', fallback: null, cache: false }, { AWS_BEARER_TOKEN_BEDROCK: 'tok', AWS_REGION: 'us-east-1' }, off.impl).ask({ ...request, cacheMessages: 1 });
+  assert.doesNotMatch(JSON.stringify(off.calls[0]!.body), /cachePoint/);
+});
+
+test('OpenAI-compatible: the system prompt leads, so the service caches it by prefix; no cache marks are sent', async () => {
+  const r = recorder({ model: 'm', usage: { prompt_tokens: 3_000, completion_tokens: 2, prompt_tokens_details: { cached_tokens: 2_048 } }, choices: [{ message: { tool_calls: [{ function: { name: 'presentation', arguments: '{}' } }] } }] });
+  const answer = await new OpenAIClient('k', 'm', null, r.impl).ask({ ...request, cacheMessages: 2 });
+  assert.equal(r.calls[0]!.body.messages[0].role, 'system');
+  assert.doesNotMatch(JSON.stringify(r.calls[0]!.body), /cache_control|cachePoint/);
+  assert.deepEqual(answer.usage, { input: 3_000, output: 2, cacheRead: 2_048 });
+});
+
+test('model.cache turns caching off; it is on by default', () => {
+  assert.equal(normalize({}, '/tmp').model.cache, true);
+  assert.equal(normalize({ model: { cache: false } }, '/tmp').model.cache, false);
+  assert.throws(() => normalize({ model: { cache: 'no' } }, '/tmp'), /model.cache must be true or false/);
 });
 
 test('every client sends pictures in its own format, before the text', async () => {

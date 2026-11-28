@@ -60,6 +60,8 @@ Data handling follows **your** agreement with the provider you pick. sprint-revi
 | `openrouter`, `gemini`, `mistral` | That service | |
 | `ollama`, `lmstudio` | A model on your own machine or server | **Nothing leaves your network** |
 
+With Anthropic and Bedrock, sprint-review marks the repeated part of each prompt for the provider's prompt cache, which keeps it for a few minutes for your account only; `model.cache: false` turns that off. The OpenAI-compatible services cache prompts on their own.
+
 ## Keys and secrets
 
 - Keys are read from **environment variables only**, never from the config file, so the config can be committed safely.

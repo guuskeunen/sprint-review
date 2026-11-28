@@ -45,14 +45,14 @@ test('no key is a clear error', () => {
 });
 
 test('Claude is asked to call the tool, not forced: current Claude models refuse forced tool use', async () => {
-  const sent: { tool_choice?: unknown; system?: string }[] = [];
+  const sent: { tool_choice?: unknown; system?: { text: string }[] }[] = [];
   const impl = (async (_url: string, init: { body: string }) => {
     sent.push(JSON.parse(init.body));
     return new Response(JSON.stringify(ok('m1').body), { status: 200 });
   }) as unknown as typeof fetch;
   await new AnthropicClient('key', 'claude-opus-5-5', null, impl).ask(request);
   assert.deepEqual(sent[0]!.tool_choice, { type: 'auto' });
-  assert.match(sent[0]!.system!, /calling the presentation tool/);
+  assert.match(sent[0]!.system![0]!.text, /calling the presentation tool/);
 });
 
 test('a list the model sent as JSON text is read as a list', async () => {
