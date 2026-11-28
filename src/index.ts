@@ -1,7 +1,7 @@
 export { loadConfig, normalize, AUDIENCES, ConfigError, type Config, type ScreenshotConfig, type CaptureConfig, type Area } from './config.ts';
 export { generate, render, resolvedBrand, sprintRange, NothingToReview, type Generated, type GenerateOptions } from './review/generate.ts';
 export { History, GitError, type Range } from './git/history.ts';
-export { AnthropicClient, OpenAIClient, extractJson, ModelError, type ModelClient, type ModelRequest, type ModelAnswer, type ToolSpec } from './ai/model.ts';
+export { AnthropicClient, OpenAIClient, extractJson, ModelError, type ModelClient, type ModelRequest, type ModelAnswer, type ToolSpec, type Usage } from './ai/model.ts';
 export { write, parse, clean, WriterError } from './ai/writer.ts';
 export { compareScreens } from './screens/compare.ts';
 export { renderDeck, type RenderOptions } from './deck/render.ts';
@@ -13,7 +13,7 @@ export { writeOutputs, type Written } from './review/output.ts';
 export { renderPptx, PptxError, type PptxOptions } from './deck/pptx.ts';
 export { brandFromPptx, type Brand } from './brand/brand.ts';
 export { brandFromWebsite, withWebsiteBrand } from './brand/website.ts';
-export { costOf, priceOf, metered, recordCost, type Cost, type Call, type Price } from './ai/costs.ts';
+export { costOf, priceOf, metered, recordCost, totalUsage, type Cost, type Call, type Price } from './ai/costs.ts';
 export { capture, CaptureError } from './screens/capture.ts';
 export { startEditor, validReview, type EditorServer } from './surfaces/editor.ts';
 export { withPullRequests, githubRepo } from './git/github.ts';

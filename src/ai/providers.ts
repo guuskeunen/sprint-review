@@ -1,6 +1,6 @@
 import { createHash, createHmac } from 'node:crypto';
 import { isLoopback } from '../config.ts';
-import { AnthropicClient, cutOff, extractJson, unpackStrings, withToolInstruction, ModelError, OpenAIClient, sleep, type CompatibleOptions, type ModelAnswer, type ModelClient, type ModelRequest } from './model.ts';
+import { AnthropicClient, cachedBlock, cutOff, extractJson, unpackStrings, withToolInstruction, ModelError, OpenAIClient, sleep, usageOf, type CompatibleOptions, type ModelAnswer, type ModelClient, type ModelRequest, type Usage } from './model.ts';
 
 export type ProviderName = 'anthropic' | 'openai' | 'openrouter' | 'gemini' | 'mistral' | 'azure' | 'ollama' | 'lmstudio' | 'bedrock';
 
@@ -32,6 +32,8 @@ export interface ClientConfig {
   baseUrl?: string | null;
   mode?: 'tools' | 'json';
   region?: string | null;
+  /** Prompt caching where it is asked for (Anthropic, Bedrock). Default on. */
+  cache?: boolean;
 }
 
 /** The environment variable that holds the key for a provider, for doctor and error messages. */
@@ -47,8 +49,8 @@ export function isLocal(provider: ProviderName): boolean {
 
 /** The client for the configured provider, with its key from the environment. */
 export function clientFor(config: ClientConfig, env: NodeJS.ProcessEnv = process.env, fetchImpl: typeof fetch = fetch): ModelClient {
-  if (config.provider === 'anthropic') return new AnthropicClient(env.ANTHROPIC_API_KEY ?? '', config.name, config.fallback, fetchImpl);
-  if (config.provider === 'bedrock') return new BedrockClient(config.name, config.fallback, bedrockAuth(env), config.region ?? env.AWS_REGION ?? env.AWS_DEFAULT_REGION ?? '', fetchImpl);
+  if (config.provider === 'anthropic') return new AnthropicClient(env.ANTHROPIC_API_KEY ?? '', config.name, config.fallback, fetchImpl, config.cache ?? true);
+  if (config.provider === 'bedrock') return new BedrockClient(config.name, config.fallback, bedrockAuth(env), config.region ?? env.AWS_REGION ?? env.AWS_DEFAULT_REGION ?? '', fetchImpl, config.cache ?? true);
   const preset = PRESETS[config.provider];
   const baseUrl = config.baseUrl ?? (config.provider === 'openai' ? env.OPENAI_BASE_URL : undefined) ?? preset.baseUrl;
   if (!baseUrl) throw new ModelError(`model.baseUrl is required for ${preset.label}: your endpoint, such as https://my-resource.openai.azure.com/openai/v1.`);
@@ -84,13 +86,15 @@ export class BedrockClient implements ModelClient {
   private readonly auth: BedrockAuth;
   private readonly region: string;
   private readonly fetchImpl: typeof fetch;
+  private readonly cache: boolean;
 
-  constructor(model: string, fallback: string | null, auth: BedrockAuth, region: string, fetchImpl: typeof fetch = fetch) {
+  constructor(model: string, fallback: string | null, auth: BedrockAuth, region: string, fetchImpl: typeof fetch = fetch, cache = true) {
     this.model = model;
     this.fallback = fallback;
     this.auth = auth;
     this.region = region;
     this.fetchImpl = fetchImpl;
+    this.cache = cache;
     if (auth.kind === 'none') throw new ModelError('No AWS credentials: set AWS_BEARER_TOKEN_BEDROCK (a Bedrock API key), or AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY.');
     if (!/^[a-z]{2}(-[a-z]+)+-\d$/.test(region)) throw new ModelError('Set the AWS region: AWS_REGION, or model.region in the config (such as us-east-1).');
   }
@@ -107,9 +111,10 @@ export class BedrockClient implements ModelClient {
   private async call(model: string, request: ModelRequest): Promise<ModelAnswer> {
     const host = `bedrock-runtime.${this.region}.amazonaws.com`;
     const path = `/model/${encodeURIComponent(model)}/converse`;
+    const cache = this.cache && bedrockCaches(model);
     const body = JSON.stringify({
-      system: [{ text: withToolInstruction(request) }],
-      messages: [{ role: 'user', content: [...(request.images ?? []).map((i) => ({ image: { format: i.mediaType === 'image/png' ? 'png' : 'jpeg', source: { bytes: i.data } } })), ...request.messages.map((text) => ({ text }))] }],
+      system: [{ text: withToolInstruction(request) }, ...(cache ? [CACHE_POINT] : [])],
+      messages: [{ role: 'user', content: withCachePoint([...(request.images ?? []).map((i) => ({ image: { format: i.mediaType === 'image/png' ? 'png' : 'jpeg', source: { bytes: i.data } } })), ...request.messages.map((text) => ({ text }))], cache ? cachedBlock(request) : -1) }],
       inferenceConfig: { maxTokens: request.maxTokens },
       toolConfig: {
         tools: [{ toolSpec: { name: request.tool.name, description: request.tool.description, inputSchema: { json: request.tool.input_schema } } }],
@@ -136,13 +141,13 @@ export class BedrockClient implements ModelClient {
         const data = JSON.parse(text) as {
           output?: { message?: { content?: { text?: string; toolUse?: { name?: string; input?: unknown } }[] } };
           stopReason?: string;
-          usage?: { inputTokens?: number; outputTokens?: number };
+          usage?: BedrockUsage;
         };
         const content = data.output?.message?.content ?? [];
         const use = content.find((c) => c.toolUse?.name === request.tool.name)?.toolUse;
         const input = use && typeof use.input === 'object' && use.input !== null ? (use.input as Record<string, unknown>) : extractJson(content.map((c) => c.text ?? '').join('\n'));
         if (data.stopReason === 'max_tokens') throw cutOff(request.maxTokens);
-        return { toolInput: unpackStrings(input), model, usage: { input: data.usage?.inputTokens ?? 0, output: data.usage?.outputTokens ?? 0 } };
+        return { toolInput: unpackStrings(input), model, usage: bedrockUsage(data.usage) };
       } catch (e) {
         if (e instanceof ModelError && !/Bedrock API (429|5\d\d)/.test(e.message)) throw e;
         last = e;
@@ -151,6 +156,34 @@ export class BedrockClient implements ModelClient {
     }
     throw last instanceof Error ? last : new ModelError(String(last));
   }
+}
+
+const CACHE_POINT = { cachePoint: { type: 'default' } };
+
+/**
+ * Whether a Bedrock model takes cache points: Claude and Amazon Nova do, the others reject the
+ * request. An application inference profile's ARN doesn't say which model it is, so it gets none.
+ */
+export function bedrockCaches(model: string): boolean {
+  return /anthropic\.claude|amazon\.nova/i.test(model);
+}
+
+function withCachePoint(blocks: Record<string, unknown>[], at: number): Record<string, unknown>[] {
+  return at < 0 ? blocks : [...blocks.slice(0, at + 1), CACHE_POINT, ...blocks.slice(at + 1)];
+}
+
+interface BedrockUsage {
+  inputTokens?: number;
+  outputTokens?: number;
+  cacheReadInputTokens?: number;
+  cacheWriteInputTokens?: number;
+}
+
+/** Bedrock counts cached input apart from inputTokens; Usage.input holds all of it. */
+function bedrockUsage(u: BedrockUsage | undefined): Usage {
+  const cacheRead = u?.cacheReadInputTokens ?? 0;
+  const cacheWrite = u?.cacheWriteInputTokens ?? 0;
+  return usageOf((u?.inputTokens ?? 0) + cacheRead + cacheWrite, u?.outputTokens ?? 0, cacheRead, cacheWrite);
 }
 
 export interface SignInput {
