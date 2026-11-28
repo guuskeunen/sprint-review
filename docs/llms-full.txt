@@ -2456,6 +2456,18 @@ Language models favor a position: many prefer the first of two answers, some the
 
 The report, with both decks and the checks from the next run on, is `bench/results/2026-11-28-judge-anthropic-claude-sonnet-5-5.md`.
 
+**Second run, November 28, 2026, Claude Sonnet 5.5, `--prs`, all three setups, after the also-shipped slide, first-time names and the thin-deck retry** (`-2.md`, $2.88):
+
+| Setup | Against asked directly | Against + PRs pasted |
+|---|---|---|
+| list | 0 wins, 0 ties, 3 losses | 0 wins, 0 ties, 3 losses |
+| budget (same limits for both) | | 0 wins, 0 ties, 3 losses |
+| meeting (15-minute review) | 0 wins, 1 tie, 2 losses | 0 wins, 0 ties, 3 losses |
+
+Coverage went up (3 to 4 out of 5, from 1 to 3) and no deck came out thin, but sprint-review still lost. The `budget` setup is the telling one: with the same limits, the direct answers kept them (no point over 16 words), so the judge compared choice and wording at equal length. Its reasons were about sprint-review's writing: a change described wrongly ("misdescribes the frame-wrap change"), lines too terse to say what changed ("never says what is being checked", "leaves the menu-filter feature unnamed"), and important work put under also shipped. The reader agrees: it stumbled on 11 to 12 sprint-review lines per repository, more than on the direct answers.
+
+So the gap is now the writer itself: with the same model and the same evidence, sprint-review's rules make its lines shorter and vaguer than a plain request does. That's the next thing to fix, and these setups measure it.
+
 ## The picture benchmark
 
 `screenshots.check` lets the model look at the screenshots. `npm run bench -- --pictures` checks that it looks well, on mock screens of the bike-shop app in [`bench/pictures/`](../bench/pictures). The screens are HTML, rendered in Chrome at run time, so no real product's screenshots are kept in the repository.
