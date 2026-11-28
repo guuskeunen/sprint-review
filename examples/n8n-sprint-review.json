@@ -2,11 +2,27 @@
   "name": "Sprint review every other Friday",
   "nodes": [
     {
-      "parameters": { "rule": { "interval": [{ "field": "weeks", "weeksInterval": 2, "triggerAtDay": [5], "triggerAtHour": 15 }] } },
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 2,
+              "triggerAtDay": [
+                5
+              ],
+              "triggerAtHour": 15
+            }
+          ]
+        }
+      },
       "name": "Every other Friday",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [0, 0]
+      "position": [
+        0,
+        0
+      ]
     },
     {
       "parameters": {
@@ -17,29 +33,117 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={ \"repo\": \"https://github.com/acme/shop\", \"since\": \"{{ $now.minus({ days: 13 }).toFormat('yyyy-MM-dd') }}\", \"until\": \"{{ $now.toFormat('yyyy-MM-dd') }}\" }",
-        "options": { "timeout": 600000 }
+        "options": {
+          "timeout": 600000
+        }
       },
       "name": "Make the sprint review",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [240, 0]
+      "position": [
+        240,
+        0
+      ]
     },
     {
       "parameters": {
         "select": "channel",
-        "channelId": { "__rl": true, "mode": "name", "value": "#sprint-review" },
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#sprint-review"
+        },
         "text": "=*{{ $json.review.headline }}*\n{{ $json.review.period }}\n\n{{ $json.review.themes.map(t => '• *' + t.title + '*: ' + (t.effect || '')).join('\\n') }}",
         "otherOptions": {}
       },
       "name": "Post to Slack",
       "type": "n8n-nodes-base.slack",
       "typeVersion": 2.2,
-      "position": [480, 0]
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Sprint review every other Friday\n\nAt the end of each sprint, this asks **sprint-review** for the review of the last 14 days of a GitHub repository and posts the headline and themes to Slack.\n\n**What you get:** the sprint in one sentence and one line per theme, written for business stakeholders. The deck, summary and PowerPoint are linked in the answer (`files`).\n\n**How it works:** sprint-review reads the commits and pull requests, an AI model writes the slides, and code checks every line against the real commits.",
+        "height": 440,
+        "width": 380
+      },
+      "name": "About this workflow",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -420,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Requirements\n\n1. A running **sprint-review server** that n8n can reach: `docker run -p 8080:8080 -e SPRINT_REVIEW_TOKEN=<token> -e GEMINI_API_KEY=<key> sprint-review serve` (see github.com/guuskeunen/sprint-review/blob/main/docs/server.md).\n2. A **Header Auth** credential: name `Authorization`, value `Bearer <token>`.\n3. A **Slack** credential.\n4. For a private repository: `GITHUB_TOKEN` on the server.",
+        "height": 420,
+        "width": 380
+      },
+      "name": "Requirements",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -420,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Setup\n\n- **Make the sprint review:** set the URL to your server and `repo` to your repository, and pick the Header Auth credential.\n- **Post to Slack:** pick your credential and channel.\n- **Every other Friday:** change the day and hour to your sprint's last day.",
+        "height": 220,
+        "width": 420
+      },
+      "name": "Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        200,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Limitations\n\n- A review takes one to three minutes; the request waits up to 10 minutes. On n8n Cloud, add `?wait=false` and poll `GET /reviews/<id>`.\n- The AI model's cost is a few cents a review, billed to the key on the server.\n- Commit text and file names are sent to the model, never code.",
+        "height": 220,
+        "width": 360
+      },
+      "name": "Limitations",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        660,
+        -260
+      ]
     }
   ],
   "connections": {
-    "Every other Friday": { "main": [[{ "node": "Make the sprint review", "type": "main", "index": 0 }]] },
-    "Make the sprint review": { "main": [[{ "node": "Post to Slack", "type": "main", "index": 0 }]] }
+    "Every other Friday": {
+      "main": [
+        [
+          {
+            "node": "Make the sprint review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Make the sprint review": {
+      "main": [
+        [
+          {
+            "node": "Post to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
   },
   "settings": {}
 }
