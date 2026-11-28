@@ -189,3 +189,40 @@ test('screenshots.check is on unless turned off, and must be true or false', asy
   assert.equal((on(true) as { check: boolean }).check, true);
   assert.throws(() => on('yes'), /screenshots.check/);
 });
+
+test('also shipped is checked like a point: it names a sprint commit, product work only, nothing said twice, and logged', () => {
+  const w = parse(
+    {
+      themes: [{ title: 'Timeline', icon: 'users', screen: 'none', value: 'quality', effect: 'One page.', points: [{ text: 'One list', commits: ['abc1234'] }], notes: '' }],
+      also_shipped: [
+        { text: 'Exports keep their order (#12)', commits: ['abc1234'] },
+        { text: 'A change nobody made', commits: ['9999999'] },
+        { text: 'Builds are cached', commits: ['def5678'] },
+        { text: 'One list', commits: ['abc1234'] },
+        { text: 'This line about the export is far too long for a compact list of changes', commits: ['abc1234'] },
+        { text: 'Great news!', commits: ['abc1234'] },
+      ],
+      under_the_hood: [],
+    },
+    commits,
+    [],
+    [],
+    config,
+  );
+  assert.deepEqual(w.alsoShipped, ['Exports keep their order'], 'the ticket number comes out, like on a point');
+  assert.ok(w.checks.some((c) => c.kind === 'dropped' && c.text === 'A change nobody made' && /Names no change/.test(c.reason)));
+  assert.ok(w.checks.some((c) => c.kind === 'moved' && c.text === 'Builds are cached'));
+  assert.deepEqual(w.underTheHood, [{ text: 'Builds are cached', kind: 'maintenance' }], 'work without product code goes under the hood');
+  assert.ok(w.checks.some((c) => c.kind === 'dropped' && c.text === 'One list' && /Already on a slide/.test(c.reason)));
+  assert.ok(w.checks.some((c) => c.kind === 'dropped' && /far too long/.test(c.text)));
+  assert.ok(w.checks.some((c) => c.kind === 'dropped' && c.text === 'Great news!'));
+});
+
+test('also shipped keeps at most limits.alsoShipped lines, and says what it dropped', () => {
+  const lines = ['Exports keep their order', 'Search finds bikes by color', 'Receipts show the branch', 'Prices round to cents'].map((text) => ({ text, commits: ['abc1234'] }));
+  const w = parse({ themes: [], also_shipped: lines, under_the_hood: [] }, commits, [], [], normalize({ limits: { alsoShipped: 2 } }, '/tmp'));
+  assert.deepEqual(w.alsoShipped, ['Exports keep their order', 'Search finds bikes by color']);
+  assert.equal(w.checks.filter((c) => c.kind === 'dropped' && /limits\.alsoShipped/.test(c.reason)).length, 2);
+  assert.equal(normalize({}, '/tmp').limits.alsoShipped, 12);
+  assert.deepEqual(parse({ themes: [], under_the_hood: [] }, commits, [], [], config).alsoShipped, [], 'an answer without the list has none');
+});

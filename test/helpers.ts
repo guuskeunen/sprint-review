@@ -82,18 +82,29 @@ export function backendRepo(): string {
   return dir;
 }
 
+interface FakeOptions {
+  failReader?: boolean;
+  revision?: string;
+  misfit?: string;
+  unchanged?: string;
+  area?: { theme: string; box: { x: number; y: number; w: number; h: number } };
+  thin?: number;
+}
+
 /** A model that answers like a good writer, using the real hashes from the commit log it is sent. */
 export class FakeModel implements ModelClient {
   requests: ModelRequest[] = [];
-  private readonly options: { failReader?: boolean; revision?: string; misfit?: string; unchanged?: string; area?: { theme: string; box: { x: number; y: number; w: number; h: number } } };
+  private readonly options: FakeOptions;
+  private writes = 0;
 
   /**
    * revision: what the writer answers when asked to rewrite a flagged line. Without it the rewrite call fails, as a model outage would.
    * misfit: the theme whose picked picture the model, looking at it, says does not fit.
    * area: the theme whose fitting picture the model finds the change on, in that box.
    * unchanged: the changed screen whose before and after the model, comparing them, says differ only in data.
+   * thin: how many of the writer's first answers are thin: one theme, nothing else shipped, nothing under the hood.
    */
-  constructor(options: { failReader?: boolean; revision?: string; misfit?: string; unchanged?: string; area?: { theme: string; box: { x: number; y: number; w: number; h: number } } } = {}) {
+  constructor(options: FakeOptions = {}) {
     this.options = options;
   }
 
@@ -125,81 +136,88 @@ export class FakeModel implements ModelClient {
     const h = (word: string) => new RegExp(`^([0-9a-f]{7,}) \\S+ [^\\n]*${word}`, 'm').exec(log)?.[1] ?? 'deadbee';
     const screenEnum = ((request.tool.input_schema as any).properties.themes.items.properties.screen.enum as string[]) ?? [];
     const pick = (label: string) => (screenEnum.includes(label) ? label : 'none');
+    const answer = this.full(h, pick);
+    if (this.writes++ < (this.options.thin ?? 0)) return { model: 'fake', usage, toolInput: { ...answer, themes: answer.themes.slice(0, 1), also_shipped: [], under_the_hood: [] } };
+    return { model: 'fake', usage, toolInput: answer };
+  }
+
+  /** The writer's whole answer. */
+  private full(h: (word: string) => string, pick: (label: string) => string) {
     return {
-      model: 'fake',
-      usage,
-      toolInput: {
-        headline: { text: 'The front desk sees a whole customer on one page', commits: [h('timeline')] },
-        questions: ['Which repairs would you still type in by hand?', 'What is missing on the customer page?', 'Is this amazing!'],
-        summary_notes: 'Open with the customer page: it is what the front desk asked for most.',
-        themes: [
-          {
-            title: 'Customer profile',
-            icon: 'users',
-            screen: pick('Customer page (desktop)'),
-            value: 'quality',
-            effect: 'Front desk staff see everything a customer bought or had repaired on one page.',
-            points: [
-              { text: 'Purchases, repairs and services sit in one list with their source', commits: [h('timeline')] },
-              { text: 'Every bike has its own card with the next service', commits: [h('card')] },
-              { text: 'Caches playwright browsers in CI', commits: [h('playwright')] },
-            ],
-            notes: 'Open the customer page for Sarah Mitchell and point at the source labels.',
-          },
-          {
-            title: 'Repair ticket scanning',
-            icon: 'clipboard-list',
-            screen: 'none',
-            value: 'less_manual_work',
-            effect: 'A photo of a handwritten repair ticket becomes a repair, with no retyping.',
-            points: [
-              { text: 'Fields that are hard to read are flagged (#42)', commits: [h('tickets')] },
-              { text: 'This is amazing!', commits: [h('tickets')] },
-            ],
-            notes: 'Show a photo of a ticket, then the repair it became.',
-          },
-          {
-            title: 'Workshop planner',
-            icon: 'calendar',
-            screen: pick('Workshop planner (desktop)'),
-            value: 'faster',
-            effect: 'The planner shows at a glance how many jobs are done and where work is stuck.',
-            points: [
-              { text: 'A bar shows how much of today is done', commits: [h('planner')] },
-              { text: 'Status counts load with less work', commits: [h('planner')] },
-            ],
-            notes: 'Open the planner and point at the progress bar.',
-          },
-          {
-            title: 'Duplicate customers',
-            icon: 'copy',
-            screen: 'none',
-            value: 'less_risk',
-            effect: 'Merged customers stop coming back as duplicates.',
-            points: [{ text: 'A merged customer no longer shows up in duplicate alerts', commits: [h('dedupe')] }],
-            notes: 'Show the compare screen after a merge.',
-          },
-          {
-            title: 'Look and feel',
-            icon: 'palette',
-            screen: pick('Repairs (phone)'),
-            value: 'quality',
-            effect: 'Labels look the same everywhere, and tables work on a phone.',
-            points: [
-              { text: 'Each source has a fixed color', commits: [h('badge')] },
-              { text: 'Tables on a phone scroll sideways', commits: [h('badge')] },
-            ],
-            notes: 'Open the repairs list on a phone and scroll the table.',
-          },
-          { title: 'A theme without points', icon: 'other', screen: 'none', value: 'insight', effect: 'x', points: [{ text: 'Invented', commits: ['0000000'] }], notes: '' },
-        ],
-        under_the_hood: [{ text: 'Vite is up to date', commits: [h('vite')], kind: 'maintenance' }],
-        screen_changes: [
-          { screen: 'Customer page', text: 'Look at the source label on each line and the bike cards on the right.', commits: [h('timeline')] },
-          { screen: 'Workshop planner', text: 'Look at the progress bar and the counts per status.', commits: [h('planner')] },
-          { screen: 'Repairs (phone)', text: 'The table now scrolls sideways instead of squeezing its columns.', commits: [h('badge')] },
-        ],
-      },
+      headline: { text: 'The front desk sees a whole customer on one page', commits: [h('timeline')] },
+      questions: ['Which repairs would you still type in by hand?', 'What is missing on the customer page?', 'Is this amazing!'],
+      summary_notes: 'Open with the customer page: it is what the front desk asked for most.',
+      themes: [
+        {
+          title: 'Customer profile',
+          icon: 'users',
+          screen: pick('Customer page (desktop)'),
+          value: 'quality',
+          effect: 'Front desk staff see everything a customer bought or had repaired on one page.',
+          points: [
+            { text: 'Purchases, repairs and services sit in one list with their source', commits: [h('timeline')] },
+            { text: 'Every bike has its own card with the next service', commits: [h('card')] },
+            { text: 'Caches playwright browsers in CI', commits: [h('playwright')] },
+          ],
+          notes: 'Open the customer page for Sarah Mitchell and point at the source labels.',
+        },
+        {
+          title: 'Repair ticket scanning',
+          icon: 'clipboard-list',
+          screen: 'none',
+          value: 'less_manual_work',
+          effect: 'A photo of a handwritten repair ticket becomes a repair, with no retyping.',
+          points: [
+            { text: 'Fields that are hard to read are flagged (#42)', commits: [h('tickets')] },
+            { text: 'This is amazing!', commits: [h('tickets')] },
+          ],
+          notes: 'Show a photo of a ticket, then the repair it became.',
+        },
+        {
+          title: 'Workshop planner',
+          icon: 'calendar',
+          screen: pick('Workshop planner (desktop)'),
+          value: 'faster',
+          effect: 'The planner shows at a glance how many jobs are done and where work is stuck.',
+          points: [
+            { text: 'A bar shows how much of today is done', commits: [h('planner')] },
+            { text: 'Status counts load with less work', commits: [h('planner')] },
+          ],
+          notes: 'Open the planner and point at the progress bar.',
+        },
+        {
+          title: 'Duplicate customers',
+          icon: 'copy',
+          screen: 'none',
+          value: 'less_risk',
+          effect: 'Merged customers stop coming back as duplicates.',
+          points: [{ text: 'A merged customer no longer shows up in duplicate alerts', commits: [h('dedupe')] }],
+          notes: 'Show the compare screen after a merge.',
+        },
+        {
+          title: 'Look and feel',
+          icon: 'palette',
+          screen: pick('Repairs (phone)'),
+          value: 'quality',
+          effect: 'Labels look the same everywhere, and tables work on a phone.',
+          points: [
+            { text: 'Each source has a fixed color', commits: [h('badge')] },
+            { text: 'Tables on a phone scroll sideways', commits: [h('badge')] },
+          ],
+          notes: 'Open the repairs list on a phone and scroll the table.',
+        },
+        { title: 'A theme without points', icon: 'other', screen: 'none', value: 'insight', effect: 'x', points: [{ text: 'Invented', commits: ['0000000'] }], notes: '' },
+      ],
+      also_shipped: [
+        { text: 'Source labels show on the phone too', commits: [h('badge')] },
+        { text: 'Lines nobody can trace', commits: ['0000000'] },
+      ],
+      under_the_hood: [{ text: 'Vite is up to date', commits: [h('vite')], kind: 'maintenance' }],
+      screen_changes: [
+        { screen: 'Customer page', text: 'Look at the source label on each line and the bike cards on the right.', commits: [h('timeline')] },
+        { screen: 'Workshop planner', text: 'Look at the progress bar and the counts per status.', commits: [h('planner')] },
+        { screen: 'Repairs (phone)', text: 'The table now scrolls sideways instead of squeezing its columns.', commits: [h('badge')] },
+      ],
     };
   }
 }

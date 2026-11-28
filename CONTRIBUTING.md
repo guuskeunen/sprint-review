@@ -36,7 +36,7 @@ Every file has one obvious home: one folder per area, the entry points at the to
 | `src/git/` | What is read from git and GitHub: commits, files, the roadmap, pull request text; a checkout (`history.ts`) or the GitHub API (`remote.ts`). |
 | `src/issues/` | Issues from trackers (GitHub, Linear, Jira): their settings, finding their keys in commits and pull requests, and reading them. |
 | `src/screens/` | Screenshots: their settings, finding them in git or a folder, comparing them, taking them with Playwright. |
-| `src/ai/` | The model: clients and provider presets, cost, the prompts, and every check on what comes back (`writer.ts`). |
+| `src/ai/` | The model: clients and provider presets, cost, the prompts, and every check on what comes back (`answer.ts`, called by `writer.ts`). |
 | `src/review/` | The pipeline that puts it together (`generate.ts`), reading the commits of one repository or several (`sprint.ts`), and the check on a stored `review.json`. |
 | `src/deck/` | The outputs: the slide plan (`plan.ts`, which slides in which order and layout), the HTML deck, Markdown, PowerPoint, colors, labels per language, icons. |
 | `src/brand/` | The brand from a website or a `.pptx` (and the zip reader it needs). |
@@ -59,7 +59,7 @@ Keeping it that way:
 
 ## Guidelines
 
-- **Code checks, the model writes.** Anything that can be checked in code belongs in `src/ai/writer.ts`, not in the prompt.
+- **Code checks, the model writes.** Anything that can be checked in code belongs in `src/ai/answer.ts` or `src/ai/writer.ts`, not in the prompt.
 - **The prompt stays general.** No rules about one particular sprint or product.
 - **The deck stays self-contained.** No outside fonts, scripts or images.
 - **Errors are for people.** Say what went wrong and how to fix it.

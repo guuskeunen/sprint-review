@@ -76,3 +76,17 @@ test("the repository name goes before the subject only when the review reads sev
   assert.equal(commitLog([one]), 'abc1234 2026-11-10 feat: stock per branch\nFiles: api/stock.ts\nWhy.');
   assert.equal(commitLog([{ ...one, repo: 'Backend' }]), 'abc1234 2026-11-10 [Backend] feat: stock per branch\nFiles: api/stock.ts\nWhy.');
 });
+
+test('the writer names a part of the product the first time with what it is, and lists every other change in also shipped', () => {
+  const c = normalize({ product: { name: 'Spoke' } }, '/tmp');
+  const system = writerSystem(c);
+  assert.match(system, /The first time a part appears on a slide, say what it is for them, within the word limits/);
+  assert.match(system, /"the workshop planner, where mechanics see today's bikes", not "the planner"/);
+  assert.match(system, /A comparison says what it compares with/);
+  assert.match(system, /The themes are the few changes that matter most to this audience\. Every other change a user notices goes in also shipped, one short line each, so nothing that shipped is left out/);
+  const tool = writerTool(c, [], []);
+  const schema = tool.input_schema as unknown as { properties: Record<string, { description: string; items: { required: string[] } }>; required: string[] };
+  assert.ok(schema.required.includes('also_shipped'));
+  assert.deepEqual(schema.properties.also_shipped!.items.required, ['text', 'commits'], 'every line cites its commits, like a point');
+  assert.match(schema.properties.also_shipped!.description, /at most 10 words.*at most 12\./);
+});

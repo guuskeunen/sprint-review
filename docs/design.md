@@ -28,10 +28,11 @@ The deck follows rules from presentation research: Apple's keynotes and Human In
 5. **Theme slides**: the biggest themes, one slide each. `deck.density` sets how many: 2, 3 or 4.
 6. **More changes**: the remaining themes as cards, one message each, across the slide's width. Their points go into the speaker notes.
 7. **Before and after**: one slide per changed screen, the change framed. When it is small, one press of → zooms into it (Tversky et al.: animation helps most for moving from overview to detail) and the next moves on.
-8. **Also shipped**: work behind the scenes, with a label per line (security, reliability, speed, maintenance).
-9. **Roadmap**: how many milestones are reached, as a line through the last ones reached and the next ones.
-10. **Numbers**: one big number per idea, at most four.
-11. **Questions**: two or three specific questions for the audience, in place of a bare "Questions?" slide.
+8. **Also changed**: every other change a user notices that didn't become a theme, one short line each (at most `limits.alsoShipped`, 12 by default), so a stakeholder finds their item while the theme slides stay focused. Up to six lines stand in two columns in body text (36 px); more stand in three columns at 24 px, read row by row. Past twelve lines a second slide follows. Each line names its commits, like a point.
+9. **Also shipped**: work behind the scenes, with a label per line (security, reliability, speed, maintenance).
+10. **Roadmap**: how many milestones are reached, as a line through the last ones reached and the next ones.
+11. **Numbers**: one big number per idea, at most four.
+12. **Questions**: two or three specific questions for the audience, in place of a bare "Questions?" slide.
 
 The audience sets the defaults: executives get a brief deck with the numbers right after the headline and no slide about work behind the scenes, the team gets a detailed deck, everyone else a standard one. `deck.density`, `deck.order` and `deck.sections` change that.
 

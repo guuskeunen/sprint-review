@@ -46,6 +46,8 @@ Every case is built into a real git repository with real dates and files (with `
 
 Alongside the score: how many points the checks dropped or rewrote, how many themes there are, and the average words per point.
 
+The front slides are the headline, the themes, the before and after captions and, since November 28, 2026, the *Also changed* slide (every other change a user notices, `alsoShipped` in `review.json`): it's shown to the audience before the work under the hood, so an expected theme found there counts as covered, and plumbing there counts as plumbing in front.
+
 ### Invented numbers
 
 A size of an effect on the front slides (the headline, the themes, the before and after captions) that no source has: "3x faster", "40% fewer steps", "loads in 2 seconds", "€60", "cut by half". The sources are every commit message of the case, its pull requests, its issues, its changelog, and the numbers its screens show. The check runs both ways: a number that is in a source is fine ("reminders after 3, 7 and 14 days" from a commit that says `3/7/14 day schedule`), one that is in none is an invented claim.
@@ -203,6 +205,8 @@ What you get, measured on the same run:
 | Human steps | 1, or 0 when scheduled | 5 to 6 (estimate) |
 
 The report is `bench/results/2026-11-28-compare-anthropic-claude-sonnet-5-5-2.md`.
+
+**After these rounds the writer changed on purpose, so later numbers don't compare on words with these.** A blind judge on real repositories preferred the plain direct ask because it listed more of what shipped: sprint-review caps the themes (`limits.themes`, 6) and the hood (5), and once made a one-theme deck from 31 product commits. And its short lines lost context ("What is the planner?", "Sooner than what?"). Three changes followed: the writer now returns an *also shipped* list with every other change a user notices (checked like points, shown on its own slide and counted as front, see [The score](#the-score)); it names a part of the product the first time it appears ("the workshop planner, where mechanics see today's bikes"); and a thin draft (one theme or none for 8 or more product commits, or nothing under the hood for 5 or more other commits) is asked for once more ([how it works](how-it-works.md#2-the-writer)). The prompt and the scorer both changed, so a score, the themes covered and the words per point from before November 28, 2026 are not comparable with later runs. Run `--compare` again for a new baseline.
 
 ## Compared with asking a model directly
 

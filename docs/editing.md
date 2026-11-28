@@ -14,7 +14,7 @@ Making a review in a terminal opens the deck in your browser right away, with **
 npx @guuskeunen/sprint-review edit sprint-reviews/2026-11-16/review.json
 ```
 
-`--no-edit` opens nothing and starts no editor; neither happens in CI or without a terminal. The editor is a local page in your browser: the content on the left, the live deck on the right. Every change shows in the deck as you type, before you save. Click into a theme and the preview jumps to its slide. Word counts show the same limits the checks use. **Save and rebuild** (or Ctrl/⌘ + S) writes `review.json` and rebuilds `deck.html` next to it (and `deck.pptx`, see [PowerPoint](#powerpoint)). Ctrl+C in the terminal stops the editor.
+`--no-edit` opens nothing and starts no editor; neither happens in CI or without a terminal. The editor is a local page in your browser: the content on the left, the live deck on the right. Every change shows in the deck as you type, before you save. Click into a theme and the preview jumps to its slide. *Also changed* is a list of lines: add, change or remove the changes users notice that didn't become a theme. Word counts show the same limits the checks use. **Save and rebuild** (or Ctrl/⌘ + S) writes `review.json` and rebuilds `deck.html` next to it (and `deck.pptx`, see [PowerPoint](#powerpoint)). Ctrl+C in the terminal stops the editor.
 
 **Open live view** shows the deck on its own in a new window, for a second screen or a call: it follows every edit as you type and the slide you're working on.
 
@@ -46,6 +46,7 @@ Everything on the slides is in `review.json`, next to the deck:
       "screen": null
     }
   ],
+  "alsoShipped": ["Receipts show which branch did the repair"],
   "underTheHood": [{ "text": "Vite is up to date", "kind": "maintenance" }],
   "questions": ["Which repairs would you still type in by hand?"],
   "screens": [],
@@ -58,9 +59,10 @@ What you can change:
 
 | To… | Edit |
 |---|---|
-| Fix a word | Any `headline`, `text`, `title`, `effect` (the slide's title), `points`, `notes` or `questions`. |
+| Fix a word | Any `headline`, `text`, `title`, `effect` (the slide's title), `points`, `notes`, `alsoShipped` or `questions`. |
 | Reorder themes | Move items in `themes`. |
-| Drop a slide | Remove the theme, the screen from `screens`, or empty `underTheHood`. |
+| Drop a slide | Remove the theme, the screen from `screens`, or empty `alsoShipped` or `underTheHood`. |
+| Add a change users notice | A line in `alsoShipped` (the *Also changed* slide; a review without the list has no such slide). |
 | Change an icon | `icon`, see `sprint-review icons`. |
 | Change what a theme brings | `value`: `faster`, `quality`, `less_manual_work`, `less_risk`, `insight`, or `null`. |
 | Remove a theme's picture | Set `screen` to `null`. |

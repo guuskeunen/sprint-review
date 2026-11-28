@@ -4,7 +4,7 @@ import sharp from 'sharp';
 // Types only: erased from the build, so pptxgenjs stays an optional peer.
 type PptxClass = (typeof import('pptxgenjs'))['default'];
 type Slide = ReturnType<InstanceType<PptxClass>['addSlide']>;
-import { coverName, coverPicture, numbers, planDeck, roadmapMoves } from './plan.ts';
+import { ALSO_ROOMY, coverName, coverPicture, numbers, planDeck, roadmapMoves } from './plan.ts';
 import type { DeckConfig } from '../config.ts';
 import { readableOn } from './colors.ts';
 import { imageSize } from './images.ts';
@@ -191,6 +191,23 @@ export async function renderPptx(review: Review, options: PptxOptions = {}): Pro
             s.addShape('roundRect', { x: pic.x + f.x * pic.w, y: pic.y + f.y * pic.h, w: f.w * pic.w, h: f.h * pic.h, fill: { type: 'none' }, line: { color: pal.accent, width: 2.25 }, rectRadius: 0.06 });
           }
         }
+        break;
+      }
+      case 'also': {
+        // Two columns in body text, or three smaller ones when there are many lines, read row by row.
+        const s = newSlide();
+        head(s, t.alsoLabel, t.alsoTitle);
+        const roomy = p.lines.length <= ALSO_ROOMY;
+        const cols = roomy ? 2 : 3;
+        const gap = 0.4;
+        const w = (CW - gap * (cols - 1)) / cols;
+        const rowH = Math.min(roomy ? 1.3 : 0.95, BODY_H / Math.ceil(p.lines.length / cols));
+        p.lines.forEach((text, i) => {
+          const x = X + (i % cols) * (w + gap);
+          const y = BODY_Y + Math.floor(i / cols) * rowH;
+          s.addShape('line', { x, y, w, h: 0, line: { color: pal.line, width: 1 } });
+          s.addText(text, { x, y: y + 0.1, w, h: rowH - 0.15, fontFace: body, fontSize: roomy ? SIZE.body : SIZE.small, color: pal.ink, valign: 'top', margin: 0 });
+        });
         break;
       }
       case 'hood': {
