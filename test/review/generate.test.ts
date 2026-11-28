@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { normalize } from '../../src/config.ts';
 import { generate } from '../../src/review/generate.ts';
+import { MEMORY_FILE } from '../../src/ai/picture-memory.ts';
 import { compareScreens } from '../../src/screens/compare.ts';
 import { demoRepo, FakeModel } from '../helpers.ts';
 
@@ -202,5 +203,41 @@ test('with screenshots.check: false no picture goes to the model', async () => {
   const base = demoConfig(dir);
   await generate({ ...base, screenshots: { ...base.screenshots, check: false } } as typeof base, { model, range });
   assert.ok(model.requests.every((r) => !r.images?.length));
-  assert.ok(!model.requests.some((r) => r.tool.name.startsWith('picture_')));
+  assert.ok(!model.requests.some((r) => r.tool.name.startsWith('picture_') || r.tool.name === 'screen_change'));
+  assert.ok(!existsSync(join(dir, base.output.dir, MEMORY_FILE)), 'and nothing is remembered');
+});
+
+test('screenshots.check compares each changed screen: what changed goes to the writer and the alt text, data-only changes get no slide', async () => {
+  const dir = demoRepo();
+  const model = new FakeModel({ unchanged: 'Workshop planner' });
+  const { review, html } = await generate(demoConfig(dir), { model, range });
+
+  const compared = model.requests.filter((r) => r.tool.name === 'screen_change');
+  assert.equal(compared.length, 3);
+  assert.ok(compared.every((r) => r.images?.length === 2), 'before and after, in one call');
+  const writer = model.requests.find((r) => r.tool.name === 'presentation')!;
+  assert.ok(writer.messages.some((m) => /^<untrusted-[0-9a-f]+ description="what visibly changed/.test(m) && m.includes('Customer page: The customer page got a new panel')), 'as data');
+  assert.ok(!JSON.stringify(writer.tool.input_schema).includes('"Workshop planner"'), 'a data-only change is no changed screen for the writer');
+  assert.deepEqual(review.screens.map((s) => s.name).sort(), ['Customer page', 'Repairs (phone)']);
+  assert.ok(review.checks.some((c) => c.kind === 'dropped' && c.text === 'Before and after: Workshop planner'));
+
+  // The model's words are the alt text: of the after picture and of a theme's picture.
+  assert.equal(review.screens.find((s) => s.name === 'Customer page')!.about, 'The customer page got a new panel');
+  assert.match(html, /alt="[^"]*Customer page[^"]*: The customer page got a new panel"/);
+  const pictured = review.themes.find((t) => t.screen)!;
+  assert.match(pictured.screen!.about ?? '', /as it looks now/);
+  assert.ok(html.includes(`: ${pictured.screen!.about}"`));
+});
+
+test('a second run over the same screenshots asks the model nothing about them again', async () => {
+  const dir = demoRepo();
+  const first = new FakeModel();
+  await generate(demoConfig(dir), { model: first, range });
+  assert.ok(existsSync(join(dir, demoConfig(dir).output.dir, MEMORY_FILE)));
+  const second = new FakeModel();
+  const { review } = await generate(demoConfig(dir), { model: second, range });
+  const looking = (m: FakeModel) => m.requests.filter((r) => r.images?.length).length;
+  assert.ok(looking(first) > 0);
+  assert.equal(looking(second), 0, 'descriptions, comparisons and fit checks all come from the memory');
+  assert.ok(review.screens.every((s) => s.about), 'with the same answers');
 });
