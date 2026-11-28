@@ -1,8 +1,14 @@
 import { isLocal, PROVIDERS, type ProviderName } from './ai/providers.ts';
 import { readFileSync, existsSync } from 'node:fs';
-import { dirname, resolve, extname, join } from 'node:path';
+import { basename, dirname, resolve, extname, join } from 'node:path';
 import YAML from 'yaml';
 import type { FontFace } from './brand/fonts.ts';
+import { bool, ConfigError, int, obj, str, strList, strMap } from './config-fields.ts';
+import { screenshots, type ScreenshotConfig } from './screens/settings.ts';
+import { githubUrl } from './git/remote.ts';
+
+export { ConfigError } from './config-fields.ts';
+export type { ScreenshotConfig, CaptureConfig } from './screens/settings.ts';
 
 /** Who the deck is for. A preset, or your own description. */
 /** The product's name when the config gives none: words for the prompt, never a name on a slide. */
@@ -61,8 +67,14 @@ export interface Area {
 export interface Config {
   /** The folder the config was read from; relative paths resolve against it. */
   root: string;
-  /** The git repository to read. Defaults to the config's folder. */
+  /**
+   * The git repository to read: a folder (resolved, default the config's folder), or a GitHub URL
+   * (https://github.com/owner/name) read through the GitHub API without a clone. With repos, the
+   * first of them: the roadmap, feedback file and screenshots in git come from it.
+   */
   repo: string;
+  /** Several repositories in one review, each commit marked with its repository's name. Empty when only repo is set. */
+  repos: RepoConfig[];
   product: { name: string; description: string };
   organization: string;
   audience: string;
@@ -116,6 +128,17 @@ export interface Config {
   slack: boolean;
 }
 
+/** One repository of a review over several. */
+export interface RepoConfig {
+  /** A folder (resolved) or a GitHub URL, as for repo. */
+  repo: string;
+  /** What the commit log calls it: [Backend]. Default: the folder's or the repository's name. */
+  name: string;
+  /** Its own productPaths and ignore; the top-level ones when not set. */
+  productPaths: string[];
+  ignore: string[];
+}
+
 export type Provider = ProviderName;
 
 export interface ModelConfig {
@@ -135,53 +158,7 @@ export interface ModelConfig {
   price: { input: number; output: number } | null;
 }
 
-export type ScreenshotConfig =
-  | { source: 'none' }
-  | ({ source: 'git'; dir: string } & ScreenCommon)
-  | ({ source: 'folder'; before: string; after: string } & ScreenCommon)
-  | ({ source: 'capture'; capture: CaptureConfig } & ScreenCommon);
-
-interface ScreenCommon {
-  names: Record<string, string>;
-  /** What each picture shows, by screen key: the writer reads this to choose a picture, since it never sees one. */
-  descriptions: Record<string, string>;
-  /** Let the model look at the pictures: describe each one before writing, and check each theme's pick after. Sends the pictures to the model. On unless set to false. */
-  check: boolean;
-  ignore: { left: number; top: number };
-  /** A short clip per screen key (an .mp4 or .webm of a few seconds), shown looping instead of its picture. */
-  videos: Record<string, string>;
-}
-
-export interface CaptureConfig {
-  /**
-   * What to photograph, by screen key: a page, or one element on it (a card, a panel) when a
-   * selector is given. Relative URLs are resolved against baseUrl.
-   */
-  pages: Record<string, { url: string; selector: string | null }>;
-  baseUrl: string | null;
-  devices: ('desktop' | 'phone')[];
-  /** CSS selectors to black out before the picture is taken: a safety net for real data. */
-  mask: string[];
-  /** A Playwright storage state file with a logged-in session. */
-  storageState: string | null;
-  /**
-   * Log in with the app's login form before photographing: field selectors to the names of the
-   * environment variables that hold their values. Nothing expires, unlike a saved session.
-   */
-  login: { url: string; fields: Record<string, string>; submit: string } | null;
-  /** Take today's pictures when a review is made, unless there are some already. Default true. */
-  onReview: boolean;
-  /** Milliseconds to wait after the page has loaded. */
-  wait: number;
-  /** Where the pictures are kept, one folder per day. Keep it between runs (commit it or cache it in CI). */
-  dir: string;
-  /** Also photograph every page in the app's dark mode, for the dark deck. Only useful when the app follows the system's dark mode. */
-  darkMode: boolean;
-}
-
 const DEFAULT_FILES = ['sprint-review.config.yml', 'sprint-review.config.yaml', 'sprint-review.config.json'];
-
-export class ConfigError extends Error {}
 
 /**
  * The config file for a folder: in it, or in a folder above it up to the root of its git
@@ -239,9 +216,13 @@ export function normalize(raw: unknown, root: string): Config {
     };
   }
 
+  const productPaths = strList(r.productPaths, 'productPaths');
+  const ignore = strList(r.ignore, 'ignore');
+  const repos = repoList(r, root, productPaths, ignore);
   return {
     root,
-    repo: resolve(root, str(r.repo, 'repo') ?? '.'),
+    repo: repos[0]?.repo ?? repoLocation(str(r.repo, 'repo') ?? '.', root, 'repo'),
+    repos,
     product: {
       name: str(product.name, 'product.name') ?? UNNAMED_PRODUCT,
       description: str(product.description, 'product.description') ?? '',
@@ -265,8 +246,8 @@ export function normalize(raw: unknown, root: string): Config {
       fontFiles: Object.fromEntries(Object.entries(obj(brand.fontFiles ?? {}, 'brand.fontFiles')).map(([family, v]) => [family, strList(typeof v === 'string' ? [v] : v, `brand.fontFiles.${family}`)])),
     },
     sprint: { days: int(sprint.days, 'sprint.days', 14, 1, 120), branch: str(sprint.branch, 'sprint.branch') ?? null },
-    productPaths: strList(r.productPaths, 'productPaths'),
-    ignore: strList(r.ignore, 'ignore'),
+    productPaths,
+    ignore,
     nonProductTypes: r.nonProductTypes === undefined ? ['ci', 'build', 'test', 'docs', 'chore'] : strList(r.nonProductTypes, 'nonProductTypes').map((t) => t.toLowerCase()),
     replace: strMap(r.replace, 'replace'),
     rules: strList(r.rules, 'rules'),
@@ -295,6 +276,38 @@ export function normalize(raw: unknown, root: string): Config {
   };
 }
 
+/** A GitHub URL as https://github.com/owner/name, else a folder resolved against the config's folder. */
+function repoLocation(value: string, root: string, at: string): string {
+  const url = githubUrl(value);
+  if (url) return url;
+  if (/^[a-z][\w+.-]*:\/\/|^git@/i.test(value)) throw new ConfigError(`${at} must be a folder or a GitHub URL like https://github.com/owner/name, not ${value}. For another host, clone the repository and give its folder.`);
+  return resolve(root, value);
+}
+
+/** repos: a list of { repo, name, productPaths, ignore }, used instead of repo. */
+function repoList(r: Record<string, unknown>, root: string, productPaths: string[], ignore: string[]): RepoConfig[] {
+  if (r.repos === undefined || r.repos === null) return [];
+  if (r.repo !== undefined && r.repo !== null) throw new ConfigError('Set repo or repos, not both: with several repositories, list each one under repos.');
+  if (!Array.isArray(r.repos) || r.repos.length === 0) throw new ConfigError('repos must be a list of repositories, such as - repo: ../backend');
+  const list = r.repos.map((value: unknown, i: number): RepoConfig => {
+    const at = `repos[${i}]`;
+    const e = obj(typeof value === 'string' ? { repo: value } : value, at);
+    const given = str(e.repo, `${at}.repo`);
+    if (!given) throw new ConfigError(`${at}.repo is required: a folder or a GitHub URL.`);
+    const repo = repoLocation(given, root, `${at}.repo`);
+    return {
+      repo,
+      name: str(e.name, `${at}.name`) ?? basename(repo),
+      productPaths: e.productPaths === undefined ? productPaths : strList(e.productPaths, `${at}.productPaths`),
+      ignore: e.ignore === undefined ? ignore : strList(e.ignore, `${at}.ignore`),
+    };
+  });
+  const names = list.map((x) => x.name.toLowerCase());
+  const twice = list.find((x, i) => names.indexOf(x.name.toLowerCase()) !== i);
+  if (twice) throw new ConfigError(`Two repos are called "${twice.name}": give each a name of its own.`);
+  return list;
+}
+
 /** The deck settings when there is no config, such as for a review rendered as a library call. */
 export function defaultDeck(): DeckConfig {
   return deckConfig(undefined, null);
@@ -315,80 +328,6 @@ function deckConfig(value: unknown, audience: Audience | null): DeckConfig {
   for (const k of Object.keys(given)) if (!(SECTIONS as readonly string[]).includes(k)) throw new ConfigError(`deck.sections.${k} is not a section: use ${SECTIONS.join(', ')}.`);
   const sections = Object.fromEntries(SECTIONS.map((k) => [k, given[k] === undefined ? !(executives && k === 'hood') : bool(given[k], `deck.sections.${k}`)])) as Record<Section, boolean>;
   return { density: density as Density, sections, order };
-}
-
-function screenshots(value: unknown): ScreenshotConfig {
-  if (value === undefined || value === null || value === false) return { source: 'none' };
-  const s = obj(value, 'screenshots');
-  const source = str(s.source, 'screenshots.source') ?? (s.dir ? 'git' : s.before ? 'folder' : 'none');
-  const names = strMap(s.names, 'screenshots.names');
-  const descriptions = strMap(s.descriptions, 'screenshots.descriptions');
-  const check = s.check === undefined ? true : bool(s.check, 'screenshots.check');
-  const ig = obj(s.ignore ?? {}, 'screenshots.ignore');
-  const ignore = { left: int(ig.left, 'screenshots.ignore.left', 0, 0, 4000), top: int(ig.top, 'screenshots.ignore.top', 0, 0, 4000) };
-  const videos = strMap(s.videos, 'screenshots.videos');
-  for (const [k, v] of Object.entries(videos)) if (!/\.(mp4|webm)$/i.test(v)) throw new ConfigError(`screenshots.videos.${k} must be an .mp4 or .webm file.`);
-  if (source === 'none') return { source: 'none' };
-  if (source === 'git') {
-    const dir = str(s.dir, 'screenshots.dir');
-    if (!dir) throw new ConfigError('screenshots.dir is required when screenshots.source is git.');
-    return { source: 'git', dir: dir.replace(/\/+$/, ''), names, descriptions, check, ignore, videos };
-  }
-  if (source === 'folder') {
-    const before = str(s.before, 'screenshots.before');
-    const after = str(s.after, 'screenshots.after');
-    if (!before || !after) throw new ConfigError('screenshots.before and screenshots.after are required when screenshots.source is folder.');
-    return { source: 'folder', before, after, names, descriptions, check, ignore, videos };
-  }
-  if (source === 'capture') {
-    const pages: CaptureConfig['pages'] = {};
-    for (const [key, v] of Object.entries(obj(s.pages ?? {}, 'screenshots.pages'))) {
-      if (typeof v === 'string') pages[key] = { url: v, selector: null };
-      else {
-        const page = obj(v, `screenshots.pages.${key}`);
-        const url = str(page.url, `screenshots.pages.${key}.url`);
-        if (!url) throw new ConfigError(`screenshots.pages.${key} needs a url.`);
-        pages[key] = { url, selector: str(page.selector, `screenshots.pages.${key}.selector`) };
-      }
-    }
-    if (!Object.keys(pages).length) throw new ConfigError('screenshots.pages is required when screenshots.source is capture: a screen key per URL.');
-    const devices = s.devices === undefined ? (['desktop'] as ('desktop' | 'phone')[]) : strList(s.devices, 'screenshots.devices');
-    for (const d of devices) if (d !== 'desktop' && d !== 'phone') throw new ConfigError('screenshots.devices can hold desktop and phone.');
-    return {
-      source: 'capture',
-      names,
-      descriptions,
-      check,
-      ignore,
-      videos,
-      capture: {
-        pages,
-        baseUrl: str(s.baseUrl, 'screenshots.baseUrl'),
-        devices: devices as ('desktop' | 'phone')[],
-        mask: strList(s.mask, 'screenshots.mask'),
-        storageState: str(s.storageState, 'screenshots.storageState'),
-        login: s.login === undefined ? null : login(s.login),
-        onReview: s.onReview === undefined ? true : bool(s.onReview, 'screenshots.onReview'),
-        wait: int(s.wait, 'screenshots.wait', 500, 0, 60000),
-        dir: str(s.storage, 'screenshots.storage') ?? '.sprint-review/screenshots',
-        darkMode: s.darkMode === undefined ? false : bool(s.darkMode, 'screenshots.darkMode'),
-      },
-    };
-  }
-  throw new ConfigError(`screenshots.source must be none, git, folder or capture, not "${source}".`);
-}
-
-function login(value: unknown): CaptureConfig['login'] {
-  const l = obj(value, 'screenshots.login');
-  const url = str(l.url, 'screenshots.login.url');
-  const submit = str(l.submit, 'screenshots.login.submit');
-  const fields = strMap(l.fields, 'screenshots.login.fields');
-  if (!url || !submit || !Object.keys(fields).length) throw new ConfigError('screenshots.login needs url, fields and submit.');
-  for (const [selector, name] of Object.entries(fields)) {
-    // The name of a variable, never the value: a password does not belong in a config file.
-    if (!/^[A-Z_][A-Z0-9_]*$/.test(name)) throw new ConfigError(`screenshots.login.fields."${selector}" must name an environment variable (like SCREENSHOT_PASSWORD), not hold the value.`);
-  }
-  return { url, fields, submit };
 }
 
 function themeOf(v: string | null): 'dark' | 'light' {
@@ -443,36 +382,6 @@ function modelConfig(model: Record<string, unknown>): ModelConfig {
     region,
     price,
   };
-}
-
-function obj(v: unknown, at: string): Record<string, unknown> {
-  if (v === null || typeof v !== 'object' || Array.isArray(v)) throw new ConfigError(`${at} must be an object.`);
-  return v as Record<string, unknown>;
-}
-function str(v: unknown, at: string): string | null {
-  if (v === undefined || v === null) return null;
-  if (typeof v !== 'string') throw new ConfigError(`${at} must be text.`);
-  return v.trim() === '' ? null : v.trim();
-}
-function bool(v: unknown, at: string): boolean {
-  if (typeof v !== 'boolean') throw new ConfigError(`${at} must be true or false.`);
-  return v;
-}
-function int(v: unknown, at: string, fallback: number, min: number, max: number): number {
-  if (v === undefined || v === null) return fallback;
-  if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max) throw new ConfigError(`${at} must be a whole number from ${min} to ${max}.`);
-  return v;
-}
-function strList(v: unknown, at: string): string[] {
-  if (v === undefined || v === null) return [];
-  if (!Array.isArray(v) || v.some((x) => typeof x !== 'string')) throw new ConfigError(`${at} must be a list of text.`);
-  return (v as string[]).map((x) => x.trim()).filter(Boolean);
-}
-function strMap(v: unknown, at: string): Record<string, string> {
-  if (v === undefined || v === null) return {};
-  const o = obj(v, at);
-  for (const [k, x] of Object.entries(o)) if (typeof x !== 'string') throw new ConfigError(`${at}.${k} must be text.`);
-  return o as Record<string, string>;
 }
 
 /** localhost, 127.x or ::1: a server on this machine. */

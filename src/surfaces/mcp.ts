@@ -6,8 +6,9 @@ import { configTemplate, findConfigFile, loadConfig, normalize, type Config } fr
 import { configText } from './setup.ts';
 import { withWebsiteBrand } from '../brand/website.ts';
 import { costLine, recordRun } from '../ai/costs.ts';
-import { generate, missedWork, onBranch, rangeFor } from '../review/generate.ts';
-import { History, type Range } from '../git/history.ts';
+import { generate, rangeFor } from '../review/generate.ts';
+import { readSprint } from '../review/sprint.ts';
+import type { Range } from '../git/history.ts';
 import { clientFor, keyEnvFor, type ProviderName } from '../ai/providers.ts';
 import { commitLog } from '../ai/prompt.ts';
 import { writeOutputs } from '../review/output.ts';
@@ -152,12 +153,8 @@ export async function callTool(name: string, a: Args, cwd = process.cwd()): Prom
   }
   if (name === 'preview_sprint_commits') {
     const config = await withWebsiteBrand(configIn(dir));
-    const history = new History(config.repo);
-    const range = onBranch(rangeOf(a, config), config, history);
-    history.assertUsable(range);
-    const commits = history.commits(range, config.productPaths, config.ignore, config.limits.commits, config.nonProductTypes);
-    const missed = missedWork(range, config, history);
-    const read = range.kind === 'dates' ? ` on ${range.at ?? 'HEAD'}` : '';
+    const { range, commits, missed, history } = await readSprint(config, rangeOf(a, config), { token: process.env.GITHUB_TOKEN || process.env.GH_TOKEN || null });
+    const read = range.kind === 'dates' ? ` on ${range.at ?? (history.remote ? 'the default branch' : 'HEAD')}` : '';
     return `${commits.length} commits${read} (${commits.filter((c) => c.product).length} touch product code)${missed ? `\n\nWarning: ${missed}` : ''}\n\n${commitLog(commits).slice(0, 20000)}`;
   }
   if (name === 'render_sprint_review') {

@@ -48,7 +48,8 @@ export function commitLog(commits: Commit[]): string {
 
 /** One commit as the model reads it: in full, or only its first line when the sprint is long. */
 function entry(c: Commit, full: boolean): string {
-  const lines = [`${c.hash} ${c.date} ${c.subject}${c.product ? '' : ' [no product code]'}`];
+  // [Backend] only when the review reads several repositories: a single one's log stays as it was.
+  const lines = [`${c.hash} ${c.date} ${c.repo ? `[${c.repo}] ` : ''}${c.subject}${c.product ? '' : ' [no product code]'}`];
   if (!full) return lines[0]!;
   if (c.files.length) lines.push(`Files: ${c.files.slice(0, FILES_PER_COMMIT).join(', ')}`);
   if (c.body) lines.push(c.body);

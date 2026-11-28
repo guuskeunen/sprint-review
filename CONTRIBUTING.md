@@ -32,11 +32,11 @@ Every file has one obvious home: one folder per area, the entry points at the to
 | Folder | What lives there |
 |---|---|
 | `src/index.ts`, `src/cli.ts` | The library's public exports, and the command line. |
-| `src/config.ts`, `src/types.ts` | The config and its defaults; the shapes every area shares. |
-| `src/git/` | What is read from git and GitHub: commits, files, the roadmap, pull request text. |
-| `src/screens/` | Screenshots: finding them in git or a folder, comparing them, taking them with Playwright. |
+| `src/config.ts`, `src/config-fields.ts`, `src/types.ts` | The config and its defaults, and the readers that check each field; the shapes every area shares. |
+| `src/git/` | What is read from git and GitHub: commits, files, the roadmap, pull request text; a checkout (`history.ts`) or the GitHub API (`remote.ts`). |
+| `src/screens/` | Screenshots: their settings, finding them in git or a folder, comparing them, taking them with Playwright. |
 | `src/ai/` | The model: clients and provider presets, cost, the prompts, and every check on what comes back (`writer.ts`). |
-| `src/review/` | The pipeline that puts it together (`generate.ts`), and the check on a stored `review.json`. |
+| `src/review/` | The pipeline that puts it together (`generate.ts`), reading the commits of one repository or several (`sprint.ts`), and the check on a stored `review.json`. |
 | `src/deck/` | The outputs: the slide plan (`plan.ts`, which slides in which order and layout), the HTML deck, Markdown, PowerPoint, colors, labels per language, icons. |
 | `src/brand/` | The brand from a website or a `.pptx` (and the zip reader it needs). |
 | `src/surfaces/` | The other ways in: the local editor, the MCP server, `doctor`, Slack. |

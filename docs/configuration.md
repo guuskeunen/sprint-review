@@ -80,7 +80,40 @@ output:
 ## Options
 
 ### `repo`
-The git repository to read. Default: the config's folder.
+The git repository to read: a folder, or a GitHub URL. Default: the config's folder.
+
+```yaml
+repo: ../spoke                        # a checkout, relative to the config's folder
+repo: https://github.com/acme/spoke   # or github.com/acme/spoke: no clone needed
+```
+
+A GitHub URL is read through the GitHub REST API: the commits of the range and the names of the files they changed, and the roadmap, feedback file and screenshots in git (`screenshots.source: git`) as they were at the end of the sprint. Nothing is cloned. Set `GITHUB_TOKEN` (or `GH_TOKEN`) to a token with read access to the repository's contents; a public repository works without one, but GitHub then allows 60 requests an hour, and a review takes about one per commit. A date range is read on `sprint.branch`, or on the repository's default branch. Other hosts (GitLab, Bitbucket): clone the repository and give its folder.
+
+Reading through the API takes a request per commit for its file names, for the first 300 commits; later ones have no file list and count as product work. Checks that need a checkout are skipped: a shallow clone, and work on another branch (`origin/develop`) that the checkout lacks.
+
+### `repos`
+Several repositories in one review, such as a backend and a frontend. Use it instead of `repo`, not with it.
+
+```yaml
+productPaths: [src/]                  # for every repository that sets none
+repos:
+  - repo: .
+    name: Web
+  - repo: ../backend
+    name: Backend
+    productPaths: [api/]
+    ignore: ['^docs']
+  - repo: https://github.com/acme/mobile   # a GitHub URL works here too
+```
+
+| Key | Default | Description |
+|---|---|---|
+| `repo` | required | A folder or a GitHub URL, as for [`repo`](#repo). A list item can also be just this text. |
+| `name` | the folder's or the repository's name | What the AI sees before each commit of this repository: `[Backend] feat: stock per branch`. Each name must be different. |
+| `productPaths` | the top-level `productPaths` | This repository's product folders. |
+| `ignore` | the top-level `ignore` | This repository's ignore patterns. |
+
+The commits of all repositories are merged, newest first. [`limits.commits`](#limits) is shared fairly: each repository gets an equal part, and what one doesn't need goes to the others. Pull requests are read per repository: from its GitHub URL, else its `origin` remote (`github.repo` and `GITHUB_REPOSITORY` apply to the first repository only). The roadmap, the feedback file and screenshots in git come from the **first** repository. A range of tags (`--from`, `--to`) works on one repository only, since tags differ per repository; with `repos`, review a range of dates. With a single repository, the commit log the AI reads has no names in it, exactly as before.
 
 ### `product`
 
@@ -200,7 +233,7 @@ Pull request titles and descriptions as extra context: teams often write *why* i
 | Key | Default | Description |
 |---|---|---|
 | `pullRequests` | `auto` | `auto`: when `GITHUB_TOKEN` or `GH_TOKEN` is set (always true in GitHub Actions). `true`: always try. `false`: never. |
-| `repo` | from the environment | `owner/name`. Default: `GITHUB_REPOSITORY`, or the `origin` remote when it points at github.com. |
+| `repo` | from the environment | `owner/name`. Default: `GITHUB_REPOSITORY`, or the `origin` remote when it points at github.com. Not needed when [`repo`](#repo) is a GitHub URL: that repository is used. |
 
 One API request per commit with product code (at most 150). Any failure leaves the commits as they were: it never breaks a run.
 
@@ -274,7 +307,7 @@ A theme's layout (beside its screenshot, a large screenshot, the icon, or a card
 | `themes` | `6` | The most themes. The first ones get a slide each (see [`deck.density`](#deck)), the rest share a slide of cards. |
 | `themeScreens` | `4` | The most theme slides with a screenshot. |
 | `changedScreens` | `4` | The most before and after slides. |
-| `commits` | `3000` | The most commits read, newest first; past it, `checks.md` says the sprint's first days are missing. What the AI reads is fitted to `model.maxInputChars`: a line for every product commit first, then details as far as they fit; `checks.md` counts what was left out. |
+| `commits` | `3000` | The most commits read, newest first (with [`repos`](#repos), shared fairly between them); past it, `checks.md` says the sprint's first days are missing. What the AI reads is fitted to `model.maxInputChars`: a line for every product commit first, then details as far as they fit; `checks.md` counts what was left out. |
 
 ### `model`
 

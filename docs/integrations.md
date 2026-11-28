@@ -82,6 +82,21 @@ npx @guuskeunen/sprint-review --slack --deck-url https://acme.github.io/spoke/re
 
 Or `slack: true` in the config. See [posting to Slack from CI](github-action.md#posting-to-slack).
 
+## Without a clone
+
+A repository on GitHub can be reviewed without checking it out: set its URL as `repo`, and a token that can read it.
+
+```yaml
+# sprint-review.config.yml, in any folder
+repo: https://github.com/acme/spoke
+```
+
+```bash
+GITHUB_TOKEN=$(gh auth token) npx @guuskeunen/sprint-review --dry-run
+```
+
+The commits, their changed file names, the roadmap and the screenshots in git come from the GitHub REST API; the deck and the other outputs are written next to the config as usual. Useful for a server or a scheduled job that makes reviews for many repositories, where a clone per repository is slow. A token needs read access to the repository's contents (a fine-grained token with *Contents: read*, plus *Pull requests: read* for the pull request text); a public repository works without one, rate-limited. Several repositories, local or on GitHub, go in one review with [`repos`](configuration.md#repos).
+
 ## GitLab, Bitbucket, Jenkins…
 
 Anywhere with Node 22 and a git history that reaches back to before the sprint: `npx --yes @guuskeunen/sprint-review generate --json`. A GitLab job is in [`examples/gitlab-ci.yml`](../examples/gitlab-ci.yml).

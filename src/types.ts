@@ -10,6 +10,8 @@ export interface Commit {
   product: boolean;
   /** The pull request that brought the commit in, when the GitHub API was reachable. */
   pullRequest?: { number: number; title: string; body: string };
+  /** The repository's name, when the review reads several (repos in the config). */
+  repo?: string;
 }
 
 export interface Screenshot {

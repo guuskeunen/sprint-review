@@ -4,8 +4,9 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ConfigError, configTemplate, findConfigFile, loadConfig, normalize, type Config } from './config.ts';
-import { generate, missedWork, NothingToReview, onBranch, rangeFor } from './review/generate.ts';
-import { GitError, History, type Range } from './git/history.ts';
+import { generate, NothingToReview, rangeFor } from './review/generate.ts';
+import { readSprint } from './review/sprint.ts';
+import { GitError, type Range } from './git/history.ts';
 import { ModelError } from './ai/model.ts';
 import { clientFor } from './ai/providers.ts';
 import { writeOutputs } from './review/output.ts';
@@ -144,7 +145,7 @@ async function run(flags: Flags): Promise<number> {
   const range = rangeFrom(flags, config);
   const quiet = flags.quiet || flags.json;
 
-  if (flags['dry-run']) return dryRun(config, range);
+  if (flags['dry-run']) return await dryRun(config, range);
 
   const model = clientFor(config.model);
   if (!quiet) out(`${orange('●')} ${bold('sprint-review')} ${dim(`v${pkg.version}`)}\n`);
@@ -201,17 +202,15 @@ async function run(flags: Flags): Promise<number> {
   return 0;
 }
 
-function dryRun(config: Config, asked: Range): number {
-  const history = new History(config.repo);
-  const range = onBranch(asked, config, history);
-  history.assertUsable(range);
-  const missed = missedWork(range, config, history);
-  const commits = history.commits(range, config.productPaths, config.ignore, config.limits.commits, config.nonProductTypes);
+async function dryRun(config: Config, asked: Range): Promise<number> {
+  // Through the GitHub API for a repository URL: reading commits sends nothing to a model.
+  const { range, missed, commits, sources } = await readSprint(config, asked, { token: process.env.GITHUB_TOKEN || process.env.GH_TOKEN || null });
   const prompt = writerSystem(config);
   const log = fitLog(commits, config.model.maxInputChars).log;
   const tokens = Math.round((prompt.length + log.length) / 3.5) + 3000;
   out(`${bold('Dry run')} ${dim('nothing is sent')}\n`);
-  out(`${bold('Range')}     ${range.kind === 'dates' ? `${range.from} to ${range.until} on ${range.at ?? 'HEAD'}` : `${range.from}..${range.to}`}`);
+  out(`${bold('Range')}     ${range.kind === 'dates' ? `${range.from} to ${range.until} on ${range.at ?? (sources[0]!.history.remote ? 'the default branch' : 'HEAD')}` : `${range.from}..${range.to}`}`);
+  if (sources.length > 1 || sources[0]!.history.remote) out(`${bold('Repos')}     ${sources.map((s) => (s.name ? `${s.name} (${s.history.label})` : s.history.label)).join(', ')}`);
   if (missed) out(`${orange('Warning')}   ${missed}`);
   out(`${bold('Commits')}   ${commits.length} (${commits.filter((x) => x.product).length} touch product code)`);
   out(`${bold('Model')}     ${config.model.name} ${dim(`via ${config.model.provider}`)}${config.model.fallback ? dim(` (fallback ${config.model.fallback})`) : ''}`);
@@ -226,7 +225,7 @@ function dryRun(config: Config, asked: Range): number {
   const past = pastCosts(config);
   if (past.length) out(`${bold('Last runs')} ${past.map((usd) => dollars(usd)).join(', ')} ${dim(`(${shown(resolve(config.root, config.output.dir, 'costs.csv'))})`)}`);
   out('');
-  for (const cm of commits.slice(0, 40)) out(`  ${dim(cm.hash)} ${cm.subject}${cm.product ? '' : dim(' [no product code]')}`);
+  for (const cm of commits.slice(0, 40)) out(`  ${dim(cm.hash)} ${cm.repo ? dim(`[${cm.repo}] `) : ''}${cm.subject}${cm.product ? '' : dim(' [no product code]')}`);
   if (commits.length > 40) out(dim(`  … and ${commits.length - 40} more`));
   return 0;
 }

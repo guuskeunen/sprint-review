@@ -17,9 +17,14 @@ A one-page answer for whoever has to approve sprint-review: what it reads, what 
 | Screenshot pictures | Pixels, compared locally; also sent to the model, unless `screenshots.check: false` | When `screenshots` is set |
 | Your pages (capture) | Screenshots of the URLs you list, in a local browser | Only with `screenshots.source: capture` |
 | The GitHub API | Title and description of the pull request behind each commit | Only when `GITHUB_TOKEN` or `GH_TOKEN` is set (always in GitHub Actions), and `github.pullRequests` isn't `false` |
+| The GitHub API, for a repository URL | Instead of a checkout: the same commit text and changed file names, and the roadmap, feedback file and screenshot files in git | Only when `repo` (or an entry of `repos`) is a GitHub URL |
 | A usage file | The numbers you put in it | When `usage` is set |
 
 It needs **read access** to the repository only. It writes nothing to git and never pushes.
+
+### A repository read through the GitHub API
+
+With a GitHub URL as `repo`, there is no checkout: it reads the repository with `GET` requests to `api.github.com` only. The token comes from `GITHUB_TOKEN` or `GH_TOKEN` and needs read access to the repository's **contents** (a fine-grained token with *Contents: read*; add *Pull requests: read* for the pull request text; for a classic token, `repo` for a private repository, none for a public one). The token goes only in the `Authorization` header to `api.github.com`, never in a URL, a log line or an error message. GitHub's answer about a commit includes its diff; only the file names are kept, and the diff is dropped right away, so the same commit text and file names go to the model as from a checkout. File contents are read for the roadmap, the feedback file and the screenshots, as from a checkout. Every request has a timeout, and listings stop at a hard cap (30 pages of commits, 300 commits with file names).
 
 ## What it sends, and where
 

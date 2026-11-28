@@ -14,11 +14,44 @@ export type Range =
 
 const MAX_BODY = 600;
 
-export class History {
+type Awaitable<T> = T | Promise<T>;
+
+/**
+ * What a review reads from a repository: a local checkout (History) or a repository on GitHub read
+ * through its API (GitHubHistory). Callers await every answer, so either kind works.
+ */
+export interface RepoHistory {
+  /** True when the repository is read through the GitHub API: there is no checkout to run git in. */
+  readonly remote: boolean;
+  /** The folder or owner/name, for messages. */
+  readonly label: string;
+  assertUsable(range?: Range): Awaitable<void>;
+  commits(range: Range, productPaths: string[], ignore: string[], max: number, nonProductTypes?: string[]): Awaitable<Commit[]>;
+  ends(range: Range): Awaitable<{ start: string | null; end: string | null }>;
+  changedPaths(range: Range, dir: string): Awaitable<string[]>;
+  oldestInRange(range: Range, path: string): Awaitable<Buffer | null>;
+  listFiles(revision: string, dir: string): Awaitable<string[]>;
+  show(revision: string, path: string): Awaitable<Buffer | null>;
+  milestones(end: string | null, file: string | null): Awaitable<Milestone[]>;
+  requests(end: string | null, file: string | null): Awaitable<string[]>;
+  /** The day of a commit (its committer date), '' when unknown. */
+  dayOf(revision: string): Awaitable<string>;
+  /** The full hash of a commit's short hash, or the short hash when it can't be found. */
+  fullHash(hash: string): Awaitable<string>;
+  /** owner/name on GitHub, when the repository is there. */
+  githubName(): string | null;
+}
+
+export class History implements RepoHistory {
+  readonly remote = false;
   private readonly repo: string;
 
   constructor(repo: string) {
     this.repo = repo;
+  }
+
+  get label(): string {
+    return this.repo;
   }
 
   git(args: string[], allowFail = false): string {
@@ -45,6 +78,7 @@ export class History {
    * (a shallow clone) after the range starts. A shallow clone that reaches back far enough is fine.
    */
   assertUsable(range?: Range): void {
+    if (/^(https?:\/\/)?(www\.)?github\.com\//i.test(this.repo)) throw new GitError(`${this.repo} is a GitHub URL, not a folder: read it with openHistory or GitHubHistory.`);
     try {
       this.git(['rev-parse', '--git-dir']);
       if (!this.git(['rev-parse', '--verify', '--quiet', 'HEAD'], true).trim()) throw new GitError(`${this.repo} has no commits yet: there is nothing to review.`);
@@ -77,17 +111,10 @@ export class History {
     for (const record of this.git(args).split('\x1d')) {
       const [meta = '', names = ''] = record.split('\x1e');
       const parts = meta.trim().split('\x1f');
-      const subject = (parts[2] ?? '').trim();
-      if (parts.length < 3 || subject === '' || patterns.some((p) => p.test(subject))) continue;
+      if (parts.length < 3) continue;
       const files = names.split('\n').map((n) => n.trim()).filter(Boolean);
-      commits.push({
-        hash: parts[0]!,
-        date: parts[1]!,
-        subject,
-        body: clip(withoutTrailers(parts[3] ?? '')),
-        files,
-        product: touchesProduct(files, productPaths) && !nonProductTypes.includes(commitType(subject) ?? ''),
-      });
+      const commit = commitOf({ hash: parts[0]!, date: parts[1]!, subject: parts[2] ?? '', body: parts[3] ?? '', files }, patterns, productPaths, nonProductTypes);
+      if (commit) commits.push(commit);
     }
     return commits;
   }
@@ -159,13 +186,20 @@ export class History {
   /** The requests in the feedback file at the end of the range: every list item, without checkboxes. */
   requests(end: string | null, file: string | null): string[] {
     if (!end || !file) return [];
-    const text = this.show(end, file)?.toString('utf8') ?? '';
-    return text
-      .split(/\r?\n/)
-      .map((l) => /^\s*[-*]\s+(?:\[[ xX]\]\s+)?(.+?)\s*$/.exec(l)?.[1])
-      .filter((x): x is string => !!x)
-      .slice(0, 40)
-      .map((x) => x.slice(0, 200));
+    return parseRequests(this.show(end, file)?.toString('utf8') ?? '');
+  }
+
+  dayOf(revision: string): string {
+    return this.git(['show', '-s', '--format=%cs', revision], true).trim();
+  }
+
+  fullHash(hash: string): string {
+    return this.resolve(hash) ?? hash;
+  }
+
+  /** owner/name from the origin remote, when it points at github.com. */
+  githubName(): string | null {
+    return githubNameOf(this.git(['remote', 'get-url', 'origin'], true).trim());
   }
 
   private revisionAt(moment: string, at = 'HEAD'): string | null {
@@ -215,6 +249,36 @@ export function withoutTrailers(body: string): string {
     .filter((line) => !/^\s*[\w-]+-by:/i.test(line) && !line.includes('Generated with') && !/^\s*[\w-]+-Session:/i.test(line))
     .join('\n')
     .trim();
+}
+
+/** A commit as every reader gives it, or null when its subject is empty or matches an ignore pattern. */
+export function commitOf(raw: { hash: string; date: string; subject: string; body: string; files: string[] }, ignore: RegExp[], productPaths: string[], nonProductTypes: string[]): Commit | null {
+  const subject = raw.subject.trim();
+  if (subject === '' || ignore.some((p) => p.test(subject))) return null;
+  return {
+    hash: raw.hash,
+    date: raw.date,
+    subject,
+    body: clip(withoutTrailers(raw.body)),
+    files: raw.files,
+    product: touchesProduct(raw.files, productPaths) && !nonProductTypes.includes(commitType(subject) ?? ''),
+  };
+}
+
+/** owner/name from a GitHub remote URL (https or ssh), or null. */
+export function githubNameOf(url: string): string | null {
+  const m = url.match(/github\.com[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/);
+  return m ? `${m[1]}/${m[2]}` : null;
+}
+
+/** The requests in a feedback file: every list item, without checkboxes. */
+export function parseRequests(text: string): string[] {
+  return text
+    .split(/\r?\n/)
+    .map((l) => /^\s*[-*]\s+(?:\[[ xX]\]\s+)?(.+?)\s*$/.exec(l)?.[1])
+    .filter((x): x is string => !!x)
+    .slice(0, 40)
+    .map((x) => x.slice(0, 200));
 }
 
 function clip(text: string): string {

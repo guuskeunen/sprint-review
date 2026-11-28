@@ -1,16 +1,95 @@
 import type { Commit } from '../types.ts';
-import type { History } from './history.ts';
+import { GitError, type RepoHistory } from './history.ts';
 
 const API = 'https://api.github.com';
 const MAX_LOOKUPS = 150;
+const TIMEOUT_MS = 20_000;
 
-/** owner/name from GITHUB_REPOSITORY, or from the origin remote when it points at github.com. */
-export function githubRepo(history: History, configured: string | null, env = process.env): string | null {
+/** The headers of every GitHub API request; the token only goes in the authorization header. */
+export function githubHeaders(token: string | null, accept = 'application/vnd.github+json'): Record<string, string> {
+  const headers: Record<string, string> = { accept, 'x-github-api-version': '2022-11-28', 'user-agent': 'sprint-review' };
+  if (token) headers.authorization = `Bearer ${token}`;
+  return headers;
+}
+
+/**
+ * Reads one repository through the GitHub REST API. Every request has a timeout; a failure becomes
+ * a GitError that says what to do, and never holds the token.
+ */
+export class GitHubApi {
+  readonly repo: string;
+  private readonly token: string | null;
+  private readonly fetchImpl: typeof fetch;
+
+  /** repo: owner/name. */
+  constructor(repo: string, token: string | null, fetchImpl: typeof fetch = fetch) {
+    this.repo = repo;
+    this.token = token;
+    this.fetchImpl = fetchImpl;
+  }
+
+  /** A JSON answer, null when the thing asked for does not exist (404, or 422 for an unknown commit). */
+  async json<T>(path: string, missingOk = true): Promise<T | null> {
+    const res = await this.get(path, 'application/vnd.github+json', missingOk);
+    return res ? ((await res.json()) as T) : null;
+  }
+
+  /** Plain text, such as a commit's hash. */
+  async text(path: string, accept: string): Promise<string | null> {
+    const res = await this.get(path, accept, true);
+    return res ? (await res.text()).trim() : null;
+  }
+
+  /** A file's bytes; null when it does not exist or is empty. */
+  async bytes(path: string): Promise<Buffer | null> {
+    const res = await this.get(path, 'application/vnd.github.raw+json', true);
+    if (!res) return null;
+    const data = Buffer.from(await res.arrayBuffer());
+    return data.length ? data : null;
+  }
+
+  private async get(path: string, accept: string, missingOk: boolean): Promise<Response | null> {
+    let res: Response;
+    try {
+      res = await this.fetchImpl(`${API}/repos/${this.repo}${path}`, { headers: githubHeaders(this.token, accept), signal: AbortSignal.timeout(TIMEOUT_MS) });
+    } catch (e) {
+      const why = (e as Error).name === 'TimeoutError' ? `no answer within ${TIMEOUT_MS / 1000} seconds` : (e as Error).message;
+      throw new GitError(this.hide(`Could not reach the GitHub API for ${this.repo}: ${why}`));
+    }
+    if (res.ok) return res;
+    if (missingOk && (res.status === 404 || res.status === 422)) return null;
+    throw new GitError(this.hide(this.failure(res)));
+  }
+
+  private failure(res: Response): string {
+    const limited = res.status === 429 || (res.status === 403 && res.headers.get('x-ratelimit-remaining') === '0');
+    if (limited) {
+      const reset = Number(res.headers.get('x-ratelimit-reset'));
+      const when = reset ? ` It resets at ${new Date(reset * 1000).toISOString().slice(11, 16)} UTC.` : '';
+      return `The GitHub API rate limit is used up for ${this.repo}.${when}${this.token ? '' : ' Set GITHUB_TOKEN (or GH_TOKEN) for a higher limit.'}`;
+    }
+    if (res.status === 401) return `GitHub rejected the token for ${this.repo} (401). Check GITHUB_TOKEN or GH_TOKEN.`;
+    if (res.status === 404) return `${this.repo}: repo not found on GitHub, or the token lacks access to it. ${this.token ? 'Give the token read access to its contents.' : 'For a private repository, set GITHUB_TOKEN (or GH_TOKEN) to a token that can read it.'}`;
+    if (res.status === 403) return `GitHub refused access to ${this.repo} (403). The token needs read access to the repository's contents.`;
+    return `The GitHub API answered ${res.status} for ${this.repo}. Try again later.`;
+  }
+
+  /** A message never holds the token, whatever an error carried. */
+  private hide(message: string): string {
+    return this.token ? message.split(this.token).join('***') : message;
+  }
+}
+
+/**
+ * owner/name for the pull requests: a repository read from GitHub is that repository; a checkout
+ * takes github.repo from the config, then GITHUB_REPOSITORY, then its origin remote when that
+ * points at github.com.
+ */
+export function githubRepo(history: RepoHistory, configured: string | null, env = process.env): string | null {
+  if (history.remote) return history.githubName();
   if (configured) return configured;
   if (env.GITHUB_REPOSITORY) return env.GITHUB_REPOSITORY;
-  const url = history.git(['remote', 'get-url', 'origin'], true).trim();
-  const m = url.match(/github\.com[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?$/);
-  return m ? `${m[1]}/${m[2]}` : null;
+  return history.githubName();
 }
 
 /**
@@ -25,8 +104,7 @@ export async function withPullRequests(
   token: string | null,
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ commits: Commit[]; found: number }> {
-  const headers: Record<string, string> = { accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'sprint-review' };
-  if (token) headers.authorization = `Bearer ${token}`;
+  const headers = githubHeaders(token);
   const byNumber = new Map<number, { number: number; title: string; body: string }>();
   const out: Commit[] = [];
   let lookups = 0;

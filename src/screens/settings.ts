@@ -1,0 +1,121 @@
+import { bool, ConfigError, int, obj, str, strList, strMap } from '../config-fields.ts';
+
+/** The screenshots part of the config: where the pictures come from, and how they are read. */
+
+export type ScreenshotConfig =
+  | { source: 'none' }
+  | ({ source: 'git'; dir: string } & ScreenCommon)
+  | ({ source: 'folder'; before: string; after: string } & ScreenCommon)
+  | ({ source: 'capture'; capture: CaptureConfig } & ScreenCommon);
+
+interface ScreenCommon {
+  names: Record<string, string>;
+  /** What each picture shows, by screen key: the writer reads this to choose a picture, since it never sees one. */
+  descriptions: Record<string, string>;
+  /** Let the model look at the pictures: describe each one before writing, and check each theme's pick after. Sends the pictures to the model. On unless set to false. */
+  check: boolean;
+  ignore: { left: number; top: number };
+  /** A short clip per screen key (an .mp4 or .webm of a few seconds), shown looping instead of its picture. */
+  videos: Record<string, string>;
+}
+
+export interface CaptureConfig {
+  /**
+   * What to photograph, by screen key: a page, or one element on it (a card, a panel) when a
+   * selector is given. Relative URLs are resolved against baseUrl.
+   */
+  pages: Record<string, { url: string; selector: string | null }>;
+  baseUrl: string | null;
+  devices: ('desktop' | 'phone')[];
+  /** CSS selectors to black out before the picture is taken: a safety net for real data. */
+  mask: string[];
+  /** A Playwright storage state file with a logged-in session. */
+  storageState: string | null;
+  /**
+   * Log in with the app's login form before photographing: field selectors to the names of the
+   * environment variables that hold their values. Nothing expires, unlike a saved session.
+   */
+  login: { url: string; fields: Record<string, string>; submit: string } | null;
+  /** Take today's pictures when a review is made, unless there are some already. Default true. */
+  onReview: boolean;
+  /** Milliseconds to wait after the page has loaded. */
+  wait: number;
+  /** Where the pictures are kept, one folder per day. Keep it between runs (commit it or cache it in CI). */
+  dir: string;
+  /** Also photograph every page in the app's dark mode, for the dark deck. Only useful when the app follows the system's dark mode. */
+  darkMode: boolean;
+}
+
+export function screenshots(value: unknown): ScreenshotConfig {
+  if (value === undefined || value === null || value === false) return { source: 'none' };
+  const s = obj(value, 'screenshots');
+  const source = str(s.source, 'screenshots.source') ?? (s.dir ? 'git' : s.before ? 'folder' : 'none');
+  const names = strMap(s.names, 'screenshots.names');
+  const descriptions = strMap(s.descriptions, 'screenshots.descriptions');
+  const check = s.check === undefined ? true : bool(s.check, 'screenshots.check');
+  const ig = obj(s.ignore ?? {}, 'screenshots.ignore');
+  const ignore = { left: int(ig.left, 'screenshots.ignore.left', 0, 0, 4000), top: int(ig.top, 'screenshots.ignore.top', 0, 0, 4000) };
+  const videos = strMap(s.videos, 'screenshots.videos');
+  for (const [k, v] of Object.entries(videos)) if (!/\.(mp4|webm)$/i.test(v)) throw new ConfigError(`screenshots.videos.${k} must be an .mp4 or .webm file.`);
+  if (source === 'none') return { source: 'none' };
+  if (source === 'git') {
+    const dir = str(s.dir, 'screenshots.dir');
+    if (!dir) throw new ConfigError('screenshots.dir is required when screenshots.source is git.');
+    return { source: 'git', dir: dir.replace(/\/+$/, ''), names, descriptions, check, ignore, videos };
+  }
+  if (source === 'folder') {
+    const before = str(s.before, 'screenshots.before');
+    const after = str(s.after, 'screenshots.after');
+    if (!before || !after) throw new ConfigError('screenshots.before and screenshots.after are required when screenshots.source is folder.');
+    return { source: 'folder', before, after, names, descriptions, check, ignore, videos };
+  }
+  if (source === 'capture') {
+    const pages: CaptureConfig['pages'] = {};
+    for (const [key, v] of Object.entries(obj(s.pages ?? {}, 'screenshots.pages'))) {
+      if (typeof v === 'string') pages[key] = { url: v, selector: null };
+      else {
+        const page = obj(v, `screenshots.pages.${key}`);
+        const url = str(page.url, `screenshots.pages.${key}.url`);
+        if (!url) throw new ConfigError(`screenshots.pages.${key} needs a url.`);
+        pages[key] = { url, selector: str(page.selector, `screenshots.pages.${key}.selector`) };
+      }
+    }
+    if (!Object.keys(pages).length) throw new ConfigError('screenshots.pages is required when screenshots.source is capture: a screen key per URL.');
+    const devices = s.devices === undefined ? (['desktop'] as ('desktop' | 'phone')[]) : strList(s.devices, 'screenshots.devices');
+    for (const d of devices) if (d !== 'desktop' && d !== 'phone') throw new ConfigError('screenshots.devices can hold desktop and phone.');
+    return {
+      source: 'capture',
+      names,
+      descriptions,
+      check,
+      ignore,
+      videos,
+      capture: {
+        pages,
+        baseUrl: str(s.baseUrl, 'screenshots.baseUrl'),
+        devices: devices as ('desktop' | 'phone')[],
+        mask: strList(s.mask, 'screenshots.mask'),
+        storageState: str(s.storageState, 'screenshots.storageState'),
+        login: s.login === undefined ? null : login(s.login),
+        onReview: s.onReview === undefined ? true : bool(s.onReview, 'screenshots.onReview'),
+        wait: int(s.wait, 'screenshots.wait', 500, 0, 60000),
+        dir: str(s.storage, 'screenshots.storage') ?? '.sprint-review/screenshots',
+        darkMode: s.darkMode === undefined ? false : bool(s.darkMode, 'screenshots.darkMode'),
+      },
+    };
+  }
+  throw new ConfigError(`screenshots.source must be none, git, folder or capture, not "${source}".`);
+}
+
+function login(value: unknown): CaptureConfig['login'] {
+  const l = obj(value, 'screenshots.login');
+  const url = str(l.url, 'screenshots.login.url');
+  const submit = str(l.submit, 'screenshots.login.submit');
+  const fields = strMap(l.fields, 'screenshots.login.fields');
+  if (!url || !submit || !Object.keys(fields).length) throw new ConfigError('screenshots.login needs url, fields and submit.');
+  for (const [selector, name] of Object.entries(fields)) {
+    // The name of a variable, never the value: a password does not belong in a config file.
+    if (!/^[A-Z_][A-Z0-9_]*$/.test(name)) throw new ConfigError(`screenshots.login.fields."${selector}" must name an environment variable (like SCREENSHOT_PASSWORD), not hold the value.`);
+  }
+  return { url, fields, submit };
+}
