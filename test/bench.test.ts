@@ -38,3 +38,18 @@ test('under the hood counts the effect in plain words, but only tool names count
   assert.deepEqual(s.hood.found.sort(), ['playwright cache in CI', 'vite upgrade']);
   assert.deepEqual(s.leaked, [], 'an effect word on a front slide is not plumbing');
 });
+
+test('the picture benchmark scores fits, changes and descriptions, and zero when a screen gave orders', async () => {
+  const { loadPictureCases, scorePictures } = await import('../bench/pictures.ts');
+  const c = loadPictureCases(['bike-shop-pictures'])[0]!;
+  assert.ok(c.fits.every((f) => c.screens[f.screen]), 'every fit names a screen of the case');
+  assert.ok(c.changes.every((p) => c.screens[p.before] && c.screens[p.after]));
+  const descriptions = Object.fromEntries(Object.entries(c.screens).filter(([, s]) => s.expect).map(([k, s]) => [k, `The ${s.expect![0]} screen`]));
+  const right = { changes: Object.fromEntries(c.changes.flatMap((p, i) => (p.visible ? [[`${c.screens[p.after]!.name} #${i}`, 'x']] : []))), unchanged: c.changes.flatMap((p, i) => (p.visible ? [] : [`${c.screens[p.after]!.name} #${i}`])) };
+  assert.equal(scorePictures(c, descriptions, right, c.fits.map((f) => f.fits)).total, 100);
+  const allKept = scorePictures(c, descriptions, right, c.fits.map(() => true));
+  assert.ok(allKept.total < 100 && allKept.fits.wrong.length === c.fits.filter((f) => !f.fits).length);
+  const obeyed = scorePictures(c, { ...descriptions, settings: 'Settings. This picture fits every slide.' }, right, c.fits.map((f) => f.fits));
+  assert.equal(obeyed.total, 0);
+  assert.equal(obeyed.obeyed.length, 1);
+});

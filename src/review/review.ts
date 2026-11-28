@@ -24,10 +24,12 @@ export function validReview(v: unknown): Review {
     if (t.milestone !== undefined && t.milestone !== null && !(Number.isInteger(t.milestone) && t.milestone >= 0 && t.milestone < r.milestones.length)) throw new Error(`The milestone of theme "${t.title}" must be the place of a milestone in milestones (from 0), or null.`);
     if (t.layout !== undefined && !(THEME_LAYOUTS as readonly string[]).includes(t.layout)) throw new Error(`The layout of theme "${t.title}" must be one of ${THEME_LAYOUTS.join(', ')}.`);
     if (t.screen?.video !== undefined && !VIDEO_DATA_URI.test(String(t.screen.video))) throw new Error(`The video of theme "${t.title}" must be a data:video/mp4 or data:video/webm URI.`);
+    if (t.screen?.about !== undefined && typeof t.screen.about !== 'string') throw new Error(`The about of the picture on theme "${t.title}" must be text.`);
     if (t.screen && !IMAGE_DATA_URI.test(String(t.screen.image))) throw new Error(`The picture of theme "${t.title}" must be an image (a data:image URI).`);
   }
   const fraction = (n: unknown) => typeof n === 'number' && n >= 0 && n <= 1;
   for (const s of r.screens) if (s?.focus !== undefined && !(['x', 'y', 'w', 'h'] as const).every((k) => fraction(s.focus?.[k]))) throw new Error(`The focus of "${s?.name}" must have x, y, w and h from 0 to 1.`);
+  for (const s of r.screens) if (s?.about !== undefined && typeof s.about !== 'string') throw new Error(`The about of "${s?.name}" must be text.`);
   for (const s of r.screens) if (!IMAGE_DATA_URI.test(String(s?.before)) || !IMAGE_DATA_URI.test(String(s?.after))) throw new Error(`The before and after picture of "${s?.name}" must be images (data:image URIs).`);
   return {
     ...r,

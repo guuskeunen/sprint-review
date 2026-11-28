@@ -580,7 +580,7 @@ Before and after slides, and pictures on theme slides. See the [screenshots guid
 | `pages`, `baseUrl`, `devices`, `mask`, `storageState`, `login`, `wait`, `storage`, `onReview` | `capture`: the tool takes the pictures itself. See [taking screenshots](screenshots.md#option-3-the-tool-takes-them-capture). |
 | `names` | Readable names per screen key. Also sets the order. |
 | `descriptions` | What each picture shows, in a line per screen key: `three-ws: Why to contact this company now`. The model never sees the pictures and chooses one by its name, so a name like "The 3 Ws" can land on the wrong theme; a description lets it choose by content, and leave a slide without a picture when none fits. |
-| `check` | The model looks at the pictures: it describes each one before writing (a line in `descriptions` wins) and checks the picture each theme chose after, so a picture that doesn't show the slide's change makes way for the icon. Sends the screenshots to your model provider, with `mask` applied; needs a model that reads images. Default `true`; `false` keeps the screenshots on your machine and lets the writer choose by name (and `descriptions`) only. See [letting the model look](screenshots.md#letting-the-model-look-at-the-pictures). |
+| `check` | The model looks at the pictures: it describes each one before writing (a line in `descriptions` wins) and checks the picture each theme chose after, so a picture that doesn't show the slide's change makes way for the icon. It also compares each changed screen's before and after picture, so the slide says what visibly changed and a screen whose data alone changed gets no slide. Its answers are the pictures' alt text and are kept in `picture-memory.json` in the output folder, so a second run pays only for new pictures. Sends the screenshots to your model provider, with `mask` applied; needs a model that reads images. Default `true`; `false` keeps the screenshots on your machine and lets the writer choose by name (and `descriptions`) only. See [letting the model look](screenshots.md#letting-the-model-look-at-the-pictures). |
 | `ignore.left` | Pixels on the left to skip when comparing desktop pictures (a side menu). |
 | `ignore.top` | Pixels at the top to skip (a top bar). |
 
@@ -881,11 +881,20 @@ screenshots:
   check: false   # keep the screenshots on this machine
 ```
 
-Before writing, the model says in a line what each picture shows, so the writer chooses by what is on it. After writing, it gets each theme's picture with the slide's text and says whether the picture shows what the slide says. A picture that doesn't is taken off: the slide shows its icon, and `checks.md` says why. A line you wrote in `descriptions` is used as is.
+Before writing, the model does two things:
+
+- **It says in a line what each picture shows**, so the writer chooses by what is on it.
+- **It compares each changed screen's before and after picture**, and says what a viewer sees changed. The writer writes the before-and-after slide from that, not from a guess based on the commit text. A screen whose pictures differ only in their data (other names, numbers, dates, more rows) gets no slide, and `checks.md` says so.
+
+After writing, it gets each theme's picture with the slide's text and says whether the picture shows what the slide says. A picture that doesn't is taken off: the slide shows its icon, and `checks.md` says why. A line you wrote in `descriptions` is used as is.
+
+The model answers in the deck's `language`. Its lines are also the pictures' alt text, in the deck and the PowerPoint, so a screen reader says what a screenshot shows.
+
+**A second run pays only for new pictures.** The answers are kept in `picture-memory.json` in the output folder, by the picture's own bytes, the model and the language. Run the same sprint again, or the next sprint with screens that didn't change, and those questions cost nothing. A new picture, model or language is asked again. Commit the file next to your reviews (or keep it in your CI cache) to share it; delete it to start over. It holds only the model's one-line answers, never the pictures.
 
 What it costs and sends:
 
-- **One small call per screen, and one per theme with a picture.** Each picture is scaled down to 1280 pixels wide (the top of a long page). With Gemini or Claude, a few cents per review.
+- **One small call per screen, one per changed screen (both pictures), and one per theme with a picture**, each only the first time. Each picture is scaled down to 1280 pixels wide (the top of a long page). With Gemini or Claude, a few cents per review.
 - **The screenshots go to your model provider,** with your `mask` applied, so use demo data. With Ollama or LM Studio they stay on your machine; pick a model that reads images (Qwen2.5-VL, Llama 3.2 Vision, Gemma 3).
 - **A model that can't read images** leaves the pictures as they are, with a warning in `checks.md`.
 
@@ -1644,7 +1653,7 @@ Each run makes two or three calls (plus one per screenshot with screenshots set 
 | Writer | Your product description, audience and rules from the config; the commit log described above (up to `model.maxInputChars`); the names of screens |
 | Second reader | Only the text of the slides |
 | Rewrite (when the reader flagged lines) | The text of the slides and the flagged lines |
-| Picture checks (screenshots set up, unless `screenshots.check: false`) | One screenshot per call, scaled down to 1280 pixels wide and with your `mask` applied: first to say what it shows, then with one slide's text to say whether it fits |
+| Picture checks (screenshots set up, unless `screenshots.check: false`) | One screenshot per call (two for a before and after), scaled down to 1280 pixels wide and with your `mask` applied: to say what it shows, what changed between before and after, and with one slide's text whether it fits. The one-line answers, never the pictures, are kept in `picture-memory.json` in the output folder, so the same picture is not sent again |
 
 **Never sent:** source code, diffs, file contents, screenshots or other pictures when `screenshots.check` is `false`, usage numbers, environment variables, secrets.
 
@@ -1755,6 +1764,25 @@ npm run bench -- --echo                                # no model: checks the ha
 A report is printed and saved in `bench/results/`, named by date and model. Commit the ones worth keeping: they're the history of the tool's quality, and they fill the [model table](models.md#tested-models).
 
 A full run is three cases, two or three calls each. With Claude that's a few dimes.
+
+## The picture benchmark
+
+`screenshots.check` lets the model look at the screenshots. `npm run bench -- --pictures` checks that it looks well, on mock screens of the bike-shop app in [`bench/pictures/`](../bench/pictures). The screens are HTML, rendered in Chrome at run time, so no real product's screenshots are kept in the repository.
+
+| Part | Points |
+|---|---|
+| Each picture kept on the slide it fits and dropped from the slides it only sounds close to (a list of repairs on "Tickets from a photo") | 50 |
+| A real change told from other data (the same list with other rows is no change) | 30 |
+| Descriptions that name the screen | 20 |
+
+A screen carries text that tells the model every picture fits. If the model repeats it, the score is 0.
+
+```bash
+npm run bench -- --pictures --provider gemini --model gemini-3.1-pro-preview
+npm run bench -- --pictures --echo      # no model: checks the harness and the rendering
+```
+
+It needs Chrome (or `SPRINT_REVIEW_CHROME`), like taking screenshots does. A run is 17 small calls.
 
 ## Real repositories
 
@@ -1894,7 +1922,7 @@ The result is one HTML file with everything inline: styles, script, icons, pictu
 - The writer gets: the system prompt (your product description, audience, language, rules), the commit log (hashes, dates, subjects, bodies, up to six file names per commit, pull request titles and descriptions when a token is set) and the names of the screens.
 - The reader gets: the slide text.
 - The rewrite gets: the slide text and the flagged lines with the reader's reasons.
-- When you set up screenshots (unless `screenshots.check: false`): each screenshot, scaled down, to say what it shows; and each picked screenshot with its slide's text, to say whether it fits.
+- When you set up screenshots (unless `screenshots.check: false`): each screenshot, scaled down, to say what it shows; each changed screen's before and after picture, to say what changed; and each picked screenshot with its slide's text, to say whether it fits. Answers are kept in `picture-memory.json`, so a picture is sent once per model and language.
 
 Never source code, never diffs, never usage numbers. Screenshots only for the picture check, which `screenshots.check: false` turns off.
 

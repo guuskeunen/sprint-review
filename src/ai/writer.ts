@@ -32,7 +32,13 @@ export interface WriteResult {
  * touched no product code cannot carry a theme, a text fits a slide and has no exclamation mark or
  * emoji. Ticket numbers and hashes come out. Everything corrected, moved or dropped is logged.
  */
-export async function write(model: ModelClient, config: Config, commits: Commit[], changedScreens: string[], availableScreens: string[], roadmapItems: string[] = [], requests: string[] = [], milestones: string[] = []): Promise<WriteResult> {
+/** What the model saw on the pictures, when screenshots.check is on. */
+export interface SeenOnScreens {
+  /** What visibly changed on each changed screen, by its name. */
+  changes: Record<string, string>;
+}
+
+export async function write(model: ModelClient, config: Config, commits: Commit[], changedScreens: string[], availableScreens: string[], roadmapItems: string[] = [], requests: string[] = [], milestones: string[] = [], seen: SeenOnScreens = { changes: {} }): Promise<WriteResult> {
   const { log, skipped } = fitLog(commits, config.model.maxInputChars);
   const screens = changedScreens.length ? `The screenshots of these screens changed during the sprint: ${changedScreens.join(', ')}. ` : '';
   const messages = [
@@ -40,6 +46,7 @@ export async function write(model: ModelClient, config: Config, commits: Commit[
     ...(roadmapItems.length ? [untrusted(roadmapItems.map((r, i) => `${i}. ${r}`).join('\n'), "the team's roadmap: what they work on now and next, numbered")] : []),
     ...(milestones.length ? [untrusted(milestones.map((m, i) => `${i}. ${m}`).join('\n'), "the team's milestones, numbered; [x] is reached, [ ] is planned")] : []),
     ...(requests.length ? [untrusted(requests.map((r, i) => `${i}. ${r}`).join('\n'), 'requests from users and stakeholders, numbered')] : []),
+    ...(changeLines(seen, changedScreens) ? [untrusted(changeLines(seen, changedScreens), 'what visibly changed on each changed screen, as seen on its before and after picture; write each before and after sentence from this')] : []),
     `${screens}Now create the content of the presentation.`,
   ];
   // The retry below resends the whole request, so all of it can come from the prompt cache.
@@ -417,4 +424,9 @@ function milestoneOf(v: unknown, milestones: number, title: string, checks: Chec
   if (Number.isInteger(n) && n >= 0 && n < milestones) return n;
   if (n !== -1) checks.push({ kind: 'warning', text: title, reason: 'This theme pointed at a milestone that is not on the roadmap: shown as outside the roadmap.' });
   return null;
+}
+
+/** One line per changed screen the model compared: what a viewer sees changed on it. */
+function changeLines(seen: SeenOnScreens, changedScreens: string[]): string {
+  return changedScreens.flatMap((name) => (seen.changes[name] ? [`${name}: ${seen.changes[name]}`] : [])).join('\n');
 }
