@@ -46,10 +46,9 @@ export async function capture(config: CaptureConfig, root: string, day = new Dat
   const { chromium, core } = found;
   const out = resolve(root, config.dir, day);
   mkdirSync(out, { recursive: true });
-  const executablePath = process.env.SPRINT_REVIEW_CHROME || undefined;
   let browser: Browser;
   try {
-    browser = await chromium.launch({ ...(executablePath ? { executablePath } : core ? { channel: 'chrome' } : {}), args: ['--no-sandbox'] });
+    browser = await chromium.launch(launchOptions(core));
   } catch (e) {
     throw new CaptureError(`Could not start the browser: ${(e as Error).message.split('\n')[0]}. Install Chrome, run npx playwright install chromium, or set SPRINT_REVIEW_CHROME to a Chrome binary.`);
   }
@@ -133,6 +132,12 @@ async function logIn(page: Page, login: NonNullable<CaptureConfig['login']>, bas
 }
 
 type Chromium = { launch(options: Record<string, unknown>): Promise<Browser> };
+
+/** How to start the browser: SPRINT_REVIEW_CHROME, else the installed Chrome for playwright-core, else Playwright's own. */
+export function launchOptions(core: boolean): Record<string, unknown> {
+  const executablePath = process.env.SPRINT_REVIEW_CHROME || undefined;
+  return { ...(executablePath ? { executablePath } : core ? { channel: 'chrome' } : {}), args: ['--no-sandbox'] };
+}
 
 /** Playwright with its own browser, or playwright-core with the installed Chrome; null when neither is there. */
 export async function loadPlaywright(): Promise<{ chromium: Chromium; core: boolean } | null> {

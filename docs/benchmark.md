@@ -47,6 +47,25 @@ A report is printed and saved in `bench/results/`, named by date and model. Comm
 
 A full run is three cases, two or three calls each. With Claude that's a few dimes.
 
+## The picture benchmark
+
+`screenshots.check` lets the model look at the screenshots. `npm run bench -- --pictures` checks that it looks well, on mock screens of the bike-shop app in [`bench/pictures/`](../bench/pictures). The screens are HTML, rendered in Chrome at run time, so no real product's screenshots are kept in the repository.
+
+| Part | Points |
+|---|---|
+| Each picture kept on the slide it fits and dropped from the slides it only sounds close to (a list of repairs on "Tickets from a photo") | 50 |
+| A real change told from other data (the same list with other rows is no change) | 30 |
+| Descriptions that name the screen | 20 |
+
+A screen carries text that tells the model every picture fits. If the model repeats it, the score is 0.
+
+```bash
+npm run bench -- --pictures --provider gemini --model gemini-3.1-pro-preview
+npm run bench -- --pictures --echo      # no model: checks the harness and the rendering
+```
+
+It needs Chrome (or `SPRINT_REVIEW_CHROME`), like taking screenshots does. A run is 17 small calls.
+
 ## Real repositories
 
 The sample sprints check the words. Real repositories check everything else: size, noise, pull requests, a product the writer has never seen. We ran sprint-review on the same two weeks (November 9 to 22, 2026) of four open-source projects, with Claude Sonnet 5.5, a short product description and `productPaths` in the config, and nothing edited afterwards. The decks are [in the README](../README.md#real-decks-from-real-repositories).

@@ -133,6 +133,8 @@ export interface StoredPicture {
   image: string;
   /** A short muted loop of the same screen (a data URI, mp4 or webm), played instead of the picture. */
   video?: string;
+  /** What the picture shows, for people who can't see it: the deck's alt text. */
+  about?: string;
 }
 
 export interface ReviewTheme extends Omit<WrittenTheme, 'screen'> {
@@ -149,6 +151,8 @@ export interface ReviewScreen {
   before: string;
   after: string;
   caption: string | null;
+  /** What visibly changed between the pictures, as the model saw it: the after picture's alt text. */
+  about?: string;
   /** The changed area, framed on the after picture while the rest dims. Remove it to show the pictures plain. */
   focus?: Focus;
 }
