@@ -121,6 +121,10 @@ GITHUB_TOKEN=$(gh auth token) npx @guuskeunen/sprint-review --dry-run
 
 The commits, their changed file names, the roadmap and the screenshots in git come from the GitHub REST API; the deck and the other outputs are written next to the config as usual. Useful for a server or a scheduled job that makes reviews for many repositories, where a clone per repository is slow. A token needs read access to the repository's contents (a fine-grained token with *Contents: read*, plus *Pull requests: read* for the pull request text); a public repository works without one, rate-limited. Several repositories, local or on GitHub, go in one review with [`repos`](configuration.md#repos).
 
+## n8n, Make, Zapier and other HTTP tools
+
+`sprint-review serve` (or the Docker image) answers `POST /reviews` with the review as JSON and links to the deck, the summary and the PowerPoint. An importable n8n workflow is in [`examples/n8n-sprint-review.json`](../examples/n8n-sprint-review.json). See [running it as a web service](server.md).
+
 ## GitLab, Bitbucket, Jenkins…
 
 Anywhere with Node 22 and a git history that reaches back to before the sprint: `npx --yes @guuskeunen/sprint-review generate --json`. A GitLab job is in [`examples/gitlab-ci.yml`](../examples/gitlab-ci.yml).

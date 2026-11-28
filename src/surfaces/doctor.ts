@@ -6,7 +6,8 @@ import { relative, resolve } from 'node:path';
 import type { Config, TrackerConfig } from '../config.ts';
 import { githubToken } from '../git/github.ts';
 import { jiraAccess } from '../issues/jira.ts';
-import { History } from '../git/history.ts';
+import { History, type RepoHistory } from '../git/history.ts';
+import { findChangelog } from '../git/releases.ts';
 import { bedrockAuth, clientFor, isLocal, keyEnvFor, PRESETS } from '../ai/providers.ts';
 import { ModelError, refusesTools, type ModelClient, type ModelRequest } from '../ai/model.ts';
 import { forModel } from '../ai/pictures.ts';
@@ -43,6 +44,8 @@ export async function doctorChecks(config: Config, cwd = process.cwd(), env = pr
       const at = range.kind === 'dates' && range.at ? `, sprint read on ${range.at}` : '';
       const where = history.remote ? `${history.label} through the GitHub API${token ? '' : ' (no GITHUB_TOKEN: public repositories only, with a low rate limit)'}` : relative(cwd, history.label) || '.';
       add(true, `Git history readable in ${name ? `${name}, ` : ''}${where}${at}`);
+      // Release notes come from the first repository only.
+      if (history === sources[0]!.history) add(true, await releaseNotesLine(config, history, history.remote ? ((await history.ends(range)).end ?? 'HEAD') : range.kind === 'dates' ? (range.at ?? 'HEAD') : 'HEAD', env));
       const missed = history instanceof History ? missedWork(range, config, history) : null;
       if (missed) add(false, missed.replace(/ Pass --to.*$/, ''), 'Set sprint.branch in the config, or pass --to with that branch.');
     } catch (e) {
@@ -115,6 +118,16 @@ export async function doctorChecks(config: Config, cwd = process.cwd(), env = pr
   const major = Number(process.versions.node.split('.')[0]);
   add(major >= 22, `Node ${process.versions.node}`, 'sprint-review needs Node 22 or newer.');
   return lines;
+}
+
+/** Where release notes come from: the changelog file found, and whether GitHub releases are read. */
+async function releaseNotesLine(config: Config, history: RepoHistory, revision: string, env: NodeJS.ProcessEnv): Promise<string> {
+  const file = await findChangelog(history, revision, config.changelog);
+  const changelog = config.changelog === null ? 'changelog off' : file ? `changelog ${file}` : `no changelog (looked for ${config.changelog.join(', ')})`;
+  const token = githubToken(env);
+  const g = config.github.releases;
+  const releases = g === 'off' ? 'GitHub releases off' : g === 'on' || token ? 'GitHub releases on' : 'GitHub releases off (no GITHUB_TOKEN)';
+  return `Release notes: ${changelog}, ${releases}`;
 }
 
 /** Which trackers issues are read from, and whether each has its token. Only presence: the trackers are not asked. */

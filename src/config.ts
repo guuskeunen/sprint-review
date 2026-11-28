@@ -1,14 +1,16 @@
 import { isLocal, PROVIDERS, type ProviderName } from './ai/providers.ts';
 import { readFileSync, existsSync } from 'node:fs';
-import { basename, dirname, resolve, extname, join } from 'node:path';
+import { dirname, resolve, extname, join } from 'node:path';
 import YAML from 'yaml';
 import type { FontFace } from './brand/fonts.ts';
 import { bool, ConfigError, int, obj, str, strList, strMap } from './config-fields.ts';
 import { screenshots, type ScreenshotConfig } from './screens/settings.ts';
-import { githubUrl } from './git/remote.ts';
+import { github, repoList, repoLocation, type GithubConfig, type RepoConfig } from './git/settings.ts';
 import { issues, type IssuesConfig } from './issues/settings.ts';
+import { CHANGELOG_FILES } from './git/releases.ts';
 
 export type { IssuesConfig, TrackerConfig } from './issues/settings.ts';
+export type { GithubConfig, RepoConfig } from './git/settings.ts';
 
 export { ConfigError } from './config-fields.ts';
 export type { ScreenshotConfig, CaptureConfig } from './screens/settings.ts';
@@ -114,13 +116,15 @@ export interface Config {
   labels: Record<string, string>;
   /** Let the writer rewrite the lines the second reader flagged, once. The rewrites go through every check again. */
   revise: boolean;
-  /** Pull request titles and descriptions as extra context, from the GitHub API. */
-  github: { pullRequests: 'auto' | 'on' | 'off'; repo: string | null };
+  /** Pull request titles and descriptions, and the release notes of GitHub releases, as extra context from the GitHub API. */
+  github: GithubConfig;
   /** The issues commits and pull requests close or mention, as the why behind the work. */
   issues: IssuesConfig;
   areas: Record<string, Area>;
   screenshots: ScreenshotConfig;
   roadmap: string | null;
+  /** The changelog files to look for, the first that exists counts (CHANGELOG.md, CHANGES.md, HISTORY.md by default); null: none. */
+  changelog: string[] | null;
   /** A file in the repository with requests from users and stakeholders, one per line ("- ..."). */
   feedback: string | null;
   usage: string | null;
@@ -133,16 +137,6 @@ export interface Config {
   slack: boolean;
 }
 
-/** One repository of a review over several. */
-export interface RepoConfig {
-  /** A folder (resolved) or a GitHub URL, as for repo. */
-  repo: string;
-  /** What the commit log calls it: [Backend]. Default: the folder's or the repository's name. */
-  name: string;
-  /** Its own productPaths and ignore; the top-level ones when not set. */
-  productPaths: string[];
-  ignore: string[];
-}
 
 export type Provider = ProviderName;
 
@@ -269,6 +263,7 @@ export function normalize(raw: unknown, root: string): Config {
     areas,
     screenshots: screenshots(r.screenshots),
     roadmap: r.roadmap === false ? null : (str(r.roadmap, 'roadmap') ?? 'ROADMAP.md'),
+    changelog: r.changelog === false ? null : r.changelog === undefined || r.changelog === null || r.changelog === true ? [...CHANGELOG_FILES] : [str(r.changelog, 'changelog')!],
     feedback: r.feedback === false ? null : (str(r.feedback, 'feedback') ?? 'FEEDBACK.md'),
     usage: str(r.usage, 'usage'),
     limits: {
@@ -286,38 +281,6 @@ export function normalize(raw: unknown, root: string): Config {
     deck: deckConfig(r.deck, preset),
     slack: r.slack === undefined ? false : bool(r.slack, 'slack'),
   };
-}
-
-/** A GitHub URL as https://github.com/owner/name, else a folder resolved against the config's folder. */
-function repoLocation(value: string, root: string, at: string): string {
-  const url = githubUrl(value);
-  if (url) return url;
-  if (/^[a-z][\w+.-]*:\/\/|^git@/i.test(value)) throw new ConfigError(`${at} must be a folder or a GitHub URL like https://github.com/owner/name, not ${value}. For another host, clone the repository and give its folder.`);
-  return resolve(root, value);
-}
-
-/** repos: a list of { repo, name, productPaths, ignore }, used instead of repo. */
-function repoList(r: Record<string, unknown>, root: string, productPaths: string[], ignore: string[]): RepoConfig[] {
-  if (r.repos === undefined || r.repos === null) return [];
-  if (r.repo !== undefined && r.repo !== null) throw new ConfigError('Set repo or repos, not both: with several repositories, list each one under repos.');
-  if (!Array.isArray(r.repos) || r.repos.length === 0) throw new ConfigError('repos must be a list of repositories, such as - repo: ../backend');
-  const list = r.repos.map((value: unknown, i: number): RepoConfig => {
-    const at = `repos[${i}]`;
-    const e = obj(typeof value === 'string' ? { repo: value } : value, at);
-    const given = str(e.repo, `${at}.repo`);
-    if (!given) throw new ConfigError(`${at}.repo is required: a folder or a GitHub URL.`);
-    const repo = repoLocation(given, root, `${at}.repo`);
-    return {
-      repo,
-      name: str(e.name, `${at}.name`) ?? basename(repo),
-      productPaths: e.productPaths === undefined ? productPaths : strList(e.productPaths, `${at}.productPaths`),
-      ignore: e.ignore === undefined ? ignore : strList(e.ignore, `${at}.ignore`),
-    };
-  });
-  const names = list.map((x) => x.name.toLowerCase());
-  const twice = list.find((x, i) => names.indexOf(x.name.toLowerCase()) !== i);
-  if (twice) throw new ConfigError(`Two repos are called "${twice.name}": give each a name of its own.`);
-  return list;
 }
 
 /** The deck settings when there is no config, such as for a review rendered as a library call. */
@@ -346,17 +309,6 @@ function themeOf(v: string | null): 'dark' | 'light' {
   if (v === null || v === 'light') return 'light';
   if (v === 'dark') return 'dark';
   throw new ConfigError('brand.theme must be dark or light.');
-}
-
-function github(value: unknown): Config['github'] {
-  if (value === undefined || value === null) return { pullRequests: 'auto', repo: null };
-  const g = obj(value, 'github');
-  const pr = g.pullRequests;
-  const pullRequests = pr === undefined || pr === 'auto' ? 'auto' : pr === true ? 'on' : pr === false ? 'off' : null;
-  if (pullRequests === null) throw new ConfigError('github.pullRequests must be auto, true or false.');
-  const repo = str(g.repo, 'github.repo');
-  if (repo !== null && !/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new ConfigError('github.repo must look like owner/name.');
-  return { pullRequests, repo };
 }
 
 function modelConfig(model: Record<string, unknown>): ModelConfig {

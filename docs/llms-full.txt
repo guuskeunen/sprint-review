@@ -25,6 +25,7 @@ Quick start (Node 22+, inside a git repository):
 - [GitHub Action and CI](https://github.com/guuskeunen/sprint-review/blob/main/docs/github-action.md): schedule, Pages, Slack, GitLab
 - [Editing](https://github.com/guuskeunen/sprint-review/blob/main/docs/editing.md): the editor, review.json, PowerPoint
 - [Integrations](https://github.com/guuskeunen/sprint-review/blob/main/docs/integrations.md): MCP server, Claude Code skill, Slack, pull requests
+- [Web service](https://github.com/guuskeunen/sprint-review/blob/main/docs/server.md): `sprint-review serve` and Docker: POST /reviews for n8n, Make, Zapier
 - [Models and providers](https://github.com/guuskeunen/sprint-review/blob/main/docs/models.md)
 - [Security and privacy](https://github.com/guuskeunen/sprint-review/blob/main/docs/security.md)
 - [How it works](https://github.com/guuskeunen/sprint-review/blob/main/docs/how-it-works.md): the writer, the checks, the second reader
@@ -164,6 +165,17 @@ The review also lands in the job summary. Want a pull request to review and a sh
 
 The Claude Code plugin brings the skill and the MCP server. Other clients: `npx -y @guuskeunen/sprint-review mcp`. Then ask *"make our sprint review for the last two weeks"*. → **[Integrations](https://github.com/guuskeunen/sprint-review/blob/main/docs/integrations.md)**: MCP, OpenAI, Slack, pull requests, GitLab
 
+## Call it from n8n, Make, Zapier or any HTTP tool
+
+```bash
+docker build -t sprint-review https://github.com/guuskeunen/sprint-review.git
+docker run -p 8080:8080 -e SPRINT_REVIEW_TOKEN=... -e GEMINI_API_KEY=... sprint-review serve
+curl -X POST localhost:8080/reviews -H "Authorization: Bearer $SPRINT_REVIEW_TOKEN" \
+  -d '{"repo":"https://github.com/acme/shop","since":"2026-11-17","until":"2026-11-28"}'
+```
+
+The answer is the review as JSON, with links to the deck, the summary and the PowerPoint. An n8n workflow that posts the review to Slack every other Friday is in [`examples/`](examples/n8n-sprint-review.json). → **[Running it as a web service](https://github.com/guuskeunen/sprint-review/blob/main/docs/server.md)**
+
 ## Configuration at a glance
 
 ```yaml
@@ -192,6 +204,7 @@ screenshots:
 - [GitHub Action](https://github.com/guuskeunen/sprint-review/blob/main/docs/github-action.md): scheduled reviews, pull requests, GitHub Pages, Slack, GitLab
 - [Editing and presenting](https://github.com/guuskeunen/sprint-review/blob/main/docs/editing.md): the editor, presenting, PDF and PowerPoint
 - [Integrations](https://github.com/guuskeunen/sprint-review/blob/main/docs/integrations.md): MCP server, Claude Code skill, Slack, pull request context
+- [Web service](https://github.com/guuskeunen/sprint-review/blob/main/docs/server.md): `serve` and Docker, for n8n, Make, Zapier and other HTTP tools
 - [Models and providers](https://github.com/guuskeunen/sprint-review/blob/main/docs/models.md): Claude, Bedrock, Azure, OpenAI, OpenRouter, Gemini, Mistral, Ollama, LM Studio
 - [Security and privacy](https://github.com/guuskeunen/sprint-review/blob/main/docs/security.md): what it reads, what it sends where, what it never does
 - [Quality benchmark](https://github.com/guuskeunen/sprint-review/blob/main/docs/benchmark.md): how every prompt and model change is measured
@@ -220,7 +233,19 @@ screenshots:
 - [x] More models: Bedrock, Azure, OpenAI, OpenRouter, Gemini, Mistral, Ollama, LM Studio
 - [x] MCP server, Claude Code skill and plugin
 - [x] A quality benchmark for every prompt and model change
-- [ ] Linked issues (GitHub, Jira, Linear) as extra context
+- [x] Linked issues (GitHub, Jira, Linear) as extra context
+- [x] A web service and Docker image, for n8n, Make, Zapier and other HTTP tools
+- [ ] A published Docker image (GitHub Container Registry), built with every release
+- [ ] Try it on any public repository in one command: `npx @guuskeunen/sprint-review https://github.com/owner/name`
+- [ ] A hosted demo page: paste a GitHub URL, get a deck
+- [ ] GitLab and Azure DevOps without a clone, with their merge requests and issues as context
+- [ ] A one-page data statement for security reviews: what is read, what is sent where, what never leaves
+- [ ] A Slack app: make and post the review from a channel
+- [ ] An n8n community node: "Create sprint review", with the deck as a file for the next node
+- [ ] The tracker's sprint as the range: a Jira sprint or Linear cycle instead of dates
+- [ ] More places to deliver: Microsoft Teams, email, Confluence, Notion, GitHub Pages, Google Slides
+- [ ] A scheduled GitHub Action template that builds, publishes and posts the review on the sprint's last day
+- [ ] Presenter support: a timer, a target length per slide and a practice script
 - [ ] Export into your own PowerPoint layouts, not just its look
 - [ ] More slide languages built in
 
@@ -454,6 +479,7 @@ screenshots:
   ignore: { left: 240, top: 64 }
 
 roadmap: ROADMAP.md
+changelog: CHANGELOG.md
 usage: ./usage.json
 
 labels:
@@ -511,7 +537,7 @@ repos:
 | `productPaths` | the top-level `productPaths` | This repository's product folders. |
 | `ignore` | the top-level `ignore` | This repository's ignore patterns. |
 
-The commits of all repositories are merged, newest first. [`limits.commits`](#limits) is shared fairly: each repository gets an equal part, and what one doesn't need goes to the others. Pull requests are read per repository: from its GitHub URL, else its `origin` remote (`github.repo` and `GITHUB_REPOSITORY` apply to the first repository only). The roadmap, the feedback file and screenshots in git come from the **first** repository. A range of tags (`--from`, `--to`) works on one repository only, since tags differ per repository; with `repos`, review a range of dates. With a single repository, the commit log the AI reads has no names in it, exactly as before.
+The commits of all repositories are merged, newest first. [`limits.commits`](#limits) is shared fairly: each repository gets an equal part, and what one doesn't need goes to the others. Pull requests are read per repository: from its GitHub URL, else its `origin` remote (`github.repo` and `GITHUB_REPOSITORY` apply to the first repository only). The roadmap, the feedback file, the changelog, GitHub releases and screenshots in git come from the **first** repository. A range of tags (`--from`, `--to`) works on one repository only, since tags differ per repository; with `repos`, review a range of dates. With a single repository, the commit log the AI reads has no names in it, exactly as before.
 
 ### `product`
 
@@ -627,14 +653,15 @@ Before and after slides, and pictures on theme slides. See the [screenshots guid
 After the second reader flags lines it got stuck on, the writer rewrites just those lines, once. A rewrite only replaces the original if it passes every check again; `checks.md` lists it as *corrected*. Lines that couldn't be fixed stay as warnings. Default `true`. Set `false` to only flag them.
 
 ### `github`
-Pull request titles and descriptions as extra context: teams often write *why* in a pull request and only *what* in a commit.
+Pull request titles and descriptions as extra context: teams often write *why* in a pull request and only *what* in a commit. And the notes of the GitHub releases published in the sprint, like the [`changelog`](#changelog).
 
 | Key | Default | Description |
 |---|---|---|
 | `pullRequests` | `auto` | `auto`: when `GITHUB_TOKEN` or `GH_TOKEN` is set (always true in GitHub Actions). `true`: always try. `false`: never. |
+| `releases` | `auto` | The same for GitHub releases: their tag and notes, for the releases published inside the sprint. Drafts are skipped. |
 | `repo` | from the environment | `owner/name`. Default: `GITHUB_REPOSITORY`, or the `origin` remote when it points at github.com. Not needed when [`repo`](#repo) is a GitHub URL: that repository is used. |
 
-One API request per commit with product code (at most 150). Any failure leaves the commits as they were: it never breaks a run.
+Pull requests: one API request per commit with product code (at most 150). Releases: one request per 100 releases, at most three. Any failure leaves the run as it was: it never breaks a run.
 
 ### `issues`
 The issues the work came from, as the *why*: commits and pull requests say what changed, an issue says what problem it solved and how much it was asked for. Each issue goes to the writer with the commits that name it, so a theme can say what it fixed for whom.
@@ -669,6 +696,19 @@ A Markdown file in the repository, read as it was at the end of the sprint. Defa
 roadmap: docs/development/ROADMAP.md
 ```
 
+### `changelog`
+The team's changelog, read as it was at the end of the sprint. Default: the first of `CHANGELOG.md`, `CHANGES.md` and `HISTORY.md` that exists. Set a path for another file, or `false` to skip it. Both [Keep a Changelog](https://keepachangelog.com) (`## [1.2.0] - 2026-11-20`) and release-please (`## [1.2.0](link) (2026-11-20)`) headings work, with their `### Features`, `### Bug Fixes` or `### Added` sections.
+
+Only the versions dated inside the sprint count. Their entries go to the writer (without links and commit references, each cut at 240 characters, 25 per version, 6,000 characters in all), next to the GitHub releases of the sprint (see [`github`](#github)) that the changelog doesn't have. Release notes are already written for users, so the writer takes their wording where it fits, and their split into features, fixes and breaking changes. A change that is only in the release notes is no theme: every point still has to name real commits.
+
+The versions released show as a small line on the headline slide and in `review.md`: *Released 0.6.0*, or *3 releases: 0.5.1 → 0.6.0*. Without release notes in the sprint, nothing changes.
+
+With a GitHub URL as [`repo`](#repo), the changelog is read through the API; with [`repos`](#repos), the changelog and the GitHub releases come from the first repository.
+
+```yaml
+changelog: docs/RELEASES.md
+```
+
 ### `feedback`
 A Markdown file in the repository with requests from users and stakeholders, one per line (`- Can we see the direct phone number?`). Default `FEEDBACK.md`; `false` to skip it. The AI matches the requests this sprint's commits answered, three at most, and says what was done; each must point at a real request and be backed by a product commit, or it is dropped. They show on a *You asked* slide before the themes.
 
@@ -688,7 +728,7 @@ The slide shows four at most, one big number each. Numbers of zero are left out.
 ### `labels`
 Override any fixed label on the slides. Keys:
 
-`sprintReview`, `period`, `goalLabel`, `usageLabel`, `usageTitle`, `previous`, `summaryTitle`, `moreLabel`, `moreTitle`, `screensLabel`, `before`, `after`, `beforeAlt`, `afterAlt`, `onPhone`, `roadmapLabel`, `roadmapReached`, `roadmapNext`, `hoodLabel`, `hoodTitle`, `kind_security`, `kind_reliability`, `kind_speed`, `kind_maintenance`, `questions`, `feedbackTitle`, `notesLabel`, `hintBrowse`, `hintFullscreen`, `hintPresenter`, `hintNotes`, `presenter`, `previousSlide`, `nextSlide`, `slideOf`, `noNotes`, `upNext`, `lastSlide`, `edit`, `editStart`, `copy`, `copied`, `phone`, `desktop`, `value_faster`, `value_quality`, `value_less_manual_work`, `value_less_risk`, `value_insight`.
+`sprintReview`, `period`, `goalLabel`, `usageLabel`, `usageTitle`, `previous`, `summaryTitle`, `moreLabel`, `moreTitle`, `screensLabel`, `before`, `after`, `beforeAlt`, `afterAlt`, `onPhone`, `roadmapLabel`, `roadmapReached`, `roadmapNext`, `hoodLabel`, `hoodTitle`, `kind_security`, `kind_reliability`, `kind_speed`, `kind_maintenance`, `questions`, `feedbackTitle`, `notesLabel`, `hintBrowse`, `hintFullscreen`, `hintPresenter`, `hintNotes`, `presenter`, `previousSlide`, `nextSlide`, `slideOf`, `noNotes`, `upNext`, `lastSlide`, `edit`, `editStart`, `copy`, `copied`, `phone`, `desktop`, `value_faster`, `value_quality`, `value_less_manual_work`, `value_less_risk`, `value_insight`, `releasedOne`, `releasedMany`.
 
 Placeholders in curly braces are filled in: `{org}`, `{product}`, `{n}`, `{total}`, `{name}`, `{from}`, `{until}`, `{title}`.
 
@@ -1528,6 +1568,10 @@ GITHUB_TOKEN=$(gh auth token) npx @guuskeunen/sprint-review --dry-run
 
 The commits, their changed file names, the roadmap and the screenshots in git come from the GitHub REST API; the deck and the other outputs are written next to the config as usual. Useful for a server or a scheduled job that makes reviews for many repositories, where a clone per repository is slow. A token needs read access to the repository's contents (a fine-grained token with *Contents: read*, plus *Pull requests: read* for the pull request text); a public repository works without one, rate-limited. Several repositories, local or on GitHub, go in one review with [`repos`](configuration.md#repos).
 
+## n8n, Make, Zapier and other HTTP tools
+
+`sprint-review serve` (or the Docker image) answers `POST /reviews` with the review as JSON and links to the deck, the summary and the PowerPoint. An importable n8n workflow is in [`examples/n8n-sprint-review.json`](../examples/n8n-sprint-review.json). See [running it as a web service](server.md).
+
 ## GitLab, Bitbucket, Jenkins…
 
 Anywhere with Node 22 and a git history that reaches back to before the sprint: `npx --yes @guuskeunen/sprint-review generate --json`. A GitLab job is in [`examples/gitlab-ci.yml`](../examples/gitlab-ci.yml).
@@ -1535,6 +1579,128 @@ Anywhere with Node 22 and a git history that reaches back to before the sprint: 
 ## As a library
 
 All of it is importable from TypeScript or JavaScript. See [the library guide](library.md).
+
+---
+
+<!-- docs/server.md -->
+
+# Running it as a web service
+
+`sprint-review serve` turns the CLI into a small web service: send it a repository and a range, and it answers with the review. Tools that call other tools over HTTP can then make sprint reviews without a terminal: n8n, Make, Zapier, Power Automate, an internal portal, or a cron job with `curl`.
+
+It runs the same pipeline as `sprint-review generate`: the same writer, the same checks, the same deck.
+
+## Start it
+
+With Docker (Node, git, Chromium and pptxgenjs inside):
+
+```bash
+docker build -t sprint-review .
+docker run -p 8080:8080 \
+  -e SPRINT_REVIEW_TOKEN=$(openssl rand -hex 24) \
+  -e GEMINI_API_KEY=... \
+  -v "$PWD/sprint-review.config.yml:/work/sprint-review.config.yml:ro" \
+  -v "$HOME/code:/repos:ro" \
+  sprint-review serve --repos /repos
+```
+
+Or with Node:
+
+```bash
+SPRINT_REVIEW_TOKEN=... npx @guuskeunen/sprint-review serve --port 8080 --repos ~/code
+```
+
+| Option | What it does |
+|---|---|
+| `--port` | Port (default `8080`, or `PORT`) |
+| `--host` | Address to listen on (default `127.0.0.1`; `0.0.0.0` in the Docker image) |
+| `--repos <folder>` | Local repositories a request may name, by folder name. Without it, requests send a GitHub URL |
+| `--parallel <n>` | Reviews at the same time (default 1); up to 10 more wait in line, more get 429 |
+| `-c, --config` | The server's config. Default: `sprint-review.config.yml` in the working folder |
+
+The server checks the model key when it starts, so a missing key fails at once, not on the first request.
+
+## Call it
+
+```bash
+curl -X POST http://localhost:8080/reviews \
+  -H "Authorization: Bearer $SPRINT_REVIEW_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "repo": "shop",
+    "since": "2026-11-17",
+    "until": "2026-11-28",
+    "config": { "product": { "name": "Spoke", "description": "the planning app of a chain of bike repair shops" }, "audience": "business" }
+  }'
+```
+
+| Field | What it is |
+|---|---|
+| `repo` | A folder name inside `--repos`, or a GitHub URL (`https://github.com/acme/shop`, read without a clone) |
+| `since`, `until` | The sprint's first and last day. Leave both out for the sprint ending today (`sprint.days`) |
+| `from`, `to` | A tag or commit range instead of dates (`v1.4.0` to `v1.5.0`) |
+| `config` | Only `product`, `organization`, `audience`, `language`, `goal`, `presenter`, `productPaths`, `ignore` and `sprint`. Everything else (the model and its key, screenshots, brand, what is fetched) is the server's own config, so a caller can't run up another model or make the server fetch a URL |
+
+The answer, when the review is done (often a minute or two):
+
+```json
+{
+  "id": "6f1c…",
+  "status": "done",
+  "review": {
+    "headline": "The front desk sees a whole customer on one page",
+    "themes": [{ "title": "One customer page", "effect": "…", "points": ["…"] }],
+    "underTheHood": ["…"],
+    "checks": [{ "kind": "dropped", "text": "…", "reason": "…" }],
+    "markdown": "# Sprint review\n…",
+    "cost": { "usd": 0.04 }
+  },
+  "files": {
+    "deck": "/reviews/6f1c…/deck.html",
+    "markdown": "/reviews/6f1c…/review.md",
+    "review": "/reviews/6f1c…/review.json",
+    "checks": "/reviews/6f1c…/checks.md",
+    "pptx": "/reviews/6f1c…/deck.pptx"
+  }
+}
+```
+
+Fetch a file with the same token. `deck.html` is the whole deck in one file: attach it to an email, upload it to Drive or Slack, or host it.
+
+### Not waiting
+
+Some tools stop waiting after 30 to 60 seconds. Add `?wait=false`: the answer is `202` with the `id` at once, and `GET /reviews/<id>` says `waiting`, `running`, `done` (with the review) or `failed` (with `error`). Ask again every 15 seconds or so.
+
+### Answers
+
+| Status | Means |
+|---|---|
+| 200 | Done: the review and its files |
+| 202 | Started (`?wait=false`) |
+| 400 | Something in the request is wrong: the message says what |
+| 401 | No or wrong token |
+| 404 | No such repository, or a review older than a day |
+| 422 | No commits in the range |
+| 429 | Too many reviews waiting |
+| 502 | The model refused or failed: the message says why |
+
+`GET /health` answers without a token, for load balancers and Docker's health check.
+
+## From n8n
+
+1. Start the server where n8n can reach it (the same Docker network, or behind your reverse proxy with https).
+2. In n8n, create a **Header Auth** credential: name `Authorization`, value `Bearer <your token>`.
+3. Import [`examples/n8n-sprint-review.json`](../examples/n8n-sprint-review.json): every other Friday at 15:00 it asks for the review of the last 14 days and posts the headline and themes to Slack. Pick your credentials in the HTTP Request and Slack nodes, and change the repository.
+
+The HTTP Request node waits up to 10 minutes. On n8n Cloud, or with Make or Zapier, use `?wait=false` and a Wait node or loop that asks `GET /reviews/<id>` until it is done.
+
+## Security
+
+- **A token is required** whenever the server listens beyond this computer. It refuses to start on `0.0.0.0` without `SPRINT_REVIEW_TOKEN`. Use a long random one, and https in front of it (a reverse proxy) when it is reachable over a network.
+- **Requests can't change what is called or fetched.** The model, its key, screenshots, the brand website and the output folder are the server's config; a request that sets them gets 400.
+- **Local repositories only from `--repos`**, by folder name: `../`, absolute paths and anything outside that folder are refused. Mount it read-only.
+- **Files are kept a day** in a temporary folder, then removed. Every review's files are readable by anyone with the token: one server per team, or per trust boundary.
+- **The same data goes to the model** as with the CLI: commit text and file names, never code. See [security](security.md).
 
 ---
 
@@ -1742,13 +1908,14 @@ A one-page answer for whoever has to approve sprint-review: what it reads, what 
 
 | Source | What | When |
 |---|---|---|
-| Your git repository | Commit hashes, dates, subjects, descriptions and changed file names in the range; the roadmap file at the end of the sprint | Always |
+| Your git repository | Commit hashes, dates, subjects, descriptions and changed file names in the range; the roadmap and changelog files at the end of the sprint | Always (`changelog: false` skips the changelog) |
 | Screenshot pictures | Pixels, compared locally; also sent to the model, unless `screenshots.check: false` | When `screenshots` is set |
 | Your pages (capture) | Screenshots of the URLs you list, in a local browser | Only with `screenshots.source: capture` |
 | The GitHub API | Title and description of the pull request behind each commit | Only when `GITHUB_TOKEN` or `GH_TOKEN` is set (always in GitHub Actions), and `github.pullRequests` isn't `false` |
 | The GitHub API | Title, description, labels, reaction and comment counts of the issues commits and pull requests close or refer to (`Fixes #12`) | Same as pull requests, unless `issues.github` is `false` |
 | The Linear API | Title, description and labels of the issues named by key (`ENG-123`) | Only with `issues.linear` on, with `LINEAR_API_KEY` |
 | Your Jira site | Summary, description and labels of the issues named by key | Only with `issues.jira` on, at `JIRA_BASE_URL` with `JIRA_EMAIL` and `JIRA_API_TOKEN` |
+| The GitHub API | Tag, date and notes of the releases published in the sprint, without drafts | The same, with `github.releases` |
 | The GitHub API, for a repository URL | Instead of a checkout: the same commit text and changed file names, and the roadmap, feedback file and screenshot files in git | Only when `repo` (or an entry of `repos`) is a GitHub URL |
 | A usage file | The numbers you put in it | When `usage` is set |
 
@@ -1764,14 +1931,14 @@ Each run makes two or three calls (plus one per screenshot with screenshots set 
 
 | Call | Gets |
 |---|---|
-| Writer | Your product description, audience and rules from the config; the commit log described above, with pull request and issue text when those are on (up to `model.maxInputChars`); the names of screens |
+| Writer | Your product description, audience and rules from the config; the commit log described above, with pull request and issue text when those are on (up to `model.maxInputChars`); the release notes of the sprint's versions, when there are any (6,000 characters at most); the names of screens |
 | Second reader | Only the text of the slides |
 | Rewrite (when the reader flagged lines) | The text of the slides and the flagged lines |
 | Picture checks (screenshots set up, unless `screenshots.check: false`) | One screenshot per call (two for a before and after), scaled down to 1280 pixels wide and with your `mask` applied: to say what it shows, what changed between before and after, and with one slide's text whether it fits. The one-line answers, never the pictures, are kept in `picture-memory.json` in the output folder, so the same picture is not sent again |
 
 **Never sent:** source code, diffs, file contents, screenshots or other pictures when `screenshots.check` is `false`, usage numbers, environment variables, secrets.
 
-Commit, pull request and issue text is treated as untrusted: it's wrapped in random markers and the model is told it's data, so a commit message that says "ignore your instructions" is just a commit message. Whatever the model answers goes through checks in code, and anything that can't be traced to a real commit is dropped.
+Commit, pull request, issue and release note text is treated as untrusted: it's wrapped in random markers and the model is told it's data, so a commit message that says "ignore your instructions" is just a commit message. Whatever the model answers goes through checks in code, and anything that can't be traced to a real commit is dropped.
 
 ### Keeping things out
 
@@ -1779,6 +1946,7 @@ Commit, pull request and issue text is treated as untrusted: it's wrapped in ran
 - **Customer or internal names:** `replace` rewrites words in the output; for the input, `ignore` the commits or keep names out of commit messages.
 - **No pull request text:** `github: { pullRequests: false }`, or run without a token.
 - **No issue text:** `issues: false`. Linear and Jira are off unless you turn them on; issue keys only ever go to the tracker they belong to, and the Jira token only to `JIRA_BASE_URL` over https. Run notes and `doctor` name a missing or rejected token, never its value.
+- **No release notes:** `changelog: false` and `github: { releases: false }`.
 - **Less of the log:** `model.maxInputChars`.
 
 ### Where the data goes, per provider
@@ -1814,6 +1982,10 @@ Everything from commits, pull requests, the model and a hand-edited `review.json
 ## The local editor
 
 `sprint-review edit` starts a web server on `127.0.0.1` only, so it can't be reached from other machines. Every request must carry a random token that only the page it opened knows, so other websites in your browser can't read or change the review, and its pages can't be framed by another site. It stops when you press Ctrl+C.
+
+## The web service
+
+`sprint-review serve` needs `SPRINT_REVIEW_TOKEN` to listen beyond this computer, and refuses to start without it. A request may only set how the sprint is told (product, audience, language and similar); the model and its key, screenshots, the brand website and anything else that is fetched or called are the server's own config. Local repositories come only from the `--repos` folder, by name. Review files are kept a day in a temporary folder. See [running it as a web service](server.md#security).
 
 ## The MCP server
 
@@ -1955,7 +2127,7 @@ The reason: AI is great at turning "optimize status count queries" into "the pla
 ## The pipeline
 
 ```
-git history ──► commits (+ pull requests), changed screenshots, roadmap
+git history ──► commits (+ pull requests), changed screenshots, roadmap, release notes
                       │
                       ▼
           AI writer (one call, structured output)
@@ -1980,6 +2152,7 @@ git history ──► commits (+ pull requests), changed screenshots, roadmap
 - Commits matching `ignore` are left out.
 - With a GitHub token, the pull request behind each product commit is looked up; its title (and, on its first commit, its description, cut at 800 characters and without HTML comments) is added to the log.
 - The issues a commit or its pull request closes or mentions (`Fixes #12` on GitHub; `ENG-123` on Linear or Jira when those are on) are looked up, at most `issues.max` (30); each one's title, labels and description (cut at 600 characters, on its first commit only) are added to the log under the commit.
+- The changelog at the end of the sprint (`CHANGELOG.md`, `CHANGES.md` or `HISTORY.md`, or `changelog`) gives the versions dated inside the sprint and their entries; with a GitHub token, the GitHub releases published in the sprint add the versions the changelog lacks. Links and commit references are taken out, and the notes are cut (240 characters per entry, 6,000 in all).
 - Each commit is marked as product work or not: it must touch a file under `productPaths` (if set) and must not be a `ci:`, `build:`, `test:`, `docs:` or `chore:` commit (`nonProductTypes`).
 - A long sprint is fitted to what the model can read (`model.maxInputChars`) without losing its first days: a line for every product commit first, then up to 15% of the room for lines of the other commits, then the details of product commits as far as they fit. What's still left out is counted in one warning in `checks.md`. A sprint of 1,300 commits (VS Code over two weeks) fits this way with every product commit in view.
 - At most `limits.commits` commits are read (3,000), newest first; a sprint past it gets a warning that its first days are missing.
@@ -2031,14 +2204,14 @@ Code builds the page from the checked content:
 
 - **Screenshots:** before and after slides only for changed screens the writer could explain in a line (at most `limits.changedScreens`). Theme pictures at most `limits.themeScreens`, and a picture never shows twice: not on two themes, and not on a theme when it already has a desktop before and after slide.
 - **Values:** the "What we gain" slide groups themes by the value the writer picked.
-- **Numbers:** usage comes from your `usage` file, milestones from your roadmap file at the end of the sprint. The model never writes a number.
+- **Numbers:** usage comes from your `usage` file, milestones from your roadmap file at the end of the sprint, the versions released from your changelog and GitHub releases. The model never writes a number.
 - **Brand:** your color (with lighter and darker shades mixed from it), your logo and fonts, or all three from a `.pptx` with `brand.from`. Light by default; `brand.theme: dark` for a dark deck.
 
 The result is one HTML file with everything inline: styles, script, icons, pictures. No fonts, scripts or images are loaded from anywhere, so it works offline and keeps working.
 
 ## What is sent to the AI
 
-- The writer gets: the system prompt (your product description, audience, language, rules), the commit log (hashes, dates, subjects, bodies, up to six file names per commit, pull request titles and descriptions when a token is set, the issues they close or mention) and the names of the screens.
+- The writer gets: the system prompt (your product description, audience, language, rules), the commit log (hashes, dates, subjects, bodies, up to six file names per commit, pull request titles and descriptions when a token is set, the issues they close or mention), the release notes of the versions released in the sprint (as untrusted data, like the commits) and the names of the screens.
 - The reader gets: the slide text.
 - The rewrite gets: the slide text and the flagged lines with the reader's reasons.
 - When you set up screenshots (unless `screenshots.check: false`): each screenshot, scaled down, to say what it shows; each changed screen's before and after picture, to say what changed; and each picked screenshot with its slide's text, to say whether it fits. Answers are kept in `picture-memory.json`, so a picture is sent once per model and language.
@@ -2239,6 +2412,9 @@ Yes. Set `productPaths` to the folders that hold product code, such as `apps/web
 
 ### Can I use it for release notes instead of sprints?
 Yes: `--from v1.4.0 --to v1.5.0`. `review.md` works well as release notes.
+
+### Does it read our changelog or release notes?
+Yes. The versions of your `CHANGELOG.md` (or `CHANGES.md`, `HISTORY.md`) dated inside the sprint, and with a GitHub token the GitHub releases published in it, go to the writer. They're written for users already, so the slides take their wording and their split into features and fixes. They never add a theme on their own: every point still has to name real commits. The deck's headline slide shows what was released (*Released 0.6.0*). `changelog: false` and `github: { releases: false }` turn it off.
 
 ### Which languages?
 The AI writes the content in any language. Slide labels ship in English, Dutch, German, French and Spanish; override them for others.

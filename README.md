@@ -152,6 +152,17 @@ The review also lands in the job summary. Want a pull request to review and a sh
 
 The Claude Code plugin brings the skill and the MCP server. Other clients: `npx -y @guuskeunen/sprint-review mcp`. Then ask *"make our sprint review for the last two weeks"*. → **[Integrations](https://github.com/guuskeunen/sprint-review/blob/main/docs/integrations.md)**: MCP, OpenAI, Slack, pull requests, GitLab
 
+## Call it from n8n, Make, Zapier or any HTTP tool
+
+```bash
+docker build -t sprint-review https://github.com/guuskeunen/sprint-review.git
+docker run -p 8080:8080 -e SPRINT_REVIEW_TOKEN=... -e GEMINI_API_KEY=... sprint-review serve
+curl -X POST localhost:8080/reviews -H "Authorization: Bearer $SPRINT_REVIEW_TOKEN" \
+  -d '{"repo":"https://github.com/acme/shop","since":"2026-11-17","until":"2026-11-28"}'
+```
+
+The answer is the review as JSON, with links to the deck, the summary and the PowerPoint. An n8n workflow that posts the review to Slack every other Friday is in [`examples/`](examples/n8n-sprint-review.json). → **[Running it as a web service](https://github.com/guuskeunen/sprint-review/blob/main/docs/server.md)**
+
 ## Configuration at a glance
 
 ```yaml
@@ -180,6 +191,7 @@ screenshots:
 - [GitHub Action](https://github.com/guuskeunen/sprint-review/blob/main/docs/github-action.md): scheduled reviews, pull requests, GitHub Pages, Slack, GitLab
 - [Editing and presenting](https://github.com/guuskeunen/sprint-review/blob/main/docs/editing.md): the editor, presenting, PDF and PowerPoint
 - [Integrations](https://github.com/guuskeunen/sprint-review/blob/main/docs/integrations.md): MCP server, Claude Code skill, Slack, pull request context
+- [Web service](https://github.com/guuskeunen/sprint-review/blob/main/docs/server.md): `serve` and Docker, for n8n, Make, Zapier and other HTTP tools
 - [Models and providers](https://github.com/guuskeunen/sprint-review/blob/main/docs/models.md): Claude, Bedrock, Azure, OpenAI, OpenRouter, Gemini, Mistral, Ollama, LM Studio
 - [Security and privacy](https://github.com/guuskeunen/sprint-review/blob/main/docs/security.md): what it reads, what it sends where, what it never does
 - [Quality benchmark](https://github.com/guuskeunen/sprint-review/blob/main/docs/benchmark.md): how every prompt and model change is measured
@@ -208,7 +220,19 @@ screenshots:
 - [x] More models: Bedrock, Azure, OpenAI, OpenRouter, Gemini, Mistral, Ollama, LM Studio
 - [x] MCP server, Claude Code skill and plugin
 - [x] A quality benchmark for every prompt and model change
-- [ ] Linked issues (GitHub, Jira, Linear) as extra context
+- [x] Linked issues (GitHub, Jira, Linear) as extra context
+- [x] A web service and Docker image, for n8n, Make, Zapier and other HTTP tools
+- [ ] A published Docker image (GitHub Container Registry), built with every release
+- [ ] Try it on any public repository in one command: `npx @guuskeunen/sprint-review https://github.com/owner/name`
+- [ ] A hosted demo page: paste a GitHub URL, get a deck
+- [ ] GitLab and Azure DevOps without a clone, with their merge requests and issues as context
+- [ ] A one-page data statement for security reviews: what is read, what is sent where, what never leaves
+- [ ] A Slack app: make and post the review from a channel
+- [ ] An n8n community node: "Create sprint review", with the deck as a file for the next node
+- [ ] The tracker's sprint as the range: a Jira sprint or Linear cycle instead of dates
+- [ ] More places to deliver: Microsoft Teams, email, Confluence, Notion, GitHub Pages, Google Slides
+- [ ] A scheduled GitHub Action template that builds, publishes and posts the review on the sprint's last day
+- [ ] Presenter support: a timer, a target length per slide and a practice script
 - [ ] Export into your own PowerPoint layouts, not just its look
 - [ ] More slide languages built in
 

@@ -27,6 +27,9 @@ Yes. Set `productPaths` to the folders that hold product code, such as `apps/web
 ### Can I use it for release notes instead of sprints?
 Yes: `--from v1.4.0 --to v1.5.0`. `review.md` works well as release notes.
 
+### Does it read our changelog or release notes?
+Yes. The versions of your `CHANGELOG.md` (or `CHANGES.md`, `HISTORY.md`) dated inside the sprint, and with a GitHub token the GitHub releases published in it, go to the writer. They're written for users already, so the slides take their wording and their split into features and fixes. They never add a theme on their own: every point still has to name real commits. The deck's headline slide shows what was released (*Released 0.6.0*). `changelog: false` and `github: { releases: false }` turn it off.
+
 ### Which languages?
 The AI writes the content in any language. Slide labels ship in English, Dutch, German, French and Spanish; override them for others.
 

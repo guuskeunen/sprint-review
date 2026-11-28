@@ -34,7 +34,7 @@ test('short hashes that start the same in two repositories get longer, so the wr
   assert.deepEqual(out.map((c) => c.hash), ['abcdef123', 'abcdef129', '1234567']);
 });
 
-test('several repositories: each with its own settings, marked by name, merged and fetched per repository', async () => {
+test('several repositories: each with its own settings, marked by name, merged and fetched per repository', async (t) => {
   const web = demoRepo();
   const api = backendRepo();
   const config = normalize({ productPaths: ['src/'], repos: [{ repo: web, name: 'Web' }, { repo: api, name: 'Api', productPaths: ['api/'], ignore: ['^docs'] }] }, web);
@@ -54,19 +54,25 @@ test('several repositories: each with its own settings, marked by name, merged a
   assert.deepEqual(capped.sources.map((s) => capped.commits.filter((c) => c.repo === s.name).length), [2, 2], 'two each');
   assert.equal(capped.truncated, true);
 
-  // Pull requests per repository, from each one's origin remote.
+  // Pull requests per repository, from each one's origin remote. In CI, GITHUB_REPOSITORY names the
+  // checked-out repository and rightly wins for the first one: this test is about the remotes.
+  const ci = process.env.GITHUB_REPOSITORY;
+  delete process.env.GITHUB_REPOSITORY;
+  t.after(() => {
+    if (ci !== undefined) process.env.GITHUB_REPOSITORY = ci;
+  });
   execFileSync('git', ['-C', web, 'remote', 'add', 'origin', 'https://github.com/acme/web.git']);
   execFileSync('git', ['-C', api, 'remote', 'add', 'origin', 'git@github.com:acme/api.git']);
   const asked: string[] = [];
   const fake = (async (url: string) => (asked.push(String(url)), Response.json([]))) as unknown as typeof fetch;
-  await withContext(sprint, { ...config, github: { pullRequests: 'on', repo: null }, issues: { ...config.issues, max: 0 } }, fake, () => {});
+  await withContext(sprint, { ...config, github: { ...config.github, pullRequests: 'on' }, issues: { ...config.issues, max: 0 } }, fake, () => {});
   assert.ok(asked.some((u) => u.includes('/repos/acme/web/')) && asked.some((u) => u.includes('/repos/acme/api/')));
   assert.ok(asked.filter((u) => u.includes('/repos/acme/api/')).every((u) => apiCommits.some((c) => u.includes(`/commits/${c.hash}/`))), 'each commit is looked up in its own repository');
 
   // A bare #3 is an issue of the commit's own repository.
   asked.length = 0;
   const fixing = { ...sprint, commits: sprint.commits.map((c) => ({ ...c, body: 'Fixes #3' })) };
-  await withContext(fixing, { ...config, github: { pullRequests: 'off', repo: null }, issues: { ...config.issues, github: 'on' } }, fake, () => {});
+  await withContext(fixing, { ...config, github: { ...config.github, pullRequests: 'off' }, issues: { ...config.issues, github: 'on' } }, fake, () => {});
   assert.ok(asked.includes('https://api.github.com/repos/acme/web/issues/3') && asked.includes('https://api.github.com/repos/acme/api/issues/3'), asked.join('\n'));
 });
 
