@@ -9,7 +9,23 @@ export interface Commit {
   /** Whether the commit touched product code (see `productPaths` in the config). */
   product: boolean;
   /** The pull request that brought the commit in, when the GitHub API was reachable. */
-  pullRequest?: { number: number; title: string; body: string };
+  pullRequest?: { number: number; title: string; body: string; branch?: string };
+  /** The issues the commit or its pull request closes or mentions, from GitHub, Linear or Jira. */
+  issues?: Issue[];
+}
+
+/** An issue from a tracker: what problem the work solved, in the words of whoever asked. */
+export interface Issue {
+  tracker: 'github' | 'linear' | 'jira';
+  /** How the commits name it: #12 or owner/name#12 on GitHub, ENG-123 on Linear and Jira. */
+  key: string;
+  title: string;
+  /** The description, clipped. Empty after the first commit that names the issue, to keep the log short. */
+  body: string;
+  labels: string[];
+  /** GitHub only: how many people reacted and commented, a hint of how much it was asked for. */
+  reactions?: number;
+  comments?: number;
 }
 
 export interface Screenshot {

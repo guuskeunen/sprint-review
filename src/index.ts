@@ -17,6 +17,7 @@ export { costOf, priceOf, metered, recordCost, type Cost, type Call, type Price 
 export { capture, CaptureError } from './screens/capture.ts';
 export { startEditor, validReview, type EditorServer } from './surfaces/editor.ts';
 export { withPullRequests, githubRepo } from './git/github.ts';
+export { withIssues } from './issues/issues.ts';
 export { slackMessage, postToSlack } from './surfaces/slack.ts';
 export { doctorChecks, type DoctorLine } from './surfaces/doctor.ts';
 export { handle as handleMcp, TOOLS as MCP_TOOLS, serveMcp } from './surfaces/mcp.ts';

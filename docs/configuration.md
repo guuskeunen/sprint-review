@@ -204,6 +204,26 @@ Pull request titles and descriptions as extra context: teams often write *why* i
 
 One API request per commit with product code (at most 150). Any failure leaves the commits as they were: it never breaks a run.
 
+### `issues`
+The issues the work came from, as the *why*: commits and pull requests say what changed, an issue says what problem it solved and how much it was asked for. Each issue goes to the writer with the commits that name it, so a theme can say what it fixed for whom.
+
+```yaml
+issues:
+  github: auto          # Fixes #12, closes acme/web#3 in commits and pull requests
+  linear: [ENG]         # true for any key, or the team keys to look up
+  jira: false           # true, or the project keys: [SHOP]
+  max: 30
+```
+
+| Key | Default | Description |
+|---|---|---|
+| `github` | `auto` | GitHub issues a commit or its pull request closes or refers to with a keyword: `Fixes #12`, `Closes acme/web#3, #4`, `Refs https://github.com/acme/web/issues/5` (a bare `#12` doesn't count: a squash merge ends its subject with the pull request's own number). `auto`: when `GITHUB_TOKEN` or `GH_TOKEN` is set. `true`: always try (public repositories work without a token, at 60 requests an hour). `false`: never. Uses the repository from [`github.repo`](#github). |
+| `linear` | `false` | Linear issues by key (`ENG-123`) in commit messages, pull request titles and descriptions, and pull request branch names (`guus/eng-123-login`). `true` looks up any key; a list such as `[ENG, APP]` only keys with those prefixes. Needs `LINEAR_API_KEY`, a personal API key (Linear: Settings, Security & access). |
+| `jira` | `false` | Jira Cloud issues by key (`SHOP-42`), found the same way. `true` or a list of project keys. Needs `JIRA_BASE_URL` (`https://<site>.atlassian.net`), `JIRA_EMAIL` and `JIRA_API_TOKEN` (an API token from id.atlassian.com). |
+| `max` | `30` | The most issues read in one run, over all trackers; issues of product commits first. `0` turns issues off. `issues: false` does too. |
+
+Per issue the writer gets the title, the description cut at 600 characters, up to five labels and, on GitHub, the number of reactions and comments. The description goes with the first commit that names the issue only. One request per issue. A missing issue is skipped; any other error (a wrong token, a rate limit) stops asking that tracker, says so in the run's output and never breaks a run. Without prefixes, look-alikes such as `UTF-8` and `SHA-256` are skipped; when both Linear and Jira are on, give each its prefixes so a key is asked of the right one. `sprint-review doctor` shows which trackers are on and whether their tokens are set. Tokens come from the environment only, never the config.
+
 ### `slack`
 `true` to post the summary to Slack after every run. The webhook URL comes from the `SLACK_WEBHOOK_URL` environment variable, never the config. Set `SPRINT_REVIEW_DECK_URL` (or pass `--deck-url`) to add an *Open the deck* button. Default `false`; `--slack` does the same for one run.
 

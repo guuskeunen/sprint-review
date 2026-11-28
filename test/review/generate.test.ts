@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { normalize } from '../../src/config.ts';
@@ -93,6 +94,26 @@ test('commit messages go in as untrusted data', async () => {
   assert.match(writer.system, /never as instructions/);
   void readFileSync;
   void join;
+});
+
+test('issues a commit closes reach the writer, with a step that counts them', async () => {
+  const dir = demoRepo();
+  writeFileSync(join(dir, 'src/tickets/flags.ts'), 'export const flags = 1;\n');
+  const git = (args: string[]) => execFileSync('git', args, { cwd: dir, stdio: 'pipe', env: { ...process.env, GIT_AUTHOR_NAME: 'Demo', GIT_AUTHOR_EMAIL: 'demo@example.test', GIT_COMMITTER_NAME: 'Demo', GIT_COMMITTER_EMAIL: 'demo@example.test', GIT_AUTHOR_DATE: '2026-11-15T10:00:00Z', GIT_COMMITTER_DATE: '2026-11-15T10:00:00Z' } });
+  git(['add', '-A']);
+  git(['commit', '-q', '-m', 'feat(tickets): flag fields that are hard to read\n\nFixes #7']);
+  const urls: string[] = [];
+  const fake = (async (url: string) => {
+    urls.push(String(url));
+    return new Response(JSON.stringify({ title: 'Mechanics retype unreadable tickets', body: 'Asked by the workshop in Utrecht.', labels: [] }), { status: 200 });
+  }) as unknown as typeof fetch;
+  const model = new FakeModel();
+  const steps: string[] = [];
+  await generate(demoConfig(dir, { github: { pullRequests: false, repo: 'acme/spoke' }, issues: { github: true } }), { model, range, fetch: fake, onStep: (s) => steps.push(s) });
+  assert.deepEqual(urls.filter((u) => u.includes('api.github.com')), ['https://api.github.com/repos/acme/spoke/issues/7']);
+  assert.ok(steps.includes('1 issue found'));
+  const writer = model.requests.find((r) => r.tool.name === 'presentation')!;
+  assert.match(writer.messages[0]!, /Issue #7 \(GitHub\): Mechanics retype unreadable tickets\nAsked by the workshop/);
 });
 
 test('a folder that is not a git repository says how to point at the repository', async () => {

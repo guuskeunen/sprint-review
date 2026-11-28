@@ -1,13 +1,14 @@
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
 import type { Config } from '../config.ts';
-import type { ChangedScreen, Milestone, Review, ReviewScreen, ReviewTheme, UsageMetric, WrittenTheme } from '../types.ts';
+import type { ChangedScreen, Commit, Milestone, Review, ReviewScreen, ReviewTheme, UsageMetric, WrittenTheme } from '../types.ts';
 import { History, type Range } from '../git/history.ts';
 import { rangeDays, screens as openScreens, type Screens } from '../screens/screenshots.ts';
 import { capture } from '../screens/capture.ts';
 import { write } from '../ai/writer.ts';
 import { checkPicks, describePictures, type Picture } from '../ai/pictures.ts';
-import { githubRepo, withPullRequests } from '../git/github.ts';
+import { githubRepo, githubToken, wantsGithub, withPullRequests } from '../git/github.ts';
+import { withIssues } from '../issues/issues.ts';
 import type { ModelClient } from '../ai/model.ts';
 import { fill, labelsFor, longDate, shortDate } from '../deck/i18n.ts';
 import { renderDeck } from '../deck/render.ts';
@@ -98,6 +99,25 @@ export function sprintRange(days: number, until = today()): Extract<Range, { kin
   return { kind: 'dates', from: iso(start), until: iso(end) };
 }
 
+/** The commits with the pull requests and issues they came with, when those are on. Never fails a run. */
+async function withContext(commits: Commit[], config: Config, history: History, fetchImpl: typeof fetch, step: (message: string) => void): Promise<Commit[]> {
+  const token = githubToken();
+  const wantPrs = wantsGithub(config.github.pullRequests, token);
+  const wantIssues = wantsGithub(config.issues.github, token);
+  const repo = wantPrs || wantIssues ? githubRepo(history, config.github.repo) : null;
+  if (repo && wantPrs) {
+    step(`Reading pull requests from ${repo}`);
+    const withPrs = await withPullRequests(commits, repo, token, fetchImpl);
+    commits = withPrs.commits;
+    step(`${withPrs.found} pull request${withPrs.found === 1 ? '' : 's'} found`);
+  }
+  if (config.issues.max === 0) return commits;
+  const read = await withIssues(commits, config.issues, { githubRepo: wantIssues ? repo : null, githubToken: token, env: process.env, fetch: fetchImpl });
+  for (const note of read.notes) step(note);
+  if (read.found) step(`${read.found} issue${read.found === 1 ? '' : 's'} found`);
+  return read.commits;
+}
+
 /**
  * Builds the review: reads the history, has the model write the words, puts every picture,
  * number and icon in place itself, and renders the deck. Nothing is published.
@@ -120,15 +140,7 @@ export async function generate(config: Config, options: GenerateOptions): Promis
   }
   step(`Found ${commits.length} commit${commits.length === 1 ? '' : 's'} ${describe(range)}`);
 
-  const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || null;
-  const wantPrs = config.github.pullRequests === 'on' || (config.github.pullRequests === 'auto' && token !== null);
-  const repo = wantPrs ? githubRepo(history, config.github.repo) : null;
-  if (repo) {
-    step(`Reading pull requests from ${repo}`);
-    const withPrs = await withPullRequests(commits, repo, token, options.fetch ?? fetch);
-    commits = withPrs.commits;
-    step(`${withPrs.found} pull request${withPrs.found === 1 ? '' : 's'} found`);
-  }
+  commits = await withContext(commits, config, history, options.fetch ?? fetch, step);
 
   await captureToday(config, history, range, step);
   const t = labelsFor(config.language, config.labels);

@@ -42,6 +42,7 @@ await writeOutputs(review, config, 'sprint-reviews/2026-11-16', { pptx: true });
 | `capture(config.screenshots.capture, root)` | Takes today's screenshots (needs Playwright). |
 | `startEditor(file, config, port?)` | Starts the local editor; returns `{ url, close }`. |
 | `withPullRequests(commits, repo, token)` | Adds pull request titles and descriptions. |
+| `withIssues(commits, config.issues, { githubRepo, githubToken, env, fetch })` | Adds the GitHub, Linear and Jira issues the commits and their pull requests close or mention. |
 | `postToSlack(webhook, review, deckUrl)` | Posts the summary. |
 | `clientFor(config.model)` | An `AnthropicClient` or `OpenAIClient` with the key from the environment. |
 | `renderMarkdown(review)`, `renderChecks(review)` | The Markdown summary and the check log. |

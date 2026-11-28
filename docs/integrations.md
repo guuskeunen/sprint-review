@@ -69,6 +69,30 @@ GITHUB_TOKEN=$(gh auth token) npx @guuskeunen/sprint-review
 
 See [`github`](configuration.md#github) for the options. Pull request text is treated as untrusted input, like commit messages: wrapped and marked as data in the prompt.
 
+## Issues: GitHub, Linear and Jira
+
+Pull requests say *why* sometimes; issues say it nearly always: who asked, and what problem the work solved. The issues a commit or its pull request closes or mentions go to the writer next to that commit, so a theme can say what it fixed.
+
+- **GitHub issues** come along with the pull request token: `Fixes #12` or `Closes acme/web#3` in a commit or pull request. On by default when `GITHUB_TOKEN` is set.
+- **Linear** (`ENG-123` in a commit, pull request or branch name):
+
+  ```bash
+  export LINEAR_API_KEY=lin_api_...   # Linear: Settings, Security & access, Personal API keys
+  ```
+  ```yaml
+  issues: { linear: [ENG] }
+  ```
+- **Jira Cloud** (`SHOP-42`):
+
+  ```bash
+  export JIRA_BASE_URL=https://acme.atlassian.net JIRA_EMAIL=you@acme.com JIRA_API_TOKEN=...   # id.atlassian.com, API tokens
+  ```
+  ```yaml
+  issues: { jira: [SHOP] }
+  ```
+
+In GitHub Actions, put the Linear or Jira values in repository secrets and pass them as `env` to the step. `sprint-review doctor` says which trackers are on and whether their tokens are set. See [`issues`](configuration.md#issues) for every option and [security](security.md#what-it-reads) for what is read. Issue text is untrusted input: anyone who can file an issue can write it, so it is wrapped and marked as data like commit messages.
+
 ## Other models
 
 Claude by default; Bedrock, Azure OpenAI, OpenAI, OpenRouter, Gemini, Mistral, and local models with Ollama or LM Studio are a config line away. See [models and providers](models.md) for setup and an honest table of what's been tested.
