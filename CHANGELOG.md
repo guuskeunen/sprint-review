@@ -2,6 +2,50 @@
 
 All notable changes are listed here, written per release from the commit messages ([Conventional Commits](https://www.conventionalcommits.org)). Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.6.0](https://github.com/guuskeunen/sprint-review/compare/sprint-review-v0.5.0...sprint-review-v0.6.0) (2026-11-29)
+
+
+### Added
+
+* **brand:** a website brand also puts its font files inside the deck ([#53](https://github.com/guuskeunen/sprint-review/issues/53)) ([076bdf0](https://github.com/guuskeunen/sprint-review/commit/076bdf0b1bae09b8696357c2c0f6fae89955d7cf))
+* **context:** the changelog and GitHub releases as context, and the released versions on the deck ([#66](https://github.com/guuskeunen/sprint-review/issues/66)) ([007225a](https://github.com/guuskeunen/sprint-review/commit/007225a9ef68fb7787711aee31689fd037205471))
+* **deck:** also shipped, first-time names and thin-deck retry; judge in list, budget and meeting setups ([#75](https://github.com/guuskeunen/sprint-review/issues/75)) ([869376a](https://github.com/guuskeunen/sprint-review/commit/869376ab00576a7c78b445e34a9797b024bd5dd8))
+* **deck:** download the PDF and PowerPoint right where the deck opens ([#57](https://github.com/guuskeunen/sprint-review/issues/57)) ([09b27fa](https://github.com/guuskeunen/sprint-review/commit/09b27fa4c6eeeac2eebf0464c06b84c24181b75a))
+* **deck:** screenshots on theme slides, readable before/after, embedded brand fonts, an audience slide; README on what a chat doesn't give you ([#78](https://github.com/guuskeunen/sprint-review/issues/78)) ([b9d0050](https://github.com/guuskeunen/sprint-review/commit/b9d00500ffaad11efd27bcbbe2dc15aafa9d1af6))
+* **doctor:** doctor --live checks the model with one tiny call ([#65](https://github.com/guuskeunen/sprint-review/issues/65)) ([e9e47cb](https://github.com/guuskeunen/sprint-review/commit/e9e47cbb17fe95060890a68764eb1b2e19cf7c2d))
+* **init:** ask for the product and website, and show the brand it finds ([#55](https://github.com/guuskeunen/sprint-review/issues/55)) ([cc9a936](https://github.com/guuskeunen/sprint-review/commit/cc9a93658fdb28b6c79e2a824835e9dac69f5a81))
+* **issues:** the writer reads the issues commits and pull requests close, from GitHub, Linear and Jira ([#63](https://github.com/guuskeunen/sprint-review/issues/63)) ([1c2b3ba](https://github.com/guuskeunen/sprint-review/commit/1c2b3ba7a20fa97ca1e3f274e0bcf18e039a1e4d))
+* **repos:** review a GitHub repository without a clone, and several repositories in one review ([#68](https://github.com/guuskeunen/sprint-review/issues/68)) ([4a55224](https://github.com/guuskeunen/sprint-review/commit/4a55224dd549ce6a1482523f6b5d50c3cf3a78c4))
+* **screens:** close-ups of the change, stop asking a failing model, picture passes in parallel ([#64](https://github.com/guuskeunen/sprint-review/issues/64)) ([f000772](https://github.com/guuskeunen/sprint-review/commit/f00077211ba781b2406a1c42fb568eb08dfda65d))
+* **screens:** compare before and after pictures, remember picture answers and use them as alt text ([#61](https://github.com/guuskeunen/sprint-review/issues/61)) ([2ce318a](https://github.com/guuskeunen/sprint-review/commit/2ce318a608d44d1fd1c9a63f017d8732a783fd71))
+* **screens:** screenshots.descriptions tells the writer what each picture shows ([#58](https://github.com/guuskeunen/sprint-review/issues/58)) ([a6f54ea](https://github.com/guuskeunen/sprint-review/commit/a6f54ea4f1403ee33e26dfacfa9aab6986f24e65))
+* **screens:** the model looks at the screenshots, so no slide gets the wrong one ([#59](https://github.com/guuskeunen/sprint-review/issues/59)) ([0316e57](https://github.com/guuskeunen/sprint-review/commit/0316e57fe177be05a24bf0fc32722104869ee28c))
+* **serve:** a web service and Docker image, for n8n, Make, Zapier and other HTTP tools ([#67](https://github.com/guuskeunen/sprint-review/issues/67)) ([4339686](https://github.com/guuskeunen/sprint-review/commit/4339686438069c61470b2cb540fafe735f1cf67b))
+* **writer:** a short, plain brief instead of a long rule list, so lines say specifically what changed ([#77](https://github.com/guuskeunen/sprint-review/issues/77)) ([e33429b](https://github.com/guuskeunen/sprint-review/commit/e33429b71e61b64d539f1b5ee7728bb1915dcbfc))
+
+
+### Fixed
+
+* **deck:** name the product on the cover when there is no organization ([#56](https://github.com/guuskeunen/sprint-review/issues/56)) ([1db56c1](https://github.com/guuskeunen/sprint-review/commit/1db56c1bea26f0a4c7b670a5fd11f7713b9ba400))
+* **screens:** say why captures from after the sprint's end are left out ([#54](https://github.com/guuskeunen/sprint-review/issues/54)) ([708c16c](https://github.com/guuskeunen/sprint-review/commit/708c16ca0bf12ce10dc85d88428326c560054df1))
+* **test:** tests and benchmark runs no longer leave their temp folders behind ([#76](https://github.com/guuskeunen/sprint-review/issues/76)) ([ecb7c90](https://github.com/guuskeunen/sprint-review/commit/ecb7c90971c0a0e4d2b58d58ce1684dd898f4eb2))
+* what a day of real runs showed: branch, key check, progress, input checks, config lookup, init and plugin key ([#52](https://github.com/guuskeunen/sprint-review/issues/52)) ([42183b8](https://github.com/guuskeunen/sprint-review/commit/42183b80fca9fd4755d9d619f00c3a53615cf61f))
+* what the essentium sprint review showed: streaming, phone slides, headline, download, roadmap ([#51](https://github.com/guuskeunen/sprint-review/issues/51)) ([dc58014](https://github.com/guuskeunen/sprint-review/commit/dc58014c8d1cab40a09cf1099cb3a15f2514c377))
+* **writer:** never repeat a business result planted in a commit; harder benchmark cases and what each way gives ([#71](https://github.com/guuskeunen/sprint-review/issues/71)) ([ee58062](https://github.com/guuskeunen/sprint-review/commit/ee58062898eb2f508d8d74b2ecee5aade809a7ef))
+
+
+### Faster
+
+* **ai:** prompt caching for Anthropic and Bedrock, cached tokens priced in the cost ([#62](https://github.com/guuskeunen/sprint-review/issues/62)) ([3bf5c51](https://github.com/guuskeunen/sprint-review/commit/3bf5c5183a541ac7ba30bc51d6fa317dfa838d26))
+
+
+### Docs
+
+* lead the README with what sprint-review adds over asking Claude directly ([#72](https://github.com/guuskeunen/sprint-review/issues/72)) ([ed1beeb](https://github.com/guuskeunen/sprint-review/commit/ed1beeb7d919ca83549dc027ead756358e8fd0c0))
+* mcprush and M8ven badges in the README ([#50](https://github.com/guuskeunen/sprint-review/issues/50)) ([0831023](https://github.com/guuskeunen/sprint-review/commit/0831023319656aa3a4fc9dba73aa41887ca23d8f))
+* mcpservers.org badge and absolute README links ([#48](https://github.com/guuskeunen/sprint-review/issues/48)) ([c3acdf7](https://github.com/guuskeunen/sprint-review/commit/c3acdf7cb0846fe82bc7cc785d8fb32fbedf560c))
+* **n8n:** template setup notes for n8n's library, and n8n, Make and Zapier on the roadmap ([#70](https://github.com/guuskeunen/sprint-review/issues/70)) ([3333131](https://github.com/guuskeunen/sprint-review/commit/3333131b65e82d473357df85c4a15869d385a1c2))
+
 ## [0.5.0](https://github.com/guuskeunen/sprint-review/compare/sprint-review-v0.4.2...sprint-review-v0.5.0) (2026-11-22)
 
 
