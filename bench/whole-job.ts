@@ -14,22 +14,26 @@
  * "Deck A" and "Deck B", twice with the decks swapped. A way wins only when it wins both times.
  * The effort each way takes is reported next to the verdict, not judged.
  */
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import type { Config } from '../src/config.ts';
 import { generate } from '../src/review/generate.ts';
+import { writeOutputs } from '../src/review/output.ts';
+import type { Review } from '../src/types.ts';
 import { forModel } from '../src/ai/pictures.ts';
 import { costOf, metered, priceOf, type Call } from '../src/ai/costs.ts';
 import type { ModelAnswer, ModelClient, ModelImage, ModelRequest } from '../src/ai/model.ts';
-import { AUDIENCE_WORDS, BASELINE_SYSTEM, buildRepo, caseCommits, caseConfig, cutLog, gitLogText, isFatal, type BenchCase } from './bench.ts';
+import { AUDIENCE_WORDS, BASELINE_SYSTEM, buildRepo, caseCommits, caseConfig, cutLog, gitLogText, isFatal, sourceTexts, sprintHashes, type BenchCase } from './bench.ts';
+import { deliveryOf, deliverySection, recordOf, slideTitles, type DeckRecord, type Delivery, type DeliveryCase, type ScreenFile, type WayInput } from './delivery.ts';
+import { pipelineFormats, verifiedLines, type Recorded } from './what-you-get.ts';
 import { fakeGithub, pastedPullRequests } from './github.ts';
 import { outcomeOf, prepare, type OrderVerdict, type RealCase } from './judge.ts';
 import { estimateLine, judgeGate, type Estimate } from './judge-cost.ts';
 import { JUDGE_SYSTEM } from './judge-prompts.ts';
-import { MAX_SLIDES, MIN_TEXT_PX, measuresOf, openBrowser, VIEWPORT, type Capture, type CapturedDeck, type DeckMeasures } from './whole-job-capture.ts';
+import { MAX_SLIDES, MIN_TEXT_PX, measuresOf, openBrowser, VIEWPORT, type Capture, type CapturedDeck, type CaptureOptions, type DeckMeasures } from './whole-job-capture.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -76,9 +80,20 @@ export interface Job {
   /** sprint-review's own commit log, for the cost estimate. */
   writerLog: string;
   drift: string | null;
-  /** Runs sprint-review's real pipeline on the case and returns its deck.html. */
-  runSprintReview: (model: ModelClient) => Promise<string>;
+  /** The full hashes of the sprint's commits: what a line must cite to be verified. */
+  hashes: string[];
+  /** Every text the sprint came with (commit messages, pull requests, issues): where a number on a slide may come from. */
+  sources: string[];
+  /** Every screenshot file of the case, before and after the sprint: what a picture on a slide is matched against. */
+  screenFiles: ScreenFile[];
+  /** The screens (keys without the device) that changed visibly and should get a before and after pair. */
+  pairs: string[];
+  /** Runs sprint-review's real pipeline on the case and returns its deck.html and the review it rendered. */
+  runSprintReview: (model: ModelClient) => Promise<{ html: string; review: Review }>;
 }
+
+/** What the judge is given of a case: the evidence, and the judge's own room to answer. */
+export type Evidence = Pick<Job, 'product' | 'log' | 'prs' | 'screens' | 'brand'> & { config: { model: { maxTokens: number } } };
 
 /** The brand a case sets: its color, its logo (an SVG logo turned into a PNG for the model) and its font names. */
 export async function brandOf(raw: unknown): Promise<Brand | null> {
@@ -95,20 +110,40 @@ export async function brandOf(raw: unknown): Promise<Brand | null> {
  * the end of the sprint. The same pictures sprint-review reads from git.
  */
 export function screensOf(c: BenchCase): Screenshot[] {
+  return screenFilesOf(c)
+    .filter((f) => f.changed && f.version === 'after')
+    .map((f) => ({ key: f.key, name: f.name, png: f.png }));
+}
+
+/**
+ * Every screenshot file of the case: per screen, the after picture (as it is at the end of the
+ * sprint) when a commit of the sprint changed it, and the before picture (as it was when the sprint
+ * began) when it existed then. A screen the sprint didn't change has only its before picture.
+ */
+export function screenFilesOf(c: BenchCase): ScreenFile[] {
   const sc = c.config.screenshots as { source?: string; dir?: string; names?: Record<string, string> } | undefined;
   if (!sc?.dir || sc.source !== 'git') return [];
-  const latest = new Map<string, string>();
+  const before = new Map<string, string>();
+  const after = new Map<string, string>();
   for (const commit of caseCommits(c)) {
-    if (commit.merge || commit.date < c.range.from || commit.date > c.range.until) continue;
+    if (commit.merge || commit.date > c.range.until) continue;
     for (const [path, content] of Object.entries(commit.files)) {
-      if (path.startsWith(`${sc.dir}/`) && path.endsWith('.png') && typeof content !== 'string') latest.set(path.slice(sc.dir.length + 1, -4), content.fixture);
+      if (path.startsWith(`${sc.dir}/`) && path.endsWith('.png') && typeof content !== 'string') (commit.date < c.range.from ? before : after).set(path.slice(sc.dir.length + 1, -4), content.fixture);
     }
   }
-  return [...latest.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, fixture]) => {
+  const name = (key: string) => {
     const device = /-(desktop|phone)$/.exec(key)?.[1];
     const screen = device ? key.slice(0, -device.length - 1) : key;
-    return { key, name: `${sc.names?.[screen] ?? screen}${device ? ` (${device})` : ''}`, png: readFileSync(join(ROOT, fixture)) };
-  });
+    return `${sc.names?.[screen] ?? screen}${device ? ` (${device})` : ''}`;
+  };
+  const file = (key: string, version: 'before' | 'after', fixture: string): ScreenFile => ({ id: `${key}@${version}`, key, name: name(key), version, changed: after.has(key), png: readFileSync(join(ROOT, fixture)) });
+  return [...new Set([...before.keys(), ...after.keys()])].sort().flatMap((key) => [...(before.has(key) ? [file(key, 'before', before.get(key)!)] : []), ...(after.has(key) ? [file(key, 'after', after.get(key)!)] : [])]);
+}
+
+/** The screens the case expects a before and after pair of (`expect.beforeAfter`, by name), as screen keys. */
+function pairsOf(c: BenchCase): string[] {
+  const names = ((c.config.screenshots ?? {}) as { names?: Record<string, string> }).names ?? {};
+  return (c.expect.beforeAfter ?? []).map((n) => Object.entries(names).find(([, v]) => v === n)?.[0] ?? n);
 }
 
 function audienceWords(config: Record<string, unknown>): string {
@@ -141,7 +176,11 @@ export async function sampleJob(c: BenchCase, modelConfig: Record<string, unknow
     brand: await brandOf(c.config.brand),
     writerLog: log,
     drift: null,
-    runSprintReview: async (model) => (await generate(config, { model, range: { kind: 'dates', ...c.range }, fetch: fakeGithub(c, dir) })).html,
+    hashes: sprintHashes(dir, c.range),
+    sources: sourceTexts(c),
+    screenFiles: screenFilesOf(c),
+    pairs: pairsOf(c),
+    runSprintReview: async (model) => generate(config, { model, range: { kind: 'dates', ...c.range }, fetch: fakeGithub(c, dir) }),
   };
 }
 
@@ -163,7 +202,11 @@ export async function realJob(rc: RealCase, modelConfig: Record<string, unknown>
     brand: await brandOf(rc.config.brand),
     writerLog: p.writerLog,
     drift: p.drift,
-    runSprintReview: async (model) => (await generate(p.config, { model, range: p.range, fetch: p.fetch })).html,
+    hashes: p.fullHashes,
+    sources: p.commits.flatMap((c) => [c.subject, c.body, ...(c.pullRequest ? [c.pullRequest.title, c.pullRequest.body] : []), ...(c.issues ?? []).flatMap((i) => [i.title, i.body])]),
+    screenFiles: [],
+    pairs: [],
+    runSprintReview: async (model) => generate(p.config, { model, range: p.range, fetch: p.fetch }),
   };
 }
 
@@ -188,7 +231,7 @@ export const HTML_TOOL = {
 export const BY_HAND_MAX_TOKENS = 32_000;
 
 /** The pictures the person attaches, in order: the logo first when there is one, then the screenshots. */
-export function attachments(job: Job): { label: string; placeholder: string; png: Buffer }[] {
+export function attachments(job: Pick<Job, 'brand' | 'screens'>): { label: string; placeholder: string; png: Buffer }[] {
   return [
     ...(job.brand?.logo ? [{ label: 'Our logo', placeholder: '{{logo}}', png: job.brand.logo.png }] : []),
     ...job.screens.map((s) => ({ label: s.name, placeholder: `{{screenshot:${s.key}}}`, png: s.png })),
@@ -305,7 +348,7 @@ export function byHandSteps(job: Job): string[] {
 const STAKEHOLDERS = AUDIENCE_WORDS.business!.replace(/^our /, '');
 
 /** What the judge rates per deck: the screens rating only when the evidence has screenshots. */
-function ratings(job: Job): { key: 'clarity' | 'visual' | 'screens' | 'coverage'; line: string }[] {
+function ratings(job: Pick<Job, 'brand' | 'screens'>): { key: 'clarity' | 'visual' | 'screens' | 'coverage'; line: string }[] {
   return [
     { key: 'clarity', line: `clarity for ${STAKEHOLDERS}: 1 (hard to follow) to 5 (clear to anyone)` },
     { key: 'visual', line: `visual quality: readable, consistent${job.brand ? ", and in the product's brand" : ''}: 1 (poor) to 5 (excellent)` },
@@ -315,12 +358,12 @@ function ratings(job: Job): { key: 'clarity' | 'visual' | 'screens' | 'coverage'
 }
 
 /** The pictures of the evidence the judge gets before the decks: the logo and the screenshots, as the person attached them. */
-function evidencePictures(job: Job) {
+function evidencePictures(job: Pick<Job, 'brand' | 'screens'>) {
   return attachments(job);
 }
 
 /** The judge's message: the evidence, the order of the pictures, the questions. `a` and `b` are slide counts. */
-export function wholeJudgePrompt(job: Job, slides: { a: number; b: number; aMore: boolean; bMore: boolean }): string {
+export function wholeJudgePrompt(job: Evidence, slides: { a: number; b: number; aMore: boolean; bMore: boolean }): string {
   const pics = evidencePictures(job);
   const product = `${job.product.name}${job.product.description ? `, ${job.product.description}` : ''}`;
   const parts = ['the commit log of those two weeks', job.prs ? 'the pull requests the commits came with' : '', job.screens.length ? `${job.screens.length} screenshot${job.screens.length === 1 ? '' : 's'} of the product's screens as they look now` : ''].filter(Boolean);
@@ -346,7 +389,7 @@ export function wholeJudgePrompt(job: Job, slides: { a: number; b: number; aMore
   ].join('\n');
 }
 
-export function wholeJudgeTool(job: Job) {
+export function wholeJudgeTool(job: Pick<Job, 'brand' | 'screens'>) {
   const keys = ratings(job);
   const deck = (label: string) => ({
     type: 'object',
@@ -401,7 +444,7 @@ const rated = (v: unknown): Rated => {
 };
 
 /** One order: Deck A is `a`'s slides, Deck B is `b`'s. The evidence pictures come first, then A's slides, then B's. */
-export async function judgeWholeOnce(model: ModelClient, job: Job, decks: Record<Way, CapturedDeck>, a: Way, b: Way): Promise<WholeOrder> {
+export async function judgeWholeOnce(model: ModelClient, job: Evidence, decks: Record<Way, { total: number; slides: { png: Buffer }[] }>, a: Way, b: Way): Promise<WholeOrder> {
   try {
     const images = [...(await Promise.all(evidencePictures(job).map((p) => forModel(p.png)))), ...(await Promise.all([...decks[a].slides, ...decks[b].slides].map((s) => forModel(s.png))))];
     const more = (w: Way) => decks[w].total > decks[w].slides.length;
@@ -446,14 +489,25 @@ export function ratedOf(orders: WholeOrder[], way: Way): { unsupported: number |
 export interface WayResult {
   deck: CapturedDeck | null;
   measures: DeckMeasures | null;
+  /** The deck as the delivery score keeps it: the capture's measures and text, each picture matched to a screenshot file. */
+  record?: DeckRecord | null;
   /** Wall time of the way's own work: sprint-review's run; the model's answer and the drop-in by hand. */
   seconds: number;
   calls: Call[];
   usd: number | null;
+  /** sprint-review: the deck's lines its writer tied to a sprint commit, and the files its run writes. */
+  verified?: { tied: number; lines: number };
+  formats?: string[];
+  /** The titles: sprint-review's theme titles, the first heading of each slide by hand; with --repeat, also of each run again. */
+  runs?: { titles: string[]; verified: number | null }[];
+  /** What running the way again cost (--repeat), apart from its first run. */
+  repeatUsd?: number | null;
   /** By hand: placeholders replaced, and ones the request didn't name. */
   pictures?: { replaced: number; unknown: string[] };
   cut?: { shown: number; total: number };
   error?: string;
+  /** Loaded from a saved run that kept no record of the effort. */
+  noEffort?: boolean;
 }
 
 export interface WholeResult {
@@ -464,17 +518,70 @@ export interface WholeResult {
   outcome: 'win' | 'tie' | 'loss' | null;
   steps: Record<Way, string[]>;
   judgeUsd: number | null;
-  /** Where the decks and their slide pictures were saved, for a look afterwards. */
+  /** The delivery score per way, measured in code (bench/delivery.ts). */
+  delivery: Partial<Record<Way, Delivery | null>>;
+  /** Where the decks, their slide pictures and the case's manifest.json were saved. */
   saved?: string;
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
 
 /** What calls cost at the model's price: nothing for the echo model, null for a model without a price. */
-const usdOf = (calls: Call[], config: Config) => (calls.every((c) => c.model === 'echo') ? 0 : costOf(calls, config.model, today()).usd);
+export const usdOf = (calls: Call[], config: Config) => (calls.every((c) => c.model === 'echo') ? 0 : costOf(calls, config.model, today()).usd);
+
+/** What a capture looks for in this case: the brand color and the logo. */
+const lookFor = (brand: Brand | null): CaptureOptions => ({ ...(brand?.color ? { brandColor: brand.color } : {}), ...(brand?.logo ? { logo: brand.logo.uri } : {}) });
+
+/** The case as the delivery score measures against it. */
+export function deliveryCase(job: Pick<Job, 'hashes' | 'sources' | 'pairs' | 'brand'> & { screenFiles: Omit<ScreenFile, 'png'>[] }): DeliveryCase {
+  const b = job.brand;
+  return {
+    hashes: job.hashes,
+    sources: job.sources,
+    screens: job.screenFiles.map((f) => ({ id: f.id, key: f.key, name: f.name, version: f.version, changed: f.changed })),
+    pairs: job.pairs,
+    brand: b ? { color: b.color, logo: !!b.logo, heading: b.fonts.heading, body: b.fonts.body } : null,
+  };
+}
+
+/** A way's result as the delivery score reads it. */
+export function wayInput(way: Way, r: WayResult | undefined, steps: string[]): WayInput {
+  return {
+    pipeline: way === 'sprint-review',
+    deck: r?.record ?? null,
+    verified: r?.verified ?? null,
+    repeats: r?.runs ?? [],
+    effort: !r || r.noEffort ? null : { steps: way === 'sprint-review' ? '1 (0 when scheduled)' : `${steps.length} (estimate)`, seconds: r.seconds, usd: r.usd },
+    formats: r?.formats ?? null,
+  };
+}
+
+/** The verified share in percent, for comparing runs. */
+const share = (v: { tied: number; lines: number } | undefined) => (v && v.lines ? Math.round((v.tied / v.lines) * 100) : null);
+
+/** One run of sprint-review: its deck, the review, which of its lines its writer tied to a commit, and the files it writes. */
+async function runPipeline(job: Job, model: ModelClient, out: string | null): Promise<{ html: string; review: Review; verified: { tied: number; lines: number }; formats: string[] | undefined }> {
+  // Every answer the model gave, to see which commits each line cited.
+  const recorded: Recorded[] = [];
+  const recording: ModelClient = { ask: async (r) => { const a = await model.ask(r); recorded.push({ tool: r.tool.name, input: a.toolInput }); return a; } };
+  const { html, review } = await job.runSprintReview(recording);
+  const files = out ? await writeOutputs(review, job.config, out) : null;
+  return { html, review, verified: verifiedLines(review, recorded, job.hashes, job.config.replace), formats: files ? pipelineFormats(review, files) : undefined };
+}
+
+/** What a way delivers by hand: the one HTML file the answer is. */
+export const BY_HAND_FORMATS = ['one HTML file'];
+
+export interface CaseOptions {
+  judgeConfig?: Config;
+  /** Saves the decks, their slides, sprint-review's files and manifest.json here, in a folder per case. */
+  save?: string;
+  /** Runs each way this many times (the first is judged), to see how much a second run differs. */
+  repeat?: number;
+}
 
 /** Both ways on one case, both decks taken by the same rule, then the judge in both orders. */
-export async function wholeJobCase(job: Job, model: ModelClient, judge: ModelClient, capture: Capture, options: { judgeConfig?: Config; save?: string } = {}): Promise<WholeResult> {
+export async function wholeJobCase(job: Job, model: ModelClient, judge: ModelClient, capture: Capture, options: CaseOptions = {}): Promise<WholeResult> {
   const result: WholeResult = {
     job: { name: job.name, kind: job.kind, commits: job.commits, drift: job.drift, range: job.range, prs: job.prs ? job.prs.split('\n\n---\n\n').length : 0, screens: job.screens.length, brand: brandList(job.brand) },
     ways: {},
@@ -482,23 +589,33 @@ export async function wholeJobCase(job: Job, model: ModelClient, judge: ModelCli
     outcome: null,
     steps: { 'sprint-review': ['run sprint-review (0 when it runs on a schedule)'], [BY_HAND]: byHandSteps(job) },
     judgeUsd: null,
+    delivery: {},
   };
   const html: Partial<Record<Way, string>> = {};
+  const out = options.save ? join(options.save, job.name, 'sprint-review-files') : mkdtempSync(join(tmpdir(), 'sprint-review-whole-job-out-'));
   for (const way of WAYS) {
     const meter = metered(model);
     const started = Date.now();
     const r: WayResult = { deck: null, measures: null, seconds: 0, calls: meter.calls, usd: null };
     try {
-      if (way === 'sprint-review') html[way] = await job.runSprintReview(meter);
-      else {
+      if (way === 'sprint-review') {
+        const run = await runPipeline(job, meter, out);
+        html[way] = run.html;
+        r.verified = run.verified;
+        if (run.formats) r.formats = run.formats;
+        r.runs = [{ titles: run.review.themes.map((t) => t.title), verified: share(run.verified) }];
+      } else {
         const got = await askByHand(job, meter);
         html[way] = got.html;
         r.pictures = { replaced: got.replaced, unknown: got.unknown };
+        r.formats = BY_HAND_FORMATS;
         if (got.cut) r.cut = got.cut;
       }
       r.seconds = Math.round((Date.now() - started) / 100) / 10;
-      r.deck = await capture(html[way]!, job.brand?.color ? { brandColor: job.brand.color } : {});
+      r.deck = await capture(html[way]!, lookFor(job.brand));
       r.measures = measuresOf(r.deck);
+      r.record = await recordOf(r.deck, job.screenFiles);
+      if (way === BY_HAND) r.runs = [{ titles: slideTitles(r.record), verified: null }];
     } catch (e) {
       if (isFatal(e)) throw e;
       r.seconds = Math.round((Date.now() - started) / 100) / 10;
@@ -507,7 +624,10 @@ export async function wholeJobCase(job: Job, model: ModelClient, judge: ModelCli
     r.usd = usdOf(meter.calls, job.config);
     result.ways[way] = r;
   }
-  if (options.save) result.saved = saveDecks(options.save, job.name, html, result.ways);
+  for (let k = 1; k < (options.repeat ?? 1); k++) await runAgain(job, model, capture, result);
+  for (const way of WAYS) result.delivery[way] = deliveryOf(deliveryCase(job), wayInput(way, result.ways[way], result.steps[way]));
+  // Saved before the judge is asked: a judge that fails leaves the decks to judge again (--from).
+  if (options.save) result.saved = saveCase(options.save, job, html, result);
   const sr = result.ways['sprint-review']?.deck;
   const bh = result.ways[BY_HAND]?.deck;
   if (sr?.slides.length && bh?.slides.length) {
@@ -520,20 +640,161 @@ export async function wholeJobCase(job: Job, model: ModelClient, judge: ModelCli
   return result;
 }
 
-function brandList(brand: Brand | null): string[] {
+/** --repeat: each way that gave a deck runs once more on the same input; only its titles and verified share are kept. */
+async function runAgain(job: Job, model: ModelClient, capture: Capture, result: WholeResult): Promise<void> {
+  for (const way of WAYS) {
+    const r = result.ways[way];
+    if (!r?.runs) continue;
+    const meter = metered(model);
+    try {
+      if (way === 'sprint-review') {
+        const run = await runPipeline(job, meter, null);
+        r.runs.push({ titles: run.review.themes.map((t) => t.title), verified: share(run.verified) });
+      } else {
+        const deck = await capture((await askByHand(job, meter)).html, lookFor(job.brand));
+        r.runs.push({ titles: slideTitles(await recordOf(deck, [])), verified: null });
+      }
+    } catch (e) {
+      if (isFatal(e)) throw e;
+      r.runs.push({ titles: [], verified: null });
+    }
+    const usd = usdOf(meter.calls, job.config);
+    r.repeatUsd = r.repeatUsd === null || usd === null ? null : (r.repeatUsd ?? 0) + usd;
+  }
+}
+
+export function brandList(brand: Brand | null): string[] {
   return brand ? [brand.color ? 'color' : '', brand.logo ? 'logo' : '', brand.fonts.heading ? 'heading font' : '', brand.fonts.body ? 'body font' : ''].filter(Boolean) : [];
 }
 
-/** Both decks and their slides in a folder of their own: the report can be checked against what was judged. */
-function saveDecks(root: string, name: string, html: Partial<Record<Way, string>>, ways: Partial<Record<Way, WayResult>>): string {
-  const dir = join(root, name);
-  mkdirSync(dir, { recursive: true });
+// ---------------------------------------------------------------- What a run keeps
+
+/** A way's slug in file names: `sprint-review`, `by-hand-in-a-chat`. */
+export const slugOf = (way: Way) => way.replace(/\W+/g, '-');
+
+/** One way of a saved case, as manifest.json keeps it. */
+export interface SavedWay {
+  /** The deck's HTML, relative to the case's folder. */
+  html: string | null;
+  /** The slide pictures the judge saw, in order. */
+  slides: string[];
+  deck: DeckRecord | null;
+  seconds: number;
+  usd: number | null;
+  calls: Call[];
+  verified?: { tied: number; lines: number };
+  formats?: string[];
+  runs?: { titles: string[]; verified: number | null }[];
+  repeatUsd?: number | null;
+  pictures?: { replaced: number; unknown: string[] };
+  cut?: { shown: number; total: number };
+  error?: string;
+}
+
+/**
+ * manifest.json: everything a case's folder holds, so another judge can look at the same decks
+ * later (`--from`) and the delivery score can be measured again without making them again.
+ */
+export interface Manifest {
+  version: 1;
+  case: string;
+  kind: Job['kind'];
+  range: Job['range'];
+  commits: number;
+  drift: string | null;
+  product: Job['product'];
+  organization: string | null;
+  audience: string;
+  /** The text evidence the judge got: the commit log and the pull requests. */
+  evidence: { log: string; prs: string };
+  brand: { color: string | null; logo: string | null; fonts: { heading: string | null; body: string | null } } | null;
+  /** Every screenshot file of the case, saved in screens/. */
+  screens: (Omit<ScreenFile, 'png'> & { file: string })[];
+  /** The ids of the screenshots the person attached and the judge saw, in order. */
+  attached: string[];
+  pairs: string[];
+  hashes: string[];
+  sources: string[];
+  steps: Record<Way, string[]>;
+  ways: Partial<Record<Way, SavedWay>>;
+}
+
+/** Both decks, their slides, the case's screenshots and manifest.json in a folder of the case's own. */
+function saveCase(root: string, job: Job, html: Partial<Record<Way, string>>, result: WholeResult): string {
+  const dir = join(root, job.name);
+  mkdirSync(join(dir, 'screens'), { recursive: true });
+  const screens = job.screenFiles.map((f) => {
+    const file = `screens/${f.key}.${f.version}.png`;
+    writeFileSync(join(dir, file), f.png);
+    return { id: f.id, key: f.key, name: f.name, version: f.version, changed: f.changed, file };
+  });
+  const ways: Partial<Record<Way, SavedWay>> = {};
   for (const way of WAYS) {
-    const slug = way.replace(/\W+/g, '-');
+    const r = result.ways[way];
+    if (!r) continue;
+    const slug = slugOf(way);
     if (html[way]) writeFileSync(join(dir, `${slug}.html`), html[way]!);
-    ways[way]?.deck?.slides.forEach((s, i) => writeFileSync(join(dir, `${slug}-${String(i + 1).padStart(2, '0')}.png`), s.png));
+    const slides = (r.deck?.slides ?? []).map((s, i) => {
+      const file = `${slug}-${String(i + 1).padStart(2, '0')}.png`;
+      writeFileSync(join(dir, file), s.png);
+      return file;
+    });
+    ways[way] = {
+      html: html[way] ? `${slug}.html` : null,
+      slides,
+      deck: r.record ?? null,
+      seconds: r.seconds,
+      usd: r.usd,
+      calls: r.calls,
+      ...(r.verified ? { verified: r.verified } : {}),
+      ...(r.formats ? { formats: r.formats } : {}),
+      ...(r.runs ? { runs: r.runs } : {}),
+      ...(r.repeatUsd !== undefined ? { repeatUsd: r.repeatUsd } : {}),
+      ...(r.pictures ? { pictures: r.pictures } : {}),
+      ...(r.cut ? { cut: r.cut } : {}),
+      ...(r.error ? { error: r.error } : {}),
+    };
   }
+  const b = job.brand;
+  const manifest: Manifest = {
+    version: 1,
+    case: job.name,
+    kind: job.kind,
+    range: job.range,
+    commits: job.commits,
+    drift: job.drift,
+    product: job.product,
+    organization: job.organization,
+    audience: job.audience,
+    evidence: { log: job.log, prs: job.prs },
+    brand: b ? { color: b.color, logo: b.logo?.uri ?? null, fonts: b.fonts } : null,
+    screens,
+    attached: job.screens.map((s) => `${s.key}@after`),
+    pairs: job.pairs,
+    hashes: job.hashes,
+    sources: job.sources,
+    steps: result.steps,
+    ways,
+  };
+  writeFileSync(join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
   return dir;
+}
+
+/** Where a run keeps its decks by default: bench/runs/<date>-whole-job-<label>/, a new folder per run. */
+export function runFolder(label: string, on = today()): string {
+  const base = join(ROOT, 'bench', 'runs', `${on}-whole-job-${label.replace(/[^\w.-]+/g, '-')}`);
+  mkdirSync(dirname(base), { recursive: true });
+  // Made here, not only named: two runs at once never share a folder.
+  for (let n = 1; ; n++) {
+    const dir = n === 1 ? base : `${base}-${n}`;
+    if (existsSync(dir)) continue;
+    try {
+      mkdirSync(dir);
+      return dir;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+    }
+  }
 }
 
 // ---------------------------------------------------------------- The cost, before paying
@@ -542,19 +803,20 @@ function saveDecks(root: string, name: string, html: Partial<Record<Way, string>
 export const IMAGE_TOKENS = 1_600;
 
 /** Rough sizes of what the input doesn't fix: system prompts, the answers. Characters in, tokens out. */
-const SIZES = { writerSystem: 8000, writerOut: 3000, deck: 3000, readerSystem: 2500, readerOut: 500, reviseOut: 800, pictureText: 1500, pictureOut: 300, deckOut: 12_000, judgeText: 3000, judgeOut: 1500 };
+export const SIZES = { writerSystem: 8000, writerOut: 3000, deck: 3000, readerSystem: 2500, readerOut: 500, reviseOut: 800, pictureText: 1500, pictureOut: 300, deckOut: 12_000, judgeText: 3000, judgeOut: 1500 };
 
 /**
  * The calls a whole-job run makes and their rough tokens, at the model's list price. Per case:
  * sprint-review's writer, its reader and a rewrite, and with screenshots a look at each picture,
  * each change and each picked picture; one request by hand with its pictures and a whole HTML file
- * as the answer; and two judge calls with the evidence and up to MAX_SLIDES slides per deck.
+ * as the answer; and two judge calls with the evidence and up to MAX_SLIDES slides per deck. With
+ * --repeat, both ways' calls as many times; the judge still once.
  */
-export function estimateWholeJob(jobs: Job[], config: Config, judgeConfig: Config = config, on = today()): Estimate {
+export function estimateWholeJob(jobs: Job[], config: Config, judgeConfig: Config = config, on = today(), repeat = 1): Estimate {
   const way = { calls: 0, input: 0, output: 0 };
   const judged = { calls: 0, input: 0, output: 0 };
   const call = (to: typeof way, chars: number, images: number, out: number) => ((to.calls += 1), (to.input += Math.ceil(chars / 4) + images * IMAGE_TOKENS), (to.output += out));
-  for (const job of jobs) {
+  for (const job of jobs) for (let k = 0; k < repeat; k++) {
     call(way, job.writerLog.length + SIZES.writerSystem, 0, SIZES.writerOut);
     call(way, SIZES.deck + SIZES.readerSystem, 0, SIZES.readerOut);
     call(way, SIZES.deck + SIZES.writerSystem, 0, SIZES.reviseOut);
@@ -566,7 +828,8 @@ export function estimateWholeJob(jobs: Job[], config: Config, judgeConfig: Confi
     for (let i = 0; i < Math.min(6, s); i++) call(way, SIZES.pictureText, 1, SIZES.pictureOut);
     const pictures = attachments(job).length;
     call(way, Math.min(job.log.length, job.config.model.maxInputChars) + job.prs.length + 1500, pictures, SIZES.deckOut);
-    for (let i = 0; i < 2; i++) call(judged, job.log.length + job.prs.length + SIZES.judgeText, pictures + 2 * MAX_SLIDES, SIZES.judgeOut);
+    // The judge looks at the first run only.
+    if (k === 0) for (let i = 0; i < 2; i++) call(judged, job.log.length + job.prs.length + SIZES.judgeText, pictures + 2 * MAX_SLIDES, SIZES.judgeOut);
   }
   const usd = (c: Config, t: typeof way) => {
     const p = priceOf(c.model, c.model.name, on);
@@ -619,6 +882,7 @@ export function wholeJobReport(results: WholeResult[], label: string, cost?: str
     ];
     if (notes.length) lines.push(`### ${r.job.name}`, '', ...notes, '');
   }
+  lines.push(deliverySection(results.map((r) => ({ name: r.job.name, ways: WAYS.map((w) => ({ label: w, delivery: r.delivery[w] ?? null, ...(r.ways[w]?.error ? { error: r.ways[w]!.error } : {}) })) }))), '');
   lines.push(
     '## The effort',
     '',
@@ -633,7 +897,9 @@ export function wholeJobReport(results: WholeResult[], label: string, cost?: str
       const calls = x?.calls ?? [];
       const tin = calls.reduce((n, c) => n + c.input, 0);
       const tout = calls.reduce((n, c) => n + c.output, 0);
-      lines.push(`| ${r.job.name} | ${w} | ${w === 'sprint-review' ? '1 (0 when scheduled)' : `${r.steps[w].length} (estimate)`} | ${x ? `${x.seconds} s` : 'n/a'} | ${calls.length} | ${tin.toLocaleString('en-US')} / ${tout.toLocaleString('en-US')} | ${x ? usdCell(x.usd) : 'n/a'} |`);
+      const steps = w === 'sprint-review' ? '1 (0 when scheduled)' : `${r.steps[w].length} (estimate)`;
+      if (x?.noEffort) lines.push(`| ${r.job.name} | ${w} | ${steps} | not saved | | | |`);
+      else lines.push(`| ${r.job.name} | ${w} | ${steps} | ${x ? `${x.seconds} s` : 'n/a'} | ${calls.length} | ${tin.toLocaleString('en-US')} / ${tout.toLocaleString('en-US')} | ${x ? usdCell(x.usd) : 'n/a'} |`);
     }
   }
   const example = results.find((r) => r.steps[BY_HAND].length);
@@ -686,8 +952,10 @@ export interface WholeJobOptions {
   fetch?: typeof fetch;
   /** Takes the slides; the run opens Chrome when none is given. */
   capture?: Capture;
-  /** Saves the decks and their slides here, per case. */
+  /** Saves the decks, their slides and manifest.json here, per case; bench/runs/<date>-whole-job-<label>/ when not given. */
   save?: string;
+  /** Runs each way this many times on the same input (--repeat); the judge looks at the first run. */
+  repeat?: number;
 }
 
 /** The whole run: gather every case (GitHub only, no model), estimate, then both ways and the judge, unless the gate says no. */
@@ -706,7 +974,8 @@ export async function runWholeJob(cases: { samples: BenchCase[]; reals: RealCase
   if (!jobs.length) return { report: null, message: 'No cases to run.' };
   const config = jobs[0]!.config;
   const judgeConfig = options.judge?.config ?? config;
-  const estimate = () => estimateWholeJob(jobs, config, judgeConfig);
+  const repeat = Math.max(1, options.repeat ?? 1);
+  const estimate = () => estimateWholeJob(jobs, config, judgeConfig, today(), repeat);
   const gate = judgeGate(options, estimate());
   if (!gate.run) return { report: null, message: gate.message };
   step(`${gate.message}\n`);
@@ -718,20 +987,21 @@ export async function runWholeJob(cases: { samples: BenchCase[]; reals: RealCase
     capture = browser.capture;
     close = browser.close;
   }
-  const save = options.save ?? mkdtempSync(join(tmpdir(), 'sprint-review-whole-job-'));
+  const save = options.save ?? runFolder(options.label);
+  step(`Decks, slides and manifests go to ${save}\n`);
   const results: WholeResult[] = [];
   try {
     for (const job of jobs) {
       step(`› ${job.name}: sprint-review, by hand, then the judge in both orders… `);
-      const r = await wholeJobCase(job, model, options.judge?.model ?? model, capture, { judgeConfig, save });
+      const r = await wholeJobCase(job, model, options.judge?.model ?? model, capture, { judgeConfig, save, repeat });
       step(`${r.outcome ?? `not judged${WAYS.map((w) => r.ways[w]?.error).filter(Boolean).map((e) => `: ${e}`).join('')}`}\n`);
       results.push(r);
     }
   } finally {
     await close();
   }
-  step(`Decks and slides saved in ${save}\n`);
-  const all = results.flatMap((r) => [...WAYS.map((w) => r.ways[w]?.usd ?? 0), r.judgeUsd ?? 0]);
+  step(`Decks, slides and manifests saved in ${save}\nTo judge them again with another model: node scripts/bench.ts --whole-job --from ${save} --judge-provider <provider> --judge-model <model>\n`);
+  const all = results.flatMap((r) => [...WAYS.flatMap((w) => [r.ways[w]?.usd ?? 0, r.ways[w]?.repeatUsd ?? 0]), r.judgeUsd ?? 0]);
   const cost = options.echo ? undefined : `Spent: ${all.some((x) => x === null) ? 'unknown for some calls (no price for the model)' : `about $${(all as number[]).reduce((n, x) => n + x, 0).toFixed(2)}`}; estimated before the run: ${estimateLine(estimate())}`;
   return { report: wholeJobReport(results, options.label, cost), message: gate.message };
 }

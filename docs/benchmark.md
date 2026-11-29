@@ -97,9 +97,16 @@ npm run bench -- --whole-job --yes                        # and runs it
 npm run bench -- --whole-job --cases bike-shop-screens --yes
 npm run bench -- --whole-job --judge-provider gemini --judge-model gemini-3.1-pro-preview --yes  # a judge from another vendor
 npm run bench -- --whole-job --echo                       # no model: checks the harness (needs Chrome, still reads GitHub)
+npm run bench -- --whole-job --repeat 2 --yes             # each way twice, for the reproducible measure (doubles the generation cost)
+npm run bench -- --whole-job --out ~/whole-job-runs/first --yes                                   # keep the decks somewhere else
+npm run bench -- --whole-job --from bench/runs/<run> --judge-provider gemini --judge-model gemini-3.1-pro-preview --yes  # judge a saved run again
 ```
 
-It needs Chrome (or `SPRINT_REVIEW_CHROME`), as screenshots do. The report is saved in `bench/results/` with `whole-job` in its name, never over an earlier one; both decks of each case and their slide pictures are saved in a temporary folder the run names, so a verdict can be checked against what was judged.
+It needs Chrome (or `SPRINT_REVIEW_CHROME`), as screenshots do. The report is saved in `bench/results/` with `whole-job` in its name, never over an earlier one. Everything a verdict was made from is kept in `bench/runs/<date>-whole-job-<label>/` (ignored by git; `--out` picks another folder), and the run prints the path: per case a folder with both decks' HTML, the slide pictures the judge saw, the case's screenshots (`screens/`), sprint-review's own files (`sprint-review-files/`: `review.json`, `deck.pptx`, `checks.md`…) and `manifest.json`. The manifest describes the folder: the case, the evidence text the judge got (the commit log and the pull requests), the attached pictures, the sprint's commit hashes and source texts, per way the deck's HTML and slide pictures, the deck record the delivery score is measured on (each slide's lines, fonts, logo, brand color and which screenshot each picture is), the effort and the formats.
+
+### Judging a saved run again
+
+`--from <folder>` judges a saved run again, for example with a judge from another vendor, without making the decks again: it loads each case's `manifest.json`, asks only the judge, in both orders, on the saved slide pictures and the saved evidence, and writes the same report (the new judge's verdict, the delivery score measured again from the saved records, and the first run's effort). The label names the judge (`<run> judged again by gemini gemini-3.1-pro-preview`), so the report gets its own file. It prints the estimate first (two judge calls per case: the evidence text at four characters a token, and the evidence pictures and both decks' slides at 1,600 tokens each, at the judge's list price) and asks the judge only with `--yes`; a rejected key or used-up credits stops it. `--from` takes the run's folder or one case's folder.
 
 ### The cases
 
@@ -199,6 +206,25 @@ Pull requests:
 
 On a real repository there are no screenshots or brand: those sentences, "in the product's brand" and the rating of real screens are left out (the report says "no screenshots"). The answer comes back through a structured reply (`deck_verdict`): `prefer`, `why`, and per deck `unsupported` (the quotes), `clarity`, `visual`, `screens` (only with screenshots) and `coverage`. A test checks that the prompt, the system prompt and the reply's schema name neither way, nor a chat, a person, a tool, checks, a model or HTML, and that the second call gets the same slides with the decks swapped.
 
+### Delivery score
+
+Next to the verdict, never added to it: what each deck delivers, measured in code on the rendered deck and the run's own record, no model ([`bench/delivery.ts`](../bench/delivery.ts)). A table per case (a row per measure, a column per way) and the sum over the cases. For something a way can't do, the cell says "not available" rather than 0; for a record a saved folder doesn't hold, "not saved". The report repeats how each measure is computed under the tables.
+
+| Measure | How it is computed |
+|---|---|
+| Verified lines | The deck's text lines tied to a sprint commit. sprint-review: its headline, theme points, also shipped and under the hood, each found back in the writer's answer on this run (or in the line the second reader's rewrite replaced), counted when a commit it names is in the sprint (as in [What you get](#what-you-get)). By hand: the body lines read off the rendered slides (not headings, three words or more); a chat deck doesn't cite, so a line counts only when its text holds a sprint commit hash. |
+| Real screenshots | The distinct pictures shown at screenshot size that are screenshot files of the case, before or after the sprint. A picture is a file when it has the same bytes, or when their 16 x 16 greyscale prints, each normalized to its own brightness and contrast, correlate at least 0.92 (compared whole and with a plain margin trimmed, the better counting); a picture cut out of a screenshot at its own scale (sprint-review's close-ups, a screenshot with parts left out) is found by the same test on windows of the screenshot at 96 px wide, both slightly blurred. Tested on the demo screens: a re-encoded copy correlates about 0.98, the before and after of one screen about 0.85, two different screens under 0.7. |
+| Before/after pairs | Of the screens the case says changed visibly (`beforeAfter`), those with a before and an after picture on one slide. By hand: not available, the person attaches the after pictures only. |
+| Changed screens shown | The sprint's changed screenshot files shown at all, either version. |
+| Brand | The brand color as the text, background, border, fill or stroke of a visible element on any slide; the logo as a visible image or background with exactly the logo's data URI; the heading and body fonts as the first family of the computed `font-family` of each heading line (h1 to h6) and each other line, against the case's fonts. Declared, not checked that the font file loaded. |
+| Readable | Slides with text outside the window or the slide and slides with text under 24 px at 1920 x 1080 (the capture's measures above), and body lines past 16 words (slide-fit's limit), on the text read off the rendered slides. |
+| Safe | [Invented numbers](#invented-numbers) and ticket or pull request numbers (`#123`, `ABC-123`, slide-fit's pattern), on the text read off the rendered slides, every line, both ways. |
+| Reproducible | Only with `--repeat 2`: each way runs again on the same input (the judge looks at the first run). sprint-review: the Jaccard overlap of its normalized theme titles, their counts and the verified share of each run; by hand: the overlap of the first heading of each slide. Off by default: it doubles the generation cost, and the estimate counts it when on. |
+| Effort | The human steps (the estimate below), the way's machine time and model cost on this run. |
+| Formats | What the way hands over: sprint-review's output folder (`deck.html`, `deck.pptx`, speaker notes, `review.md`, `checks.md`); by hand, one HTML file. |
+
+The text of a slide is read from the rendered deck the way the capture reads it: one line per block element (a heading, paragraph, list item or cell, with its inline parts), visible elements only, so hidden speaker notes are left out.
+
 ### The effort, next to the verdict
 
 Not judged, reported beside it:
@@ -213,7 +239,7 @@ The steps are an estimate and leave out the person's judgment calls (which scree
 
 ### Cost
 
-The run prints an estimate first (calls × rough tokens, at the list price in `src/ai/costs.ts`) and asks the model only with `--yes`. Pictures are counted at about 1,600 input tokens each: a 1280 x 720 slide is about 1,230 tokens on Claude (width × height / 750), rounded up for other providers. Per case: sprint-review's writer, its reader and a rewrite, and with screenshots a look at each picture, each change and each picked picture; one request by hand with its pictures and a whole HTML file as the answer (about 12,000 output tokens); and two judge calls, each with the evidence, its pictures and up to 12 slides per deck. All four cases: 36 calls, about 549,000 input and 81,000 output tokens, **about $1.90 with Claude Sonnet 5.5** and about $3.80 with Claude Opus 5.5. Most of it is the judge's pictures. A rejected key or used-up credits stops the run, as in the other modes; another failed call leaves that way without a deck, or that order without an answer.
+The run prints an estimate first (calls × rough tokens, at the list price in `src/ai/costs.ts`) and asks the model only with `--yes`. Pictures are counted at about 1,600 input tokens each: a 1280 x 720 slide is about 1,230 tokens on Claude (width × height / 750), rounded up for other providers. Per case: sprint-review's writer, its reader and a rewrite, and with screenshots a look at each picture, each change and each picked picture; one request by hand with its pictures and a whole HTML file as the answer (about 12,000 output tokens); and two judge calls, each with the evidence, its pictures and up to 12 slides per deck. All four cases: 36 calls, about 549,000 input and 81,000 output tokens, **about $1.90 with Claude Sonnet 5.5** and about $3.80 with Claude Opus 5.5. Most of it is the judge's pictures. With `--repeat 2` the estimate counts both ways' calls twice and the judge's once. A rejected key or used-up credits stops the run, as in the other modes; another failed call leaves that way without a deck, or that order without an answer.
 
 ### Limits
 

@@ -10,6 +10,10 @@
 //                                               # the blind judge on real repositories (bench/real/): prints the cost, runs with --yes
 //   node scripts/bench.ts --whole-job [--cases bike-shop-screens,excalidraw] [--judge-provider gemini --judge-model ...] [--yes]
 //                                               # the whole job: sprint-review's deck against one made by hand in a chat, judged from slide pictures
+//   node scripts/bench.ts --whole-job [--out <dir>] [--repeat 2] --yes
+//                                               # keeps the decks in bench/runs/<date>-whole-job-<label>/ (or --out); --repeat runs each way again
+//   node scripts/bench.ts --whole-job --from bench/runs/<run> --judge-provider gemini --judge-model gemini-3.1-pro-preview [--yes]
+//                                               # judges a saved run again with another model, without making the decks again
 //   node scripts/bench.ts --judge --judge-provider gemini [--judge-model gemini-3.1-pro-preview]
 //                                               # another model judges; the writer's own by default
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -21,12 +25,14 @@ import { loadRealCases } from '../bench/judge.ts';
 import { parseSetups } from '../bench/judge-prompts.ts';
 import { runJudge } from '../bench/judge-run.ts';
 import { runWholeJob, WholeJobEcho } from '../bench/whole-job.ts';
+import { runRejudge } from '../bench/whole-job-saved.ts';
+import { basename, resolve } from 'node:path';
 import { launchOptions, loadPlaywright } from '../src/screens/capture.ts';
 import { normalize } from '../src/config.ts';
 import { clientFor } from '../src/ai/providers.ts';
 import type { ModelClient } from '../src/ai/model.ts';
 
-const { values } = parseArgs({ options: { provider: { type: 'string' }, model: { type: 'string' }, cases: { type: 'string' }, echo: { type: 'boolean' }, pictures: { type: 'boolean' }, baseline: { type: 'boolean' }, compare: { type: 'boolean' }, judge: { type: 'boolean' }, 'whole-job': { type: 'boolean' }, repos: { type: 'string' }, prs: { type: 'boolean' }, setup: { type: 'string' }, 'judge-provider': { type: 'string' }, 'judge-model': { type: 'string' }, yes: { type: 'boolean' }, label: { type: 'string' } } });
+const { values } = parseArgs({ options: { provider: { type: 'string' }, model: { type: 'string' }, cases: { type: 'string' }, echo: { type: 'boolean' }, pictures: { type: 'boolean' }, baseline: { type: 'boolean' }, compare: { type: 'boolean' }, judge: { type: 'boolean' }, 'whole-job': { type: 'boolean' }, repos: { type: 'string' }, prs: { type: 'boolean' }, setup: { type: 'string' }, 'judge-provider': { type: 'string' }, 'judge-model': { type: 'string' }, yes: { type: 'boolean' }, label: { type: 'string' }, out: { type: 'string' }, from: { type: 'string' }, repeat: { type: 'string' } } });
 const modelConfig: Record<string, unknown> = { ...(values.provider ? { provider: values.provider } : {}), ...(values.model ? { name: values.model } : {}), fallback: null };
 const resolved = normalize({ model: modelConfig }, process.cwd()).model;
 // The judge and the whole job without --yes only read GitHub and print the estimate: no key needed, and no model is asked.
@@ -37,7 +43,8 @@ const model: ModelClient = values.echo ? (values['whole-job'] ? new WholeJobEcho
 const judgeProvider = values['judge-provider'] ?? (values['judge-model'] ? values.provider : undefined);
 const judgeConfig = values['judge-provider'] || values['judge-model'] ? normalize({ model: { ...(judgeProvider ? { provider: judgeProvider } : {}), ...(values['judge-model'] ? { name: values['judge-model'] } : {}), fallback: null } }, process.cwd()).model : null;
 const judge = judgeConfig ? { model: values.echo ? new EchoModel() : values.yes ? clientFor(judgeConfig) : notAsked, config: judgeConfig } : undefined;
-const label = values.label ?? (values.echo ? 'echo (harness check)' : `${resolved.provider} ${resolved.name}${judgeConfig ? ` judged by ${judgeConfig.provider} ${judgeConfig.name}` : ''}`);
+const rejudgedBy = judgeConfig ?? resolved;
+const label = values.label ?? (values.echo ? 'echo (harness check)' : values.from ? `${basename(resolve(values.from))} judged again by ${rejudgedBy.provider} ${rejudgedBy.name}` : `${resolved.provider} ${resolved.name}${judgeConfig ? ` judged by ${judgeConfig.provider} ${judgeConfig.name}` : ''}`);
 const names = values.cases ? values.cases.split(',') : [];
 const kind = values['whole-job'] ? 'whole-job-' : values.judge ? 'judge-' : values.pictures ? 'pictures-' : values.compare ? 'compare-' : values.baseline ? 'baseline-' : '';
 let md: string;
@@ -116,6 +123,9 @@ async function judgeBench(): Promise<string> {
 
 /** The whole job: the cases with screenshots and a brand, and the real repositories; prints the estimate, and asks the model only with --yes. */
 async function wholeJobBench(): Promise<string> {
+  if (values.from) return rejudgeBench(values.from);
+  const repeat = values.repeat ? Number(values.repeat) : 1;
+  if (!Number.isInteger(repeat) || repeat < 1 || repeat > 5) throw new Error(`--repeat takes a whole number from 1 to 5, not ${values.repeat}.`);
   const samples = loadCases().filter((c) => c.config.screenshots && c.config.brand && (!names.length || names.includes(c.name)));
   const reals = loadRealCases().filter((c) => !names.length || names.includes(c.name));
   if (!samples.length && !reals.length) throw new Error(`No whole-job cases called ${values.cases}: the cases with screenshots and a brand in bench/cases/, and the repositories in bench/real/.`);
@@ -123,7 +133,20 @@ async function wholeJobBench(): Promise<string> {
   const judgeModelConfig = { ...(values['judge-provider'] ? { provider: values['judge-provider'], fallback: null } : modelConfig), ...(values['judge-model'] ? { name: values['judge-model'] } : {}) };
   const judgeConfig = values['judge-provider'] || values['judge-model'] ? normalize({ model: judgeModelConfig }, process.cwd()) : null;
   const judge = judgeConfig ? { config: judgeConfig, model: values.echo ? model : gated ? notAsked : clientFor(judgeConfig.model) } : undefined;
-  const { report, message } = await runWholeJob({ samples, reals }, model, modelConfig, { echo: !!values.echo, yes: !!values.yes, label, ...(judge ? { judge } : {}), progress: (m) => process.stderr.write(m) });
+  const { report, message } = await runWholeJob({ samples, reals }, model, modelConfig, { echo: !!values.echo, yes: !!values.yes, label, repeat, ...(values.out ? { save: resolve(values.out) } : {}), ...(judge ? { judge } : {}), progress: (m) => process.stderr.write(m) });
+  if (!report) {
+    process.stderr.write(`${message}\n`);
+    process.exit(1);
+  }
+  return report;
+}
+
+/** --whole-job --from: only the judge, on a saved run's decks; prints the estimate, and asks the model only with --yes. */
+async function rejudgeBench(folder: string): Promise<string> {
+  const judgeModelConfig = { ...(values['judge-provider'] ? { provider: values['judge-provider'], fallback: null } : modelConfig), ...(values['judge-model'] ? { name: values['judge-model'] } : {}) };
+  const config = normalize({ model: judgeModelConfig }, process.cwd());
+  const judgeModel: ModelClient = values.echo ? model : gated ? notAsked : clientFor(config.model);
+  const { report, message } = await runRejudge(resolve(folder), { model: judgeModel, config }, { echo: !!values.echo, yes: !!values.yes, label, progress: (m) => process.stderr.write(m) });
   if (!report) {
     process.stderr.write(`${message}\n`);
     process.exit(1);

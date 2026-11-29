@@ -3,7 +3,7 @@
  * tied to a commit, pictures that fit, before and after slides, the brand, the files, and the
  * steps a person takes. Reported in its own table under the scores and never added to them.
  */
-import { clean, POINT_WORDS_MAX } from '../src/ai/writer.ts';
+import { clean } from '../src/ai/writer.ts';
 import type { Written } from '../src/review/output.ts';
 import type { Review } from '../src/types.ts';
 import { covers, type BenchCase, type Comparison, type DirectWay } from './bench.ts';
@@ -44,24 +44,57 @@ export interface PipelineRun {
 const objects = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object') : []);
 const cites = (hash: unknown, hashes: string[]) => typeof hash === 'string' && /^[0-9a-f]{7,40}$/i.test(hash.trim()) && hashes.some((h) => h.startsWith(hash.trim().toLowerCase()));
 
+/** Whether a line's own text holds a hash of a sprint commit: how a line counts as tied when nothing cites. */
+export const holdsHash = (text: string, hashes: string[]) => (text.match(/\b[0-9a-f]{7,40}\b/gi) ?? []).some((h) => cites(h, hashes));
+
+/**
+ * The commits the writer named per line, by the line as the checks cleaned it: the headline, the
+ * theme points, also shipped and under the hood of every answer the writer gave.
+ */
+function citations(recorded: Recorded[], replace: Record<string, string>): Map<string, unknown[]> {
+  const cited = new Map<string, unknown[]>();
+  for (const answer of recorded.filter((r) => r.tool === 'presentation')) {
+    const input = answer.input ?? {};
+    const headline = input.headline && typeof input.headline === 'object' ? [input.headline as Record<string, unknown>] : [];
+    for (const p of [...headline, ...objects(input.themes).flatMap((t) => objects(t.points)), ...objects(input.also_shipped), ...objects(input.under_the_hood)]) {
+      // The limit is the field's own; a line that passed it is cleaned the same with any larger limit.
+      const text = clean(p.text, 1000, replace);
+      if (text) cited.set(text, [...(cited.get(text) ?? []), ...(Array.isArray(p.commits) ? p.commits : [])]);
+    }
+  }
+  return cited;
+}
+
+/** Whether each line was tied to a sprint commit by the writer: found back in its answer, or in the line the second reader's rewrite replaced. */
+function tiedBy(review: Review, recorded: Recorded[], hashes: string[], replace: Record<string, string>): (line: string) => boolean {
+  const cited = citations(recorded, replace);
+  // A rewrite after the second reader is logged as "original → rewritten".
+  const before = new Map(review.checks.filter((k) => k.kind === 'corrected' && k.text.includes(' → ')).map((k) => [k.text.split(' → ')[1]!, k.text.split(' → ')[0]!]));
+  return (line) => (cited.get(line) ?? cited.get(before.get(line) ?? '') ?? []).some((h) => cites(h, hashes));
+}
+
 /**
  * The theme points of the deck that the writer tied to a commit of the sprint: each point is
  * found back in the writer's answer (as the checks cleaned it, or before the rewrite that changed
  * it) and counts when one of the commits it named is in the sprint.
  */
 export function tracedPoints(review: Review, recorded: Recorded[], hashes: string[], replace: Record<string, string> = {}): { tied: number; points: number } {
-  const cited = new Map<string, unknown[]>();
-  for (const answer of recorded.filter((r) => r.tool === 'presentation')) {
-    for (const p of objects(answer.input?.themes).flatMap((t) => objects(t.points))) {
-      const text = clean(p.text, POINT_WORDS_MAX, replace);
-      if (text) cited.set(text, [...(cited.get(text) ?? []), ...(Array.isArray(p.commits) ? p.commits : [])]);
-    }
-  }
-  // A rewrite after the second reader is logged as "original → rewritten".
-  const before = new Map(review.checks.filter((k) => k.kind === 'corrected' && k.text.includes(' → ')).map((k) => [k.text.split(' → ')[1]!, k.text.split(' → ')[0]!]));
+  const tied = tiedBy(review, recorded, hashes, replace);
   const points = review.themes.flatMap((t) => t.points);
-  const tied = points.filter((p) => (cited.get(p) ?? cited.get(before.get(p) ?? '') ?? []).some((h) => cites(h, hashes))).length;
-  return { tied, points: points.length };
+  return { tied: points.filter(tied).length, points: points.length };
+}
+
+/** The same for every text line of the deck: the headline, the theme points, also shipped and under the hood. */
+export function verifiedLines(review: Review, recorded: Recorded[], hashes: string[], replace: Record<string, string> = {}): { tied: number; lines: number } {
+  const tied = tiedBy(review, recorded, hashes, replace);
+  const lines = [review.headline ?? '', ...review.themes.flatMap((t) => t.points), ...(review.alsoShipped ?? []), ...review.underTheHood.map((h) => h.text)].filter(Boolean);
+  return { tied: lines.filter(tied).length, lines: lines.length };
+}
+
+/** The files and parts a sprint-review run delivers: what its output folder holds. */
+export function pipelineFormats(review: Review, files: Written): string[] {
+  const notes = !!review.summaryNotes || review.themes.some((t) => t.notes);
+  return ['deck.html', ...(files.pptx ? ['deck.pptx'] : []), ...(notes ? ['speaker notes'] : []), ...(files.markdown ? ['review.md'] : []), 'checks.md'];
 }
 
 /** What sprint-review delivered on this run. */
@@ -72,20 +105,13 @@ export function pipelineGot(c: BenchCase, review: Review, run: PipelineRun): Wha
     .filter((t) => !c.expect.themes.some((e) => covers([t.title, t.effect ?? '', ...t.points].join('\n'), e) && e.screens?.includes(t.screenKey!)))
     .map((t) => `${t.title}: ${t.screenKey}`);
   const expected = c.expect.beforeAfter ?? [];
-  const notes = !!review.summaryNotes || review.themes.some((t) => t.notes);
   return {
     way: 'sprint-review',
     traced: tracedPoints(review, run.recorded, run.hashes, run.replace),
     pictures: hasScreens ? { fit: pictured.length - wrong.length, shown: pictured.length, wrong } : null,
     beforeAfter: hasScreens ? { found: expected.filter((n) => review.screens.some((s) => s.name === n || s.name.startsWith(`${n} (`))), expected } : null,
     brand: brandIn(c, run.html),
-    formats: [
-      'deck.html',
-      ...(run.files.pptx ? ['deck.pptx'] : []),
-      ...(notes ? ['speaker notes'] : []),
-      ...(run.files.markdown ? ['review.md'] : []),
-      'checks.md',
-    ],
+    formats: pipelineFormats(review, run.files),
     steps: { count: 1, list: ['run sprint-review (0 when it runs on a schedule)'] },
   };
 }
@@ -111,7 +137,7 @@ function brandIn(c: BenchCase, html: string): WhatYouGet['brand'] {
  */
 export function directGot(c: BenchCase, review: Review, hashes: string[], way: DirectWay): WhatYouGet {
   const points = review.themes.flatMap((t) => t.points);
-  const tied = points.filter((p) => (p.match(/\b[0-9a-f]{7,40}\b/gi) ?? []).some((h) => cites(h, hashes))).length;
+  const tied = points.filter((p) => holdsHash(p, hashes)).length;
   const steps = directSteps(c, way);
   return {
     way,

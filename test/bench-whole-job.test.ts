@@ -33,6 +33,9 @@ import {
 } from '../bench/whole-job.ts';
 import { MAX_SLIDES, measuresOf, openBrowser, rgbOf, type Capture, type CapturedDeck } from '../bench/whole-job-capture.ts';
 import sharp from 'sharp';
+import { existsSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { renderDeck } from '../src/deck/render.ts';
 import { normalize } from '../src/config.ts';
 import type { ModelClient, ModelRequest } from '../src/ai/model.ts';
@@ -64,7 +67,7 @@ const PNGS = await Promise.all(Array.from({ length: 8 }, (_, i) => sharp({ creat
 
 /** A captured deck without a browser, for the judge and the report; `from` picks its shades. */
 function fakeDeck(n: number, total = n, from = 0): CapturedDeck {
-  return { rule: 'slides', selector: '.slide', total, slides: Array.from({ length: n }, (_, i) => ({ png: PNGS[from + i]!, overflow: false, smallText: false, images: [], brand: null })), unreached: 0 };
+  return { rule: 'slides', selector: '.slide', total, slides: Array.from({ length: n }, (_, i) => ({ png: PNGS[from + i]!, overflow: false, smallText: false, images: [], pictures: [], brand: null, logo: null, lines: [] })), unreached: 0 };
 }
 
 test('the request by hand is a natural message: no sprint-review rules, and the log, the pull requests, the brand and the screens exactly as given', async () => {
@@ -249,7 +252,11 @@ test('--whole-job --echo runs offline end to end: both decks rendered, taken and
     const github = fakeGitHub(dir);
     const { model, asked } = recording();
     const capture: Capture = browser.capture;
-    const run = await runWholeJob({ samples: [screensCase()], reals: [demoCase(dir)] }, model, {}, { echo: true, yes: false, label: 'echo', fetch: github.fetch, capture });
+    const save = mkdtempSync(join(tmpdir(), 'whole-job-echo-'));
+    const run = await runWholeJob({ samples: [screensCase()], reals: [demoCase(dir)] }, model, {}, { echo: true, yes: false, label: 'echo', fetch: github.fetch, capture, save });
+    assert.ok(existsSync(join(save, 'bike-shop-screens', 'manifest.json')) && existsSync(join(save, 'spoke', 'manifest.json')), 'a manifest per case');
+    assert.match(run.report!, /## Delivery score\n/);
+    assert.match(run.report!, /\| Verified lines \| \d+\/\d+ \(100%\) \| 0\/\d+/);
     assert.ok(run.report);
     assert.equal(asked.filter((r) => r.tool.name === 'deck_verdict').length, 4, 'two cases, both orders');
     assert.equal(asked.filter((r) => r.tool.name === HTML_TOOL.name).length, 2);

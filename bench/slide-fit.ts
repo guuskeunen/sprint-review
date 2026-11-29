@@ -76,6 +76,11 @@ export function refsIn(text: string): string[] {
   return [...new Set(text.match(REF) ?? [])];
 }
 
+/** The lines with more words than POINT_WORDS_MAX: the same limit as the points of slideFit, for lines read off a rendered slide. */
+export function linesOver(lines: string[]): string[] {
+  return lines.filter((l) => words(l) > POINT_WORDS_MAX);
+}
+
 /** The fit of a review's front slides: the headline, the theme titles and the points. */
 export function slideFit(review: Review): SlideFit {
   const points = review.themes.flatMap((t) => t.points);

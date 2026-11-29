@@ -41,6 +41,21 @@ export interface CapturedSlide {
   images: string[];
   /** Whether a visible element on the slide is in the brand color; null when no color was asked about. */
   brand: boolean | null;
+  /** The source of each picture in `images`, in the same order: a data URI or a URL. Kept in memory only, for matching. */
+  pictures: string[];
+  /** Whether the logo asked about is shown (an image or background with exactly its data URI); null when none was asked about. */
+  logo: boolean | null;
+  /** The visible text, one line per block element, with whether it is in a heading and its font. */
+  lines: SlideLine[];
+}
+
+/** One line of a slide's text: the text of one block element (a heading, paragraph, list item, cell). */
+export interface SlideLine {
+  text: string;
+  /** In an h1 to h6 (or an element with role heading). */
+  heading: boolean;
+  /** The first family of the element's computed font-family, without quotes: what the deck asks the browser for. */
+  font: string;
 }
 
 export interface CapturedDeck {
@@ -67,7 +82,7 @@ export interface DeckMeasures {
   unreached: number;
 }
 
-export function measuresOf(deck: CapturedDeck): DeckMeasures {
+export function measuresOf(deck: { total: number; unreached: number; slides: Pick<CapturedSlide, 'overflow' | 'smallText' | 'images' | 'brand'>[] }): DeckMeasures {
   const brand = deck.slides.map((s) => s.brand);
   return {
     total: deck.total,
@@ -86,7 +101,13 @@ export function rgbOf(hex: string): string | null {
   return m ? `rgb(${parseInt(m[1]!, 16)}, ${parseInt(m[2]!, 16)}, ${parseInt(m[3]!, 16)})` : null;
 }
 
-export type Capture = (html: string, options?: { brandColor?: string }) => Promise<CapturedDeck>;
+/** What a capture is asked to look for: the brand color, and the logo's data URI. */
+export interface CaptureOptions {
+  brandColor?: string;
+  logo?: string;
+}
+
+export type Capture = (html: string, options?: CaptureOptions) => Promise<CapturedDeck>;
 
 interface Page {
   setContent(html: string, options: Record<string, unknown>): Promise<void>;
@@ -113,7 +134,7 @@ export async function openBrowser(): Promise<{ capture: Capture; close: () => Pr
   const capture: Capture = async (html, options = {}) => {
     const page = await browser.newPage({ viewport: VIEWPORT, deviceScaleFactor: 1, reducedMotion: 'reduce' });
     try {
-      return await captureOn(page, html, options.brandColor ? rgbOf(options.brandColor) : null);
+      return await captureOn(page, html, options.brandColor ? rgbOf(options.brandColor) : null, options.logo ?? null);
     } finally {
       await page.close();
     }
@@ -121,14 +142,14 @@ export async function openBrowser(): Promise<{ capture: Capture; close: () => Pr
   return { capture, close: () => browser.close() };
 }
 
-async function captureOn(page: Page, html: string, brandRgb: string | null): Promise<CapturedDeck> {
+async function captureOn(page: Page, html: string, brandRgb: string | null, logo: string | null): Promise<CapturedDeck> {
   try {
     await page.setContent(html, { waitUntil: 'load', timeout: 30_000 });
   } catch {
     // A font or picture that never loads: take the deck as it stands.
   }
   await page.waitForTimeout(SETTLE_MS);
-  const found = await page.evaluate(installHelpers, { minPx: MIN_TEXT_PX, brandRgb });
+  const found = await page.evaluate(installHelpers, { minPx: MIN_TEXT_PX, brandRgb, logo });
   const shot = async (index: number): Promise<CapturedSlide> => {
     const m = await page.evaluate((i: number) => (window as unknown as { __wholeJob: Helpers }).__wholeJob.measure(i), index);
     return { png: await page.screenshot({ type: 'png' }), ...m };
@@ -200,7 +221,7 @@ interface Helpers {
  * Runs in the page: finds the slides and installs what the capture asks the page. Everything it
  * needs is in here, since the browser gets the function's text.
  */
-function installHelpers(arg: { minPx: number; brandRgb: string | null }): { selector: string | null; total: number } {
+function installHelpers(arg: { minPx: number; brandRgb: string | null; logo: string | null }): { selector: string | null; total: number } {
   const W = window.innerWidth;
   const H = window.innerHeight;
   let selector: string | null = null;
@@ -245,8 +266,29 @@ function installHelpers(arg: { minPx: number; brandRgb: string | null }): { sele
     const elements = [root, ...root.querySelectorAll('*')];
     let overflow = false;
     let smallText = false;
-    const images = new Set<string>();
+    const images = new Map<string, string>();
     let brand = false;
+    let logo = false;
+    const lines: { text: string; heading: boolean; font: string }[] = [];
+    const blocks = new Set<Element>();
+    const inline = (d: string) => d.startsWith('inline') || d === 'contents';
+    // The block a text belongs to: the nearest element that isn't inline, the slide at most.
+    const blockOf = (el: Element) => {
+      for (let b: Element | null = el; b && b !== root.parentElement; b = b.parentElement) if (!inline(getComputedStyle(b).display)) return b;
+      return el;
+    };
+    // A block's own text: its text and its inline children's, not that of the blocks inside it.
+    const ownText = (el: Element): string => {
+      let out = '';
+      for (const n of el.childNodes) {
+        if (n.nodeType === 3) out += n.textContent ?? '';
+        else if (n.nodeType === 1) {
+          const cs = getComputedStyle(n as Element);
+          if (cs.display !== 'none' && cs.visibility !== 'hidden' && inline(cs.display)) out += ownText(n as Element);
+        }
+      }
+      return out;
+    };
     const colorProps = ['color', 'background-color', 'border-top-color', 'border-left-color', 'border-bottom-color', 'fill', 'stroke'];
     for (const e of elements) {
       const r = visibleBox(e);
@@ -260,13 +302,24 @@ function installHelpers(arg: { minPx: number; brandRgb: string | null }): { sele
         const out = r.left < -2 || r.top < -2 || r.right > W + 2 || r.bottom > H + 2;
         const outOfSlide = rootBox ? r.left < rootBox.left - 2 || r.top < rootBox.top - 2 || r.right > rootBox.right + 2 || r.bottom > rootBox.bottom + 2 : false;
         if ((index >= 0 && (out || outOfSlide)) || (index < 0 && (r.right > W + 2 || r.left < -2))) overflow = true;
+        const block = blockOf(e);
+        if (!blocks.has(block)) {
+          blocks.add(block);
+          const text = ownText(block).replace(/\s+/g, ' ').trim();
+          const font = (getComputedStyle(block).fontFamily.split(',')[0] ?? '').trim().replace(/^["']|["']$/g, '');
+          if (text) lines.push({ text, heading: !!block.closest('h1,h2,h3,h4,h5,h6,[role="heading"]'), font });
+        }
       }
+      if (arg.logo && !logo && ((e.tagName === 'IMG' && (e as HTMLImageElement).getAttribute('src') === arg.logo) || s.backgroundImage.includes(arg.logo))) logo = true;
       const big = area(r) >= 0.04 * W * H;
       if (big && e.tagName === 'IMG') {
         const src = (e as HTMLImageElement).currentSrc || (e as HTMLImageElement).src || '';
-        if (src && !/^data:image\/svg|\.svg(\?|$)/i.test(src) && (e as HTMLImageElement).naturalWidth > 0) images.add(`${src.length}:${src.slice(-48)}`);
+        if (src && !/^data:image\/svg|\.svg(\?|$)/i.test(src) && (e as HTMLImageElement).naturalWidth > 0) images.set(`${src.length}:${src.slice(-48)}`, src);
       }
-      if (big && /url\(["']?(data:image\/(png|jpe?g|webp)|[^)]*\.(png|jpe?g|webp))/i.test(s.backgroundImage)) images.add(`${s.backgroundImage.length}:${s.backgroundImage.slice(-48)}`);
+      if (big && /url\(["']?(data:image\/(png|jpe?g|webp)|[^)]*\.(png|jpe?g|webp))/i.test(s.backgroundImage)) {
+        const url = /url\(["']?([^"')]+)/.exec(s.backgroundImage)?.[1] ?? '';
+        images.set(`${s.backgroundImage.length}:${s.backgroundImage.slice(-48)}`, url);
+      }
       if (arg.brandRgb && !brand) {
         for (const p of colorProps) {
           if (p.startsWith('border') && parseFloat(s.getPropertyValue(p.replace('-color', '-width'))) === 0) continue;
@@ -276,7 +329,7 @@ function installHelpers(arg: { minPx: number; brandRgb: string | null }): { sele
       }
     }
     if (index < 0 && document.documentElement.scrollWidth > W + 2) overflow = true;
-    return { overflow, smallText, images: [...images], brand: arg.brandRgb ? brand : null };
+    return { overflow, smallText, images: [...images.keys()], pictures: [...images.values()], brand: arg.brandRgb ? brand : null, logo: arg.logo ? logo : null, lines };
   };
   const scrollTo = (index: number) => slides[index]?.scrollIntoView({ block: 'start', inline: 'start' });
   (window as unknown as { __wholeJob: unknown }).__wholeJob = { current, measure, scrollTo };
