@@ -23,6 +23,7 @@ A one-page answer for whoever has to approve sprint-review: what it reads, what 
 | The GitHub API | Tag, date and notes of the releases published in the sprint, without drafts | The same, with `github.releases` |
 | The GitHub API, for a repository URL | Instead of a checkout: the same commit text and changed file names, and the roadmap, feedback file and screenshot files in git | Only when `repo` (or an entry of `repos`) is a GitHub URL |
 | A usage file | The numbers you put in it | When `usage` is set |
+| Google Fonts | The font files of `brand.fonts` named without files, from `fonts.googleapis.com` and `fonts.gstatic.com` only; nothing about your project is sent but the font's name | When a font is named without files, unless `brand.fonts.embed` is `false` |
 
 It needs **read access** to the repository only. It writes nothing to git and never pushes.
 
@@ -80,7 +81,7 @@ With Anthropic and Bedrock, sprint-review marks the repeated part of each prompt
 
 `deck.html`, `review.json`, `review.md` and `checks.md` (and `deck.pptx`) are written to a local folder. They contain what's on the slides, plus screenshots if you configured them. **Nothing is published on its own:** sharing the deck is a step you take (an artifact, GitHub Pages, Slack).
 
-The deck is a single file with no outside requests: no fonts, scripts, images or trackers are loaded from anywhere. Its Edit button, shown only when you open the deck from your own disk, checks `127.0.0.1:4321` for the local editor when you click it.
+The deck is a single file with no outside requests: fonts are inside it, and no fonts, scripts, images or trackers are loaded from anywhere. Its Edit button, shown only when you open the deck from your own disk, checks `127.0.0.1:4321` for the local editor when you click it.
 
 Everything from commits, pull requests, the model and a hand-edited `review.json` is escaped: in the deck as HTML, in `review.md` and `checks.md` so it can't form links, images or HTML. Pictures in `review.json` must be image data URIs, and `render` refuses a review that doesn't hold up. Pull request text is read from merged pull requests only.
 

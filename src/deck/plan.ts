@@ -13,6 +13,7 @@ export type PlannedSlide =
   | { kind: 'theme'; index: number; layout: ThemeSlideLayout; flip: boolean }
   | { kind: 'cards'; indexes: number[] }
   | { kind: 'screen'; index: number }
+  | { kind: 'audience' }
   | { kind: 'also'; lines: string[]; part: number }
   | { kind: 'hood' }
   | { kind: 'roadmap'; milestones: Milestone[] }
@@ -23,6 +24,8 @@ export type PlannedSlide =
 export const MAX_NUMBERS = 4;
 /** A picture this much wider than tall (a strip of cards, a toolbar) is lost beside the points: it gets the slide's width. */
 const WIDE = 2.4;
+/** A before and after pair this much wider than tall is stacked, one above the other at the slide's width: larger than side by side. */
+export const STACK = 3;
 /** Lines of also shipped on one slide: three columns of four. More get a second slide. */
 export const ALSO_PER_SLIDE = 12;
 /** Up to this many lines of also shipped stand in two columns in body text; more in three columns, smaller. */
@@ -35,7 +38,7 @@ const MAX_MILESTONES = 6;
  * the PowerPoint file and the editor all follow this, so they never disagree.
  *
  * The story: cover, the sprint headline, what the last review said was next, the biggest themes one slide each, the rest on one slide
- * of cards, before and after, every other change a user notices, what shipped under the hood, the roadmap, the numbers, and questions for the
+ * of cards, before and after, what changes for each group of the audience, every other change a user notices, what shipped under the hood, the roadmap, the numbers, and questions for the
  * audience. Executives get the numbers right after the headline (deck.order).
  */
 export function planDeck(review: Review, deck: DeckConfig = defaultDeck()): PlannedSlide[] {
@@ -71,6 +74,8 @@ export function planDeck(review: Review, deck: DeckConfig = defaultDeck()): Plan
   if (cards.length) plan.push({ kind: 'cards', indexes: cards });
 
   if (on.screens) review.screens.forEach((_, index) => plan.push({ kind: 'screen', index }));
+  // What changes per group of the audience, once they have seen the changes themselves.
+  if (on.audience && review.forAudience?.length) plan.push({ kind: 'audience' });
   // Every other change a user notices, compactly, so a stakeholder finds their item while the theme slides stay focused.
   const also = on.alsoShipped ? (review.alsoShipped ?? []) : [];
   for (let at = 0; at < also.length; at += ALSO_PER_SLIDE) plan.push({ kind: 'also', lines: also.slice(at, at + ALSO_PER_SLIDE), part: at / ALSO_PER_SLIDE });
@@ -79,6 +84,12 @@ export function planDeck(review: Review, deck: DeckConfig = defaultDeck()): Plan
   if (deck.order === 'story') plan.push(...usage);
   plan.push({ kind: 'closing' });
   return plan;
+}
+
+/** A group of the audience as the slide names it: "Customer success", "HR". */
+export function groupName(group: string): string {
+  const g = group.trim();
+  return /^hr$/i.test(g) ? 'HR' : g.charAt(0).toUpperCase() + g.slice(1);
 }
 
 /** The numbers worth a slide: those above zero, four at most. */

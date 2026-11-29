@@ -14,7 +14,7 @@ import { ICONS } from '../deck/icons-data.ts';
 import { VALUE_KEYS } from '../deck/icons.ts';
 import { labelsFor } from '../deck/i18n.ts';
 import { fileName } from '../deck/plan.ts';
-import { ALSO_WORDS_MAX, EFFECT_WORDS_MAX, NOTES_WORDS_MAX, POINT_WORDS_MAX, TITLE_WORDS_MAX } from '../ai/writer.ts';
+import { ALSO_WORDS_MAX, AUDIENCE_WORDS_MAX, EFFECT_WORDS_MAX, NOTES_WORDS_MAX, POINT_WORDS_MAX, TITLE_WORDS_MAX } from '../ai/writer.ts';
 
 const PAGE = readFileSync(fileURLToPath(new URL('../../assets/editor.html', import.meta.url)), 'utf8');
 const LIVE = readFileSync(fileURLToPath(new URL('../../assets/live.html', import.meta.url)), 'utf8');
@@ -47,7 +47,7 @@ export async function startEditor(file: string, config: Config, port = 4321): Pr
     file,
     icons: Object.entries(ICONS).map(([k, v]) => [k, v.label]),
     values: VALUE_KEYS.map((k) => [k, t[`value_${k}` as keyof typeof t]]),
-    limits: { point: POINT_WORDS_MAX, effect: EFFECT_WORDS_MAX, notes: NOTES_WORDS_MAX, title: TITLE_WORDS_MAX, also: ALSO_WORDS_MAX },
+    limits: { point: POINT_WORDS_MAX, effect: EFFECT_WORDS_MAX, notes: NOTES_WORDS_MAX, title: TITLE_WORDS_MAX, also: ALSO_WORDS_MAX, audience: AUDIENCE_WORDS_MAX },
     kinds: HOOD_KINDS.map((k) => [k, t[`kind_${k}` as keyof typeof t]]),
     layouts: THEME_LAYOUTS.map((k) => [k, LAYOUT_NAMES[k]]),
   };

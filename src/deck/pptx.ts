@@ -4,7 +4,7 @@ import sharp from 'sharp';
 // Types only: erased from the build, so pptxgenjs stays an optional peer.
 type PptxClass = (typeof import('pptxgenjs'))['default'];
 type Slide = ReturnType<InstanceType<PptxClass>['addSlide']>;
-import { ALSO_ROOMY, coverName, coverPicture, numbers, planDeck, roadmapMoves } from './plan.ts';
+import { ALSO_ROOMY, STACK, coverName, groupName, coverPicture, numbers, planDeck, roadmapMoves } from './plan.ts';
 import type { DeckConfig } from '../config.ts';
 import { readableOn } from './colors.ts';
 import { imageSize } from './images.ts';
@@ -141,7 +141,18 @@ export async function renderPptx(review: Review, options: PptxOptions = {}): Pro
         const chip = th.value ? `   ·   ${t[`value_${th.value}` as keyof Labels] ?? th.value}` : '';
         head(s, `${th.title}${chip}`, th.effect ?? th.title);
         const pic = th.screen;
-        if (!pic || p.layout === 'icon') points(s, th.points, X, BODY_Y, Math.min(CW, 9));
+        if (!pic || p.layout === 'icon') {
+          // No picture: the points side by side across the slide's width, each under an accent line, in the middle of the room.
+          const n = Math.max(1, th.points.length);
+          const w = (CW - 0.45 * (n - 1)) / n;
+          const y = BODY_Y + 0.9;
+          th.points.forEach((text, i) => {
+            const x = X + i * (w + 0.45);
+            s.addShape('line', { x, y, w: Math.min(w, 5.5), h: 0, line: { color: pal.accent, width: 2.25 } });
+            // One or two points have room for title size, lighter than the title.
+            s.addText(text, { x, y: y + 0.25, w: Math.min(w, 5.5), h: 2.4, fontFace: body, fontSize: n <= 2 ? SIZE.title - 4 : SIZE.body, color: n <= 2 ? pal.soft : pal.ink, valign: 'top', margin: 0 });
+          });
+        }
         else if (p.layout === 'full') {
           s.addImage({ ...place(pic.image, { x: X, y: BODY_Y, w: CW, h: BODY_H - 0.9 }, 'cover'), altText: altOf(pic.name, pic.about) });
           const n = th.points.length;
@@ -177,11 +188,16 @@ export async function renderPptx(review: Review, options: PptxOptions = {}): Pro
         const sc = review.screens[p.index]!;
         const s = newSlide();
         head(s, sc.name, sc.caption ?? sc.name);
-        const w = (CW - 0.4) / 2;
+        // The pair takes the slide's width, side by side; pictures much wider than tall are stacked, each the full width.
+        const size = imageSize(sc.after);
+        const stack = sc.device !== 'phone' && !!size && size.w / size.h >= STACK;
+        const w = stack ? CW : (CW - 0.4) / 2;
+        const boxH = stack ? (BODY_H - 0.3) / 2 - 0.45 : BODY_H - 0.45;
         for (const [i, side] of (['before', 'after'] as const).entries()) {
-          const x = X + i * (w + 0.4);
-          s.addText((side === 'before' ? t.before : t.after).toUpperCase(), { x, y: BODY_Y, w, h: 0.3, fontFace: body, fontSize: SIZE.small, bold: true, color: side === 'after' ? pal.accent : pal.faint, charSpacing: 3, margin: 0 });
-          const pic = place(sc[side], { x, y: BODY_Y + 0.45, w, h: BODY_H - 0.45 }, sc.device === 'phone' ? 'fit' : 'cover');
+          const x = stack ? X : X + i * (w + 0.4);
+          const y = stack ? BODY_Y + i * (boxH + 0.75) : BODY_Y;
+          s.addText((side === 'before' ? t.before : t.after).toUpperCase(), { x, y, w, h: 0.3, fontFace: body, fontSize: SIZE.small, bold: true, color: side === 'after' ? pal.accent : pal.faint, charSpacing: 3, margin: 0 });
+          const pic = place(sc[side], { x, y: y + 0.45, w, h: boxH }, sc.device === 'phone' || stack ? 'fit' : 'cover');
           s.addImage({ ...pic, altText: altOf(`${side === 'before' ? t.before : t.after}: ${sc.name}`, side === 'after' ? sc.about : undefined) });
           // The change, framed on the after picture where it falls inside what is shown.
           const f = side === 'after' ? sc.focus : undefined;
@@ -191,6 +207,24 @@ export async function renderPptx(review: Review, options: PptxOptions = {}): Pro
             s.addShape('roundRect', { x: pic.x + f.x * pic.w, y: pic.y + f.y * pic.h, w: f.w * pic.w, h: f.h * pic.h, fill: { type: 'none' }, line: { color: pal.accent, width: 2.25 }, rectRadius: 0.06 });
           }
         }
+        break;
+      }
+      case 'audience': {
+        // A column per group of the audience: its name in the accent over a line, its lines below.
+        const s = newSlide();
+        head(s, t.audienceLabel, t.audienceTitle);
+        const groups = review.forAudience!;
+        const gap = 0.45;
+        const w = (CW - gap * (groups.length - 1)) / groups.length;
+        groups.forEach((g, i) => {
+          const x = X + i * (w + gap);
+          s.addShape('line', { x, y: BODY_Y, w, h: 0, line: { color: pal.accent, width: 2.25 } });
+          s.addText(groupName(g.group), { x, y: BODY_Y + 0.2, w, h: 0.5, fontFace: heading, fontSize: SIZE.body, bold: true, color: pal.accent, margin: 0 });
+          s.addText(
+            g.lines.map((text, j) => ({ text, options: { breakLine: j < g.lines.length - 1, paraSpaceAfter: 14 } })),
+            { x, y: BODY_Y + 0.85, w, h: BODY_H - 0.85, fontFace: body, fontSize: SIZE.body, color: pal.ink, valign: 'top', margin: 0 },
+          );
+        });
         break;
       }
       case 'also': {

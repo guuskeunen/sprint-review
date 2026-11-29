@@ -195,6 +195,18 @@
       ]);
     })));
 
+    // What changes per group of the audience: shown when the writer gave it (the audience names its groups).
+    if (r.forAudience && r.forAudience.length) {
+      var audienceFocus = function () { goto(slideOf('audience')); };
+      form.appendChild(group('What changes for you', r.forAudience.map(function (g, i) {
+        return el('div', { class: 'card' }, [
+          el('div', { class: 'card-head' }, [el('span', { class: 'grow' }), el('button', { class: 'ghost', text: 'Remove', onclick: function () { r.forAudience.splice(i, 1); draw(); changed(); } })]),
+          field('Group', g, 'group', { onfocus: audienceFocus }),
+          list('Lines for this group', g.lines, LIMITS.audience, audienceFocus),
+        ]);
+      })));
+    }
+
     // Every other change a user notices, one line each; a review from before this list gets an empty one.
     if (!r.alsoShipped) r.alsoShipped = [];
     form.appendChild(group('Also changed', [el('div', { class: 'card' }, [list('One line per change users will notice', r.alsoShipped, LIMITS.also, function () { goto(slideOf('also')); })])]));

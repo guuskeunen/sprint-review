@@ -3,9 +3,9 @@ import type { Config } from '../config.ts';
 import type { Check, Commit, WrittenReview } from '../types.ts';
 import type { ModelClient } from './model.ts';
 import { fitLog, readerSystem, readerTool, slideText, untrusted, writerSystem, writerTool } from './prompt.ts';
-import { ALSO_WORDS_MAX, clean, EFFECT_WORDS_MAX, list, parse, POINT_WORDS_MAX, str, TITLE_WORDS_MAX, unread } from './answer.ts';
+import { ALSO_WORDS_MAX, AUDIENCE_WORDS_MAX, clean, EFFECT_WORDS_MAX, list, parse, POINT_WORDS_MAX, str, TITLE_WORDS_MAX, unread } from './answer.ts';
 
-export { ALSO_WORDS_MAX, clean, EFFECT_WORDS_MAX, HOOD_POINTS, NOTES_WORDS_MAX, parse, POINT_WORDS_MAX, TITLE_WORDS_MAX, unread } from './answer.ts';
+export { ALSO_WORDS_MAX, AUDIENCE_WORDS_MAX, clean, EFFECT_WORDS_MAX, HOOD_POINTS, NOTES_WORDS_MAX, parse, POINT_WORDS_MAX, TITLE_WORDS_MAX, unread } from './answer.ts';
 
 const MAX_COMPLAINTS = 30;
 
@@ -175,6 +175,10 @@ function replaceLine(w: WrittenReview, original: string, revised: unknown, repla
     if (th.effect === original) { const t = ok(EFFECT_WORDS_MAX); if (t) return (th.effect = t), true; }
     const i = th.points.indexOf(original);
     if (i !== -1) { const t = ok(POINT_WORDS_MAX); if (t) return (th.points[i] = t), true; }
+  }
+  for (const g of w.forAudience) {
+    const i = g.lines.indexOf(original);
+    if (i !== -1) { const t = ok(AUDIENCE_WORDS_MAX); if (t) return (g.lines[i] = t), true; }
   }
   const a = w.alsoShipped.indexOf(original);
   if (a !== -1) { const t = ok(ALSO_WORDS_MAX); if (t) return (w.alsoShipped[a] = t), true; }

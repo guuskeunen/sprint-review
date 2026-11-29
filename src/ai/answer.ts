@@ -1,5 +1,5 @@
-import { DENSITY, type Config } from '../config.ts';
-import { HOOD_KINDS, type Check, type Commit, type HoodItem, type HoodKind, type WrittenReview, type WrittenTheme } from '../types.ts';
+import { audienceGroups, DENSITY, type Config } from '../config.ts';
+import { HOOD_KINDS, type AudienceGroup, type Check, type Commit, type HoodItem, type HoodKind, type WrittenReview, type WrittenTheme } from '../types.ts';
 import { isIcon, VALUE_KEYS } from '../deck/icons.ts';
 import { NO_SCREEN } from './prompt.ts';
 
@@ -15,6 +15,10 @@ export const NOTES_WORDS_MAX = 70;
 export const TITLE_WORDS_MAX = 4;
 /** A line of also shipped: the prompt asks for ten words (ALSO_WORDS), the check allows a little more. */
 export const ALSO_WORDS_MAX = 14;
+/** A line for one group of the audience: the prompt asks for ten words (AUDIENCE_WORDS), the check allows a little more. */
+export const AUDIENCE_WORDS_MAX = 14;
+/** Lines per group of the audience. */
+export const AUDIENCE_LINES = 3;
 /** The lines under the hood: more are dropped, with a check. */
 export const HOOD_POINTS = 5;
 const QUESTIONS = 3;
@@ -129,6 +133,7 @@ export function parse(input: Record<string, unknown> | null, commits: Commit[], 
 
   return {
     answered,
+    forAudience: audienceLines(input?.for_audience, commits, checks, config),
     roadmap,
     headline,
     summaryNotes: optional(input?.summary_notes, NOTES_WORDS_MAX, checks, replace),
@@ -160,6 +165,32 @@ function alsoLines(value: unknown, themes: WrittenTheme[], commits: Commit[], ch
     else lines.push(p.text);
   }
   return lines;
+}
+
+/**
+ * What changes per group of the audience, checked like points: a group the audience names, once,
+ * each line fits and names a product commit of the sprint, at most AUDIENCE_LINES lines a group.
+ * A group with no line left is dropped. Every drop is logged.
+ */
+function audienceLines(value: unknown, commits: Commit[], checks: Check[], config: Config): AudienceGroup[] {
+  const groups = audienceGroups(config.audience);
+  const out: AudienceGroup[] = [];
+  for (const v of list(value)) {
+    const group = typeof v.group === 'string' ? groups.find((g) => g === String(v.group).trim().toLowerCase()) : undefined;
+    if (!group || out.some((o) => o.group === group)) {
+      checks.push({ kind: 'dropped', text: `For ${String(v.group ?? '?')}`, reason: 'A group the audience does not name, or named twice.' });
+      continue;
+    }
+    const lines: string[] = [];
+    for (const l of list(v.lines)) {
+      const p = point(l, commits, checks, config.replace, AUDIENCE_WORDS_MAX);
+      if (!p) continue;
+      if (!p.product) checks.push({ kind: 'dropped', text: p.text, reason: 'A line for the audience about no change to the product itself.' });
+      else if (lines.length < AUDIENCE_LINES && !lines.includes(p.text)) lines.push(p.text);
+    }
+    if (lines.length) out.push({ group, lines });
+  }
+  return out;
 }
 
 /** A point that holds up: a text that fits, naming a commit from the list. */

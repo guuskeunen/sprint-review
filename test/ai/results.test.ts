@@ -22,6 +22,7 @@ test('such a claim is taken off every place it can go on a slide, and logged', (
     screenCaptions: {},
     roadmap: [],
     answered: [],
+    forAudience: [{ group: 'sales', lines: ['Sales can tell trials that forwarding keeps files', 'Sales closes twice as many deals with it'] }],
     checks: [],
   };
   const out = withoutUnmeasured(w);
@@ -32,6 +33,7 @@ test('such a claim is taken off every place it can go on a slide, and logged', (
   assert.equal(out.themes[0]!.notes, 'Show a forward.');
   assert.deepEqual(out.questions, ['What do you forward most?']);
   assert.deepEqual(out.alsoShipped, ['Signatures show on forwarded mails'], 'also shipped is on a slide too');
-  assert.equal(out.checks.length, 7, "headline, a summary sentence, a point, a notes sentence, a title, a line of also shipped, a question");
+  assert.deepEqual(out.forAudience, [{ group: 'sales', lines: ['Sales can tell trials that forwarding keeps files'] }], 'the lines for the audience too');
+  assert.equal(out.checks.length, 8, "headline, a summary sentence, a point, a notes sentence, a title, a line of also shipped, a question, a line for the audience");
   assert.ok(out.checks.every((c) => c.kind === 'dropped' && /nothing in the sprint measures/.test(c.reason)));
 });

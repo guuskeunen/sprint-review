@@ -30,6 +30,7 @@ export function writtenOf(review: Review): WrittenReview {
     screenCaptions: Object.fromEntries(review.screens.filter((s) => s.caption).map((s) => [s.name, s.caption!])),
     roadmap: [],
     answered: [],
+    forAudience: review.forAudience ?? [],
     checks: [],
   };
 }

@@ -33,6 +33,21 @@ type Audience = keyof typeof AUDIENCES;
 /** Other names people use for the same presets. */
 const AUDIENCE_ALIASES: Record<string, Audience> = { marketing: 'business', sales: 'business', support: 'business', management: 'executives', engineers: 'team', developers: 'team' };
 
+/**
+ * Groups of people an audience can name, so the deck can say per group what changes for them.
+ * Found as words in the audience text (the business preset names marketing, sales and support).
+ */
+const AUDIENCE_GROUPS = ['marketing', 'sales', 'support', 'customer success', 'finance', 'operations', 'management', 'product', 'design', 'engineering', 'partners', 'hr'];
+/** The most groups that get their own lines on the slide for the audience. */
+export const MAX_AUDIENCE_GROUPS = 3;
+
+/** The groups an audience names, in the order it names them: the slide for the audience needs two at least, else the whole deck already speaks to them. */
+export function audienceGroups(audience: string): string[] {
+  const found = AUDIENCE_GROUPS.map((g) => ({ g, at: audience.search(new RegExp(`\\b${g}\\b`, 'i')) })).filter((x) => x.at !== -1);
+  const groups = found.sort((a, b) => a.at - b.at).map((x) => x.g).slice(0, MAX_AUDIENCE_GROUPS);
+  return groups.length >= 2 ? groups : [];
+}
+
 /** How much each audience gets on a slide unless deck.density says otherwise. */
 const AUDIENCE_DENSITY: Record<Audience, Density> = { business: 'standard', customers: 'standard', executives: 'brief', team: 'detailed' };
 
@@ -49,7 +64,7 @@ export const DENSITY = {
 export type Density = keyof typeof DENSITY;
 
 /** The slides that can be left out. The cover and the theme slides always show. */
-export const SECTIONS = ['headline', 'lastTime', 'answered', 'screens', 'alsoShipped', 'hood', 'roadmap', 'usage', 'questions'] as const;
+export const SECTIONS = ['headline', 'lastTime', 'answered', 'screens', 'audience', 'alsoShipped', 'hood', 'roadmap', 'usage', 'questions'] as const;
 export type Section = (typeof SECTIONS)[number];
 
 export interface DeckConfig {
@@ -97,6 +112,8 @@ export interface Config {
     fonts: { heading: string | null; body: string | null };
     /** Font files to put inside the deck, by family: { Inter: [path/to/inter-400.woff2] }. */
     fontFiles: Record<string, string[]>;
+    /** brand.fonts.embed: fonts named without files are fetched from Google Fonts into the deck (default true). */
+    embedFonts: boolean;
     /** Font files read from the website in brand.from, for families fontFiles leaves out. Never set in the config file. */
     fontFaces?: FontFace[];
   };
@@ -248,6 +265,7 @@ export function normalize(raw: unknown, root: string): Config {
         heading: str(obj(brand.fonts ?? {}, 'brand.fonts').heading, 'brand.fonts.heading'),
         body: str(obj(brand.fonts ?? {}, 'brand.fonts').body, 'brand.fonts.body'),
       },
+      embedFonts: obj(brand.fonts ?? {}, 'brand.fonts').embed === undefined ? true : bool(obj(brand.fonts ?? {}, 'brand.fonts').embed, 'brand.fonts.embed'),
       fontFiles: Object.fromEntries(Object.entries(obj(brand.fontFiles ?? {}, 'brand.fontFiles')).map(([family, v]) => [family, strList(typeof v === 'string' ? [v] : v, `brand.fontFiles.${family}`)])),
     },
     sprint: { days: int(sprint.days, 'sprint.days', 14, 1, 120), branch: str(sprint.branch, 'sprint.branch') ?? null },

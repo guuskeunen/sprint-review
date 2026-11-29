@@ -49,6 +49,7 @@ export function withoutUnmeasured(w: WrittenReview): WrittenReview {
     questions: w.questions.filter((q) => keep(q) !== null),
     screenCaptions: Object.fromEntries(Object.entries(w.screenCaptions).filter(([, c]) => keep(c) !== null)),
     answered: w.answered.filter((a) => keep(a.text) !== null),
+    forAudience: w.forAudience.map((g) => ({ ...g, lines: g.lines.filter((l) => keep(l) !== null) })).filter((g) => g.lines.length),
     checks: [...w.checks, ...checks],
   };
 }

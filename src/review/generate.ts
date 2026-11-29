@@ -18,7 +18,8 @@ import { renderDeck } from '../deck/render.ts';
 import { validReview } from './review.ts';
 import { renderMarkdown } from '../deck/markdown.ts';
 import { brandFromPptx, type Brand } from '../brand/brand.ts';
-import { isWebsite, withWebsiteBrand } from '../brand/website.ts';
+import { isWebsite } from '../brand/website.ts';
+import { withBrand } from '../brand/google-fonts.ts';
 import { costOf, metered, totalUsage, type Cost } from '../ai/costs.ts';
 import { lastTime, previousReview } from './previous.ts';
 import { fontFaces } from '../brand/fonts.ts';
@@ -85,8 +86,10 @@ export function sprintRange(days: number, until = today()): Extract<Range, { kin
  * number and icon in place itself, and renders the deck. Nothing is published.
  */
 export async function generate(config: Config, options: GenerateOptions): Promise<Generated> {
-  config = await withWebsiteBrand(config, options.fetch);
   const step = options.onStep ?? (() => {});
+  // A brand font that can't be put inside the deck is said in the check log; the run goes on.
+  const fontNotes: string[] = [];
+  config = await withBrand(config, options.fetch, (m) => (step(m), fontNotes.push(m)));
   const sprint = await readSprint(config, options.range ?? sprintRange(config.sprint.days), { token: githubToken(), fetch: options.fetch, onStep: step });
   const { history, range, missed } = sprint;
   let commits = sprint.commits;
@@ -149,7 +152,7 @@ export async function generate(config: Config, options: GenerateOptions): Promis
   const models = [...new Set(meter.calls.map((c) => c.model))];
 
   const reviewScreens = explained(compared.shown, written.screenCaptions, config.limits.changedScreens, compared.changes);
-  const themes = withVideos(withScreens(written.themes, reviewScreens, available, shots, config.limits.themeScreens, config.screenshots.source === 'none' ? {} : config.screenshots.descriptions, closeUps), config, step);
+  const themes = withVideos(withScreens(written.themes, available, shots, config.limits.themeScreens, config.screenshots.source === 'none' ? {} : config.screenshots.descriptions, closeUps), config, step);
 
   const milestones = staged.length ? plannedItems(staged, written.roadmap) : roadmap;
   const said = lastTime(previousReview(config, until), milestones);
@@ -168,6 +171,7 @@ export async function generate(config: Config, options: GenerateOptions): Promis
     themes,
     underTheHood: written.underTheHood,
     ...(written.alsoShipped.length ? { alsoShipped: written.alsoShipped } : {}),
+    ...(written.forAudience.length ? { forAudience: written.forAudience } : {}),
     questions: written.questions,
     screens: reviewScreens,
     milestones,
@@ -177,6 +181,7 @@ export async function generate(config: Config, options: GenerateOptions): Promis
       ...(missed ? [{ kind: 'warning' as const, text: 'Not the whole sprint', reason: missed }] : []),
       ...(sprint.truncated ? [{ kind: 'warning' as const, text: `Only the newest ${commits.length} commits were read`, reason: `The sprint has more commits than limits.commits, so its first days are missing. Raise limits.commits, or narrow ignore.` }] : []),
       ...written.checks,
+      ...fontNotes.map((m) => ({ kind: 'warning' as const, text: 'Brand font', reason: m })),
     ],
     ...(releases.length ? { released: releasedVersions(releases) } : {}),
     ...(said ? { lastTime: said } : {}),
@@ -212,12 +217,12 @@ export function render(review: Review, config: Config, options: { pptxBeside?: b
 
 /**
  * The brand as set in the config, with anything missing taken from brand.from (a .pptx). A website
- * in brand.from is read before this, by withWebsiteBrand, because reading it takes a request.
+ * in brand.from is read before this, by withBrand, because reading it takes a request.
  */
 export function resolvedBrand(config: Config): Brand {
   const own = { color: config.brand.color, logo: logoDataUri(config), fonts: config.brand.fonts };
   if (!config.brand.from) return own;
-  if (isWebsite(config.brand.from)) throw new Error('brand.from is a website: read it first with withWebsiteBrand(config).');
+  if (isWebsite(config.brand.from)) throw new Error('brand.from is a website: read it first with withBrand(config).');
   const file = resolve(config.root, config.brand.from);
   if (!existsSync(file)) throw new Error(`brand.from not found: ${file}`);
   const theirs = brandFromPptx(file);
@@ -294,11 +299,12 @@ function explained(changed: ChangedScreen[], captions: Record<string, string>, m
 }
 
 /**
- * Each theme with the screenshot it chose. A picture shows once: not on a second theme, and not
- * on a theme when it already has a desktop before-and-after slide.
+ * Each theme with the screenshot it chose. A picture shows on one theme only, never on a second.
+ * A theme keeps its picture when the same screen also has a before-and-after slide: the theme
+ * slide is where the audience hears about the change, so it shows the screen.
  */
-function withScreens(themes: WrittenTheme[], shown: ReviewScreen[], available: Map<string, { key: string; device: 'desktop' | 'phone' }>, shots: Screens, max: number, descriptions: Record<string, string> = {}, closeUps = new Map<number, Buffer>()): ReviewTheme[] {
-  const used = new Set(shown.filter((s) => s.device === 'desktop').map((s) => `${s.name}|desktop`));
+function withScreens(themes: WrittenTheme[], available: Map<string, { key: string; device: 'desktop' | 'phone' }>, shots: Screens, max: number, descriptions: Record<string, string> = {}, closeUps = new Map<number, Buffer>()): ReviewTheme[] {
+  const used = new Set<string>();
   let added = 0;
   return themes.map((written, i) => {
     // Where the change is was only for the close-up: the review keeps the picture itself.

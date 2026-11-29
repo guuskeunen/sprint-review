@@ -136,9 +136,19 @@ export class FakeModel implements ModelClient {
     const h = (word: string) => new RegExp(`^([0-9a-f]{7,}) \\S+ [^\\n]*${word}`, 'm').exec(log)?.[1] ?? 'deadbee';
     const screenEnum = ((request.tool.input_schema as any).properties.themes.items.properties.screen.enum as string[]) ?? [];
     const pick = (label: string) => (screenEnum.includes(label) ? label : 'none');
-    const answer = this.full(h, pick);
+    // Lines per group of the audience only when the writer is asked for them (an audience that names its groups).
+    const asked = (request.tool.input_schema as any).properties.for_audience ? { for_audience: this.forAudience(h) } : {};
+    const answer = { ...this.full(h, pick), ...asked };
     if (this.writes++ < (this.options.thin ?? 0)) return { model: 'fake', usage, toolInput: { ...answer, themes: answer.themes.slice(0, 1), also_shipped: [], under_the_hood: [] } };
     return { model: 'fake', usage, toolInput: answer };
+  }
+
+  /** What changes for the groups of the business audience. */
+  private forAudience(h: (word: string) => string) {
+    return [
+      { group: 'sales', lines: [{ text: 'Sales can show a customer every repair on one page', commits: [h('timeline')] }] },
+      { group: 'support', lines: [{ text: 'Support sees which bike a customer means without asking', commits: [h('card')] }, { text: 'Support reads a paper ticket from a photo', commits: [h('tickets')] }] },
+    ];
   }
 
   /** The writer's whole answer. */

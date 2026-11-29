@@ -17,7 +17,7 @@ import { startServer } from './surfaces/server.ts';
 import { capture, CaptureError } from './screens/capture.ts';
 import { postToSlack } from './surfaces/slack.ts';
 import { PptxError } from './deck/pptx.ts';
-import { withWebsiteBrand } from './brand/website.ts';
+import { withBrand } from './brand/google-fonts.ts';
 import { askSetup, brandSummary, configText, guessName, guessWebsite, type SetupAnswers } from './surfaces/setup.ts';
 import { createInterface } from 'node:readline/promises';
 import { costLine, dollars, pastCosts, priceOf, recordRun } from './ai/costs.ts';
@@ -162,7 +162,7 @@ async function main(argv: string[]): Promise<number> {
 type Flags = { 'no-edit'?: boolean; since?: string; until?: string; from?: string; to?: string; out?: string; config?: string; 'dry-run'?: boolean; quiet?: boolean; json?: boolean; pptx?: boolean; slack?: boolean; 'deck-url'?: string };
 
 async function run(flags: Flags): Promise<number> {
-  const config = await withWebsiteBrand(configOrDefaults(flags.config));
+  const config = await withBrand(configOrDefaults(flags.config));
   const range = rangeFrom(flags, config);
   const quiet = flags.quiet || flags.json;
 
@@ -269,7 +269,7 @@ async function rerender(file: string | undefined, configPath: string | undefined
     return 2;
   }
   // The review's own project: its config is found from the review's folder, wherever render runs.
-  const config = await withWebsiteBrand(configOrDefaults(configPath, dirname(path)));
+  const config = await withBrand(configOrDefaults(configPath, dirname(path)), fetch, (m) => err(m));
   const written = await writeOutputs(review, config, dirname(path), { pptx: pptx ? true : undefined });
   out(`${green('✓')} Rebuilt ${shown(written.deck)}${written.pptx ? ` and ${shown(written.pptx)}` : ''}`);
   return 0;
@@ -281,7 +281,7 @@ async function edit(file: string | undefined, configPath: string | undefined, po
     err('Give the path of a review.json: sprint-review edit sprint-reviews/2026-11-10/review.json');
     return 2;
   }
-  const config = await withWebsiteBrand(configOrDefaults(configPath));
+  const config = await withBrand(configOrDefaults(configPath), fetch, (m) => err(m));
   let editor: Awaited<ReturnType<typeof startEditor>>;
   try {
     editor = await startEditor(resolve(file), config, port ? Number(port) : 4321);

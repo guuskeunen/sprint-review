@@ -32,6 +32,19 @@ function roomyAlso(): Review {
   return r;
 }
 
+/** Theme slides without pictures (icon layouts, with one, two and four points), the slide for three groups of the audience at its fullest, and before and after pictures that are strips (stacked). */
+async function iconsAudienceStrips(): Promise<Review> {
+  const sharp = (await import('sharp')).default;
+  const r = sample();
+  r.themes[2]!.points = ['A bar shows how much of today is done in every branch', 'Jobs waiting for parts stand out in amber on the planner', 'The counts per status show without slowing the planner down', 'Mechanics see the parts list of each job before starting it'];
+  const line = 'Mechanics see the parts list of each job before they start working on it';
+  r.forAudience = ['marketing', 'customer success', 'support'].map((group) => ({ group, lines: [line, line, line] }));
+  const strip = `data:image/png;base64,${(await sharp({ create: { width: 1800, height: 450, channels: 3, background: '#ddd' } }).png().toBuffer()).toString('base64')}`;
+  r.screens[0] = { ...r.screens[0]!, before: strip, after: strip, focus: { x: 0.1, y: 0.1, w: 0.3, h: 0.5 } };
+  return r;
+}
+const ICON_AUDIENCE_STRIP = /^(theme-|audience|screen-0)/;
+
 async function chrome() {
   try {
     const { chromium } = await import('playwright-core');
@@ -91,7 +104,11 @@ async function measure(html: string, width: number, height: number): Promise<Mea
 
 for (const theme of ['light', 'dark'] as const) {
   test(`${theme}: four text sizes, nothing under 24 px, inside the margins, titles of two lines at most`, async (t) => {
-    const slides = [...(await measure(renderDeck(everyLayout(), { theme, color: '#0e2459' }), 1920, 1080)), ...(await measure(renderDeck(roomyAlso(), { theme }), 1920, 1080)).filter((s) => s.ref === 'also')];
+    const slides = [
+      ...(await measure(renderDeck(everyLayout(), { theme, color: '#0e2459' }), 1920, 1080)),
+      ...(await measure(renderDeck(roomyAlso(), { theme }), 1920, 1080)).filter((s) => s.ref === 'also'),
+      ...(await measure(renderDeck(await iconsAudienceStrips(), { theme }), 1920, 1080)).filter((s) => ICON_AUDIENCE_STRIP.test(s.ref)),
+    ];
     if (!slides.length) return t.skip('no Chrome to measure in');
     const sizes = new Set(slides.flatMap((s) => s.sizes));
     assert.ok(sizes.size <= 4, `text sizes in the deck: ${[...sizes].sort((a, b) => a - b).join(', ')}`);
@@ -106,7 +123,11 @@ for (const theme of ['light', 'dark'] as const) {
 
 test('nothing is cut off in a laptop window or on a phone', async (t) => {
   for (const [w, h] of [[1280, 720], [1440, 900], [390, 844]] as const) {
-    const slides = [...(await measure(renderDeck(everyLayout(), {}), w, h)), ...(await measure(renderDeck(roomyAlso(), {}), w, h)).filter((s) => s.ref === 'also')];
+    const slides = [
+      ...(await measure(renderDeck(everyLayout(), {}), w, h)),
+      ...(await measure(renderDeck(roomyAlso(), {}), w, h)).filter((s) => s.ref === 'also'),
+      ...(await measure(renderDeck(await iconsAudienceStrips(), {}), w, h)).filter((s) => ICON_AUDIENCE_STRIP.test(s.ref)),
+    ];
     if (!slides.length) return t.skip('no Chrome to measure in');
     for (const s of slides) assert.ok(s.maxRight <= w && s.maxBottom <= h, `${s.ref} at ${w}x${h}: content reaches ${Math.round(s.maxRight)}, ${Math.round(s.maxBottom)}`);
   }

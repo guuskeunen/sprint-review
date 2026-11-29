@@ -226,3 +226,40 @@ test('also shipped keeps at most limits.alsoShipped lines, and says what it drop
   assert.equal(normalize({}, '/tmp').limits.alsoShipped, 12);
   assert.deepEqual(parse({ themes: [], under_the_hood: [] }, commits, [], [], config).alsoShipped, [], 'an answer without the list has none');
 });
+
+test('lines for the audience: only the groups it names, once, each line backed by a product commit, three at most', async () => {
+  const { audienceGroups } = await import('../../src/config.ts');
+  assert.deepEqual(audienceGroups(normalize({}, '/tmp').audience), ['marketing', 'sales', 'support'], 'the business preset names three groups');
+  assert.deepEqual(audienceGroups(normalize({ audience: 'customers' }, '/tmp').audience), [], 'customers name no groups');
+  assert.deepEqual(audienceGroups('Our sales team'), [], 'one group: the whole deck already speaks to it');
+  const business = normalize({ product: { name: 'Spoke' } }, '/tmp');
+  const line = (text: string, hash = 'abc1234') => ({ text, commits: [hash] });
+  const w = parse(
+    {
+      for_audience: [
+        { group: 'Sales', lines: [line('Sales sees every repair of a customer'), line('A cached build', 'def5678'), line('Invented', '0000000'), line('Two'), line('Three'), line('Four')] },
+        { group: 'sales', lines: [line('Again')] },
+        { group: 'legal', lines: [line('Not a group of this audience')] },
+        { group: 'support', lines: [line('A cached build', 'def5678')] },
+      ],
+    },
+    commits,
+    [],
+    [],
+    business,
+  );
+  assert.deepEqual(w.forAudience, [{ group: 'sales', lines: ['Sales sees every repair of a customer', 'Two', 'Three'] }]);
+  assert.ok(w.checks.some((c) => c.text === 'For legal'));
+  assert.ok(w.checks.some((c) => c.text === 'For sales'), 'a group named twice');
+  assert.ok(w.checks.some((c) => c.reason.includes('no change to the product')));
+  assert.deepEqual(parse({ for_audience: [] }, commits, [], [], config).forAudience, []);
+});
+
+test('the writer is asked for lines per group only when the audience names groups', async () => {
+  const { writerTool } = await import('../../src/ai/prompt.ts');
+  type Prop = { items?: { properties: { group: { enum: string[] } } } };
+  const props = (audience?: string) => writerTool(normalize(audience ? { audience } : {}, '/tmp'), [], []).input_schema.properties as unknown as Record<string, Prop>;
+  assert.deepEqual(props().for_audience?.items?.properties.group.enum, ['marketing', 'sales', 'support']);
+  assert.equal(props('executives').for_audience, undefined);
+  assert.deepEqual(props('Account managers in sales and the support desk').for_audience?.items?.properties.group.enum, ['sales', 'support']);
+});

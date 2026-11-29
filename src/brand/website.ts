@@ -9,8 +9,8 @@ const MAX_SHEETS = 5;
 const MAX_PARSE = 500_000;
 const USER_AGENT = 'Mozilla/5.0 (compatible; sprint-review; +https://github.com/guuskeunen/sprint-review)';
 /** Google Fonts sends woff2 only to a browser it knows. */
-const BROWSER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
-const GENERIC_FONTS = /^(ui-[\w-]+|system-ui|-apple-system|BlinkMacSystemFont|sans-serif|serif|monospace|cursive|fantasy|inherit|initial|var\(.*)$/i;
+export const BROWSER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
+export const GENERIC_FONTS = /^(ui-[\w-]+|system-ui|-apple-system|BlinkMacSystemFont|sans-serif|serif|monospace|cursive|fantasy|inherit|initial|var\(.*)$/i;
 
 /** brand.from is a website when it starts with http:// or https://. */
 export function isWebsite(from: string | null): from is string {
@@ -143,6 +143,16 @@ async function fontFiles(html: string, base: string, styles: string, fonts: Bran
     const sheet = await get(href, fetchImpl, BROWSER_AGENT);
     if (sheet) sheets.push({ css: sheet.body.subarray(0, MAX_PARSE).toString('utf8'), base: sheet.url });
   }
+  return facesFromSheets(sheets, families, fetchImpl);
+}
+
+/**
+ * The font files of some families from stylesheets: only upright Latin files, one face per file (a
+ * variable font covers its weight range), 2 MB in all. `allowFile` says which addresses may be
+ * fetched. Also used for the fonts from Google Fonts (google-fonts.ts).
+ */
+export async function facesFromSheets(sheets: { css: string; base: string }[], families: string[], fetchImpl: typeof fetch, allowFile: (url: string) => boolean = () => true): Promise<FontFace[]> {
+  const wanted = (family: string) => families.find((f) => f.toLowerCase() === family.toLowerCase());
   const byFile = new Map<string, { family: string; weight: number; maxWeight: number }>();
   for (const sheet of sheets) {
     for (const rule of elementsBetween(sheet.css, '@font-face', '}')) {
@@ -154,6 +164,7 @@ async function fontFiles(html: string, base: string, styles: string, fonts: Bran
       if (!src) continue;
       const weights = (prop(rule, 'font-weight') ?? '400').replace('normal', '400').replace('bold', '700').split(/\s+/).map(Number).filter((w) => w >= 1 && w <= 1000);
       const file = absolute(src, sheet.base);
+      if (!allowFile(file)) continue;
       const now = byFile.get(file) ?? { family, weight: Math.min(...weights, 1000), maxWeight: 0 };
       byFile.set(file, { family, weight: Math.min(now.weight, ...weights), maxWeight: Math.max(now.maxWeight, ...weights) });
     }
@@ -333,7 +344,7 @@ function absolute(href: string, base: string): string {
   return new URL(href, base).toString();
 }
 
-async function get(url: string, fetchImpl: typeof fetch, agent = USER_AGENT): Promise<{ url: string; body: Buffer } | null> {
+export async function get(url: string, fetchImpl: typeof fetch, agent = USER_AGENT): Promise<{ url: string; body: Buffer } | null> {
   if (!/^https?:\/\//i.test(url)) return null;
   try {
     const res = await fetchImpl(url, { headers: { 'user-agent': agent }, redirect: 'follow', signal: AbortSignal.timeout(TIMEOUT_MS) });

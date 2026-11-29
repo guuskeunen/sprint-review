@@ -118,8 +118,14 @@
   .theme.layout-phone.flip .body > .screen { order: -1; }
   .theme .screen.phone { justify-content: center; }
   .theme .screen.phone img { width: auto; height: 100%; max-height: 56vh; aspect-ratio: 390 / 844; border: .45rem solid var(--ink); border-radius: 2.2rem; }
-  /* No picture: the icon at hero size beside the points, centered in the room below the title. */
-  .theme.layout-icon .body { grid-template-columns: auto minmax(0, 1fr); align-items: center; align-content: center; gap: 5vw; padding-bottom: 6vh; }
+  /* No picture: the points carry the slide, side by side across its width under an accent line, the
+     icon small above them. The block sits in the middle of the room below the title. */
+  .theme.layout-icon .body { grid-template-columns: minmax(0, 1fr); align-content: center; gap: 5vh; padding-bottom: 6vh; }
+  .theme.layout-icon .tile { width: clamp(3.6rem, 11vh, 7.5rem); border-radius: 26%; }
+  .theme.layout-icon .points { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3.2vw; max-width: none; }
+  .theme.layout-icon .points li, .theme.layout-icon .points li:first-child { border-top: 3px solid var(--accent); padding: 3vh 0 0; color: var(--ink); max-width: 30ch; }
+  /* One or two points have the room to be read from the back of the room: title size, lighter than the title. */
+  .theme.layout-icon .points.few li { font-size: var(--fs-title); line-height: 1.18; letter-spacing: -0.02em; font-weight: 400; color: var(--ink-soft); max-width: 22ch; }
   .tile { width: clamp(7rem, 26vh, 16rem); aspect-ratio: 1; border-radius: 28%; display: grid; place-items: center; color: var(--accent); background: linear-gradient(145deg, var(--accent-soft), #fff); border: 1px solid color-mix(in srgb, var(--accent) 18%, #fff); box-shadow: 0 20px 50px -20px color-mix(in srgb, var(--accent) 45%, transparent); }
   .tile .icon { width: 52%; height: 52%; }
   .slide.active .tile.rise { animation: pop .4s cubic-bezier(.3, 1.3, .5, 1) both; }
@@ -148,6 +154,14 @@
   .also-list li { padding: 1.6vh 0; border-top: 1px solid var(--line); color: var(--ink); }
   .also-list.dense { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 2.4vw; }
   .also-list.dense li { font-size: var(--fs-small); padding: 1.4vh 0; }
+  /* What changes for you: a column per group of the audience, its name in the accent, its lines below */
+  .audience { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3.2vw; align-content: start; }
+  .audience.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .audience .group { display: grid; gap: 1vh; align-content: start; border-top: 3px solid var(--accent); padding-top: 2.4vh; }
+  .audience h3 { color: var(--accent); }
+  .audience ul { list-style: none; padding: 0; display: grid; }
+  .audience li { padding: 1.6vh 0; border-top: 1px solid var(--line); color: var(--ink); }
+  .audience li:first-child { border-top: 0; }
   /* You asked, we did: the request in quotes, what was done below it */
   .answered { list-style: none; padding: 0; display: grid; gap: 3.4vh; max-width: 60ch; }
   .answered li { display: grid; gap: .8vh; padding-left: 1.2vw; border-left: 3px solid var(--accent); }
@@ -169,29 +183,33 @@
   .theme .screen video { width: 100%; max-height: 100%; border-radius: 10px; border: 1px solid var(--line); box-shadow: 0 24px 48px -24px rgb(15 23 42 / .35); }
   .tag { font-size: var(--fs-small); font-weight: 650; text-transform: uppercase; letter-spacing: .1em; color: var(--ink-faint); }
 
-  /* Before and after: the same crop and size for both, labeled */
-  .compare { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 2.5vw; align-items: start; }
-  figure { display: grid; gap: 1.4vh; margin: 0; min-height: 0; }
+  /* Before and after: the same crop and size for both, labeled, as large as the room below the title
+     allows: side by side, or stacked when the pictures are strips. The pair is centered in the room. */
+  .compare { flex: 1; min-height: 0; container-type: size; }
+  .pair { --cap: calc(var(--fs-small) * 1.2 + 1.4vh); --gap: 2.4vw; --w: min(calc((100cqw - var(--gap)) / 2), calc((100cqh - var(--cap)) * var(--r, 1.6))); height: 100%; display: grid; grid-template-columns: repeat(2, var(--w)); gap: var(--gap); justify-content: center; align-content: start; }
+  .compare.stack .pair { --gap: 3vh; --w: min(100cqw, calc((100cqh - 2 * var(--cap) - var(--gap)) / 2 * var(--r, 1.6))); grid-template-columns: var(--w); }
+  .compare.phone .pair { --gap: 6vw; justify-content: start; }
+  figure { display: grid; gap: 1.4vh; margin: 0; min-height: 0; align-content: start; }
   .compare figure img { width: 100%; aspect-ratio: 16 / 10; max-height: 52vh; border-radius: 10px; border: 1px solid var(--line); box-shadow: 0 24px 48px -24px rgb(15 23 42 / .35); object-fit: cover; object-position: top; }
-  figcaption { font-size: var(--fs-small); font-weight: 650; text-transform: uppercase; letter-spacing: .12em; color: var(--ink-faint); }
+  figcaption { font-size: var(--fs-small); font-weight: 650; text-transform: uppercase; letter-spacing: .12em; color: var(--ink-faint); line-height: 1.2; }
   figure.after figcaption { color: var(--good); }
-  .compare.phone { grid-template-columns: auto auto; justify-content: start; gap: 6vw; }
   .compare.phone figure img { width: auto; height: 50vh; aspect-ratio: 390 / 844; border: .4rem solid var(--ink); border-radius: 1.8rem; }
   /* A phone shows one screen around the change, in the phone's frame. */
-  .compare.phone .shot { width: min(100%, calc(50vh * var(--r))); border: .4rem solid var(--ink); border-radius: 1.8rem; }
+  .compare.phone .shot { border: .4rem solid var(--ink); border-radius: 1.8rem; }
   .compare.phone .shot img { width: 100%; height: 100%; aspect-ratio: auto; border: 0; border-radius: 0; }
-  /* The change on the after picture: a frame in the accent, the rest dimmed, once the picture is in. */
-  .shot { position: relative; display: block; overflow: hidden; width: min(100%, calc(52vh * var(--r))); aspect-ratio: var(--r); border-radius: 10px; border: 1px solid var(--line); box-shadow: 0 24px 48px -24px rgb(15 23 42 / .35); }
+  /* The change on the after picture: a frame in the accent, once the picture is in. Nothing around it
+     is dimmed, so both pictures stay readable on a projector. */
+  .shot { position: relative; display: block; overflow: hidden; width: 100%; aspect-ratio: var(--r); border-radius: 10px; border: 1px solid var(--line); box-shadow: 0 24px 48px -24px rgb(15 23 42 / .35); }
   .compare .shot img { width: 100%; height: 100%; max-height: none; aspect-ratio: auto; border: 0; border-radius: 0; box-shadow: none; }
   .compare .shot img { object-fit: cover; object-position: top left; }
-  .focus { position: absolute; border: 3px solid var(--accent); border-radius: 8px; box-shadow: 0 0 0 100vmax rgb(15 23 42 / .32); pointer-events: none; }
+  .focus { position: absolute; border: 4px solid var(--accent); border-radius: 8px; box-shadow: 0 0 0 3px rgb(255 255 255 / .85), 0 8px 24px -8px color-mix(in srgb, var(--accent) 60%, transparent); pointer-events: none; }
   /* Zoomed in (→ on a before and after slide): the after picture grows around the change, the before steps back. */
   .shot > img { transition: transform .4s cubic-bezier(.2, .7, .2, 1); transform-origin: var(--zx, 50%) var(--zy, 50%); }
   /* The change's center moves to the middle of the picture while it grows. */
   .slide.zoomed .after .shot > img { transform: translate(var(--tx, 0%), var(--ty, 0%)) scale(var(--zs, 1)); }
   .slide.zoomed .after .shot > .focus { animation: none; opacity: 0; transition: opacity .2s; }
   .compare figure:not(.after) .shot { transition: opacity .3s; }
-  .slide.zoomed .compare figure:not(.after) .shot { opacity: .25; }
+  .slide.zoomed .compare figure:not(.after) .shot { opacity: .4; }
   .slide.active .focus { animation: focus-in .3s ease-out .85s both; }
   @keyframes focus-in { from { opacity: 0; transform: scale(1.04); } to { opacity: 1; transform: none; } }
   .slide.active figure.after img { animation: wipe .4s cubic-bezier(.65, 0, .35, 1) .4s both; }
@@ -279,16 +297,19 @@
     .theme .body, .theme.flip .body { grid-template-columns: 1fr !important; gap: 3vh; }
     .theme .body > .screen { order: 0 !important; height: auto; }
     .theme .screen.phone img { height: 46vh; }
-    .theme.layout-full .points { grid-auto-flow: row; }
+    .theme.layout-full .points, .theme.layout-icon .points { grid-auto-flow: row; gap: 2vh; }
     .tile { width: 6rem; }
-    .compare, .cards, .cards.two, .also-list, .also-list.dense { grid-template-columns: 1fr; max-width: none; }
-    .compare.phone { grid-template-columns: 1fr 1fr; gap: 4vw; }
+    .cards, .cards.two, .also-list, .also-list.dense, .audience, .audience.two { grid-template-columns: 1fr; max-width: none; }
+    .compare:not(.phone) .pair { --gap: 3vh; --w: min(100cqw, calc((100cqh - 2 * var(--cap) - var(--gap)) / 2 * var(--r, 1.6))); grid-template-columns: var(--w); }
+    .compare.phone .pair { --gap: 4vw; }
     .compare.phone figure img { width: 100%; height: auto; }
-    .compare.phone .shot { width: 100%; }
     .timeline { grid-template-columns: 1fr; padding-top: 0; padding-left: 2.4rem; }
     .timeline::before { top: 0; bottom: 0; left: 10px; right: auto; width: 2px; height: auto; }
     .timeline li::before { top: .15em; left: -2.4rem; }
     .hood-list li, .promises li { grid-template-columns: 1fr; gap: .3em; }
+    .audience { gap: 2vh; }
+    .audience .group { padding-top: 1vh; gap: 0; }
+    .audience li { padding: .6vh 0; font-size: var(--fs-small); line-height: 1.3; }
     .also-list li, .also-list.dense li { padding: .8vh 0; font-size: var(--fs-small); line-height: 1.3; }
     .stages { grid-template-columns: 1fr; max-width: none; }
   }

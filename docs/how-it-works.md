@@ -109,10 +109,10 @@ The flagged lines go back to the writer, with the reader's reason, once. Each re
 
 Code builds the page from the checked content:
 
-- **Screenshots:** before and after slides only for changed screens the writer could explain in a line (at most `limits.changedScreens`). Theme pictures at most `limits.themeScreens`, and a picture never shows twice: not on two themes, and not on a theme when it already has a desktop before and after slide.
+- **Screenshots:** before and after slides only for changed screens the writer could explain in a line (at most `limits.changedScreens`). Theme pictures at most `limits.themeScreens`, and a picture never shows on two themes. A theme keeps its picture when the same screen also has a before and after slide: the theme slide is where the audience hears about the change.
 - **Values:** the "What we gain" slide groups themes by the value the writer picked.
 - **Numbers:** usage comes from your `usage` file, milestones from your roadmap file at the end of the sprint, the versions released from your changelog and GitHub releases. The model never writes a number.
-- **Brand:** your color (with lighter and darker shades mixed from it), your logo and fonts, or all three from a `.pptx` with `brand.from`. Light by default; `brand.theme: dark` for a dark deck.
+- **Brand:** your color (with lighter and darker shades mixed from it), your logo and fonts, or all three from a `.pptx` with `brand.from`. A font named without its files is fetched from Google Fonts once and put inside the deck (`brand.fonts.embed: false` turns that off). Light by default; `brand.theme: dark` for a dark deck.
 
 The result is one HTML file with everything inline: styles, script, icons, pictures. No fonts, scripts or images are loaded from anywhere, so it works offline and keeps working.
 

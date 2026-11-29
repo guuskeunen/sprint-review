@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { DENSITY, type Config } from '../config.ts';
+import { audienceGroups, DENSITY, type Config } from '../config.ts';
 import { HOOD_KINDS, type Commit, type Issue, type WrittenReview } from '../types.ts';
 import { iconKeys, iconList, VALUE_KEYS } from '../deck/icons.ts';
 import { labelsFor, localeOf } from '../deck/i18n.ts';
@@ -11,6 +11,8 @@ export const POINT_WORDS = 12;
 export const HEADLINE_WORDS = 12;
 /** Words in the sprint headline: what the sprint changed, said the way you'd tell a colleague. */
 export const SPRINT_HEADLINE_WORDS = 10;
+/** Words per line for one group of the audience. */
+export const AUDIENCE_WORDS = 10;
 /** Words per line of also shipped: a compact list, so each line says one change. */
 export const ALSO_WORDS = 10;
 const COUNTS = ['', 'one', 'two', 'three', 'four'];
@@ -122,6 +124,7 @@ export function slideText(w: WrittenReview): string {
   }
   for (const p of w.alsoShipped) lines.push(`Also shipped: ${p}`);
   for (const p of w.underTheHood) lines.push(`Under the hood: ${p.text}`);
+  for (const g of w.forAudience) for (const l of g.lines) lines.push(`For ${g.group}: ${l}`);
   for (const q of w.questions) lines.push(`Question for the audience: ${q}`);
   for (const [screen, caption] of Object.entries(w.screenCaptions)) lines.push(`Before and after, ${screen}: ${caption}`);
   return lines.join('\n');
@@ -293,6 +296,26 @@ export function writerTool(c: Config, changedScreens: string[], availableScreens
             },
           },
         };
+  // Only asked for when the audience names groups of people (the business preset: marketing, sales and support).
+  const groups = audienceGroups(c.audience);
+  const forAudience =
+    groups.length === 0
+      ? {}
+      : {
+          for_audience: {
+            type: 'array',
+            description: `What changes for each group of the audience in their own work, for the groups this sprint really changes something for: two or three lines each, at most ${AUDIENCE_WORDS} words, saying what they can now do, tell a customer or stop doing. Leave out a group the sprint changes nothing for.`,
+            items: {
+              type: 'object',
+              properties: {
+                group: { type: 'string', enum: groups },
+                lines: { type: 'array', items: { ...point, properties: { ...point.properties, text: { type: 'string', description: `At most ${AUDIENCE_WORDS} words.` } } } },
+              },
+              required: ['group', 'lines'],
+              additionalProperties: false,
+            },
+          },
+        };
   return {
     name: 'presentation',
     description: 'Deliver the content of the sprint review.',
@@ -352,8 +375,9 @@ export function writerTool(c: Config, changedScreens: string[], availableScreens
         ...screenChanges,
         ...roadmap,
         ...answered,
+        ...forAudience,
       },
-      required: ['headline', 'summary_notes', 'themes', 'also_shipped', 'under_the_hood', 'questions', ...Object.keys(screenChanges), ...Object.keys(roadmap), ...Object.keys(answered)],
+      required: ['headline', 'summary_notes', 'themes', 'also_shipped', 'under_the_hood', 'questions', ...Object.keys(screenChanges), ...Object.keys(roadmap), ...Object.keys(answered), ...Object.keys(forAudience)],
       additionalProperties: false,
     },
   };

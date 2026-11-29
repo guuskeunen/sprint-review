@@ -75,7 +75,7 @@ test('what the config sets itself wins over the website', async () => {
   assert.ok(branded.brand.logo?.startsWith('data:image/png'));
   assert.equal(branded.brand.from, null);
   assert.equal(resolvedBrand(branded).color, '#4f46e5');
-  assert.throws(() => resolvedBrand(config), /withWebsiteBrand/);
+  assert.throws(() => resolvedBrand(config), /withBrand/);
 });
 
 test('a website that cannot be read is a clear error', async () => {

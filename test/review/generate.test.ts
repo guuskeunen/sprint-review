@@ -47,9 +47,10 @@ test('generates a full review from a real git history', async () => {
   assert.deepEqual(review.questions, ['Which repairs would you still type in by hand?', 'What is missing on the customer page?'], 'a question with an exclamation mark is dropped');
   assert.ok(review.checks.some((c) => c.reason.startsWith('The reader got stuck')));
 
-  // Pictures: changed screens with a caption get a before and after slide; a theme never repeats one.
+  // Pictures: changed screens with a caption get a before and after slide, and a theme about the
+  // same screen still shows it: the theme slide is where the audience hears about the change.
   assert.deepEqual(review.screens.map((s) => s.name).sort(), ['Customer page', 'Repairs (phone)', 'Workshop planner']);
-  assert.equal(review.themes[0]!.screen, null, 'the customer page already has a before and after slide');
+  assert.equal(review.themes[0]!.screen?.name, 'Customer page', 'a theme keeps its picture when the screen also has a before and after slide');
   assert.equal(review.themes[4]!.screen?.device, 'phone');
 
   // Roadmap at the end of the range.

@@ -6,7 +6,7 @@ import { palette } from './colors.ts';
 import { buttonIcon, themeIcon, valueIcon } from './icons.ts';
 import { imageSize } from './images.ts';
 import { change, trendPoints } from './numbers.ts';
-import { ALSO_ROOMY, coverName, coverPicture, fileName, isWide, numbers, planDeck, roadmapMoves } from './plan.ts';
+import { ALSO_ROOMY, STACK, coverName, groupName, coverPicture, fileName, isWide, numbers, planDeck, roadmapMoves } from './plan.ts';
 import type { DeckConfig } from '../config.ts';
 import { fontFaceCss, type FontFace } from '../brand/fonts.ts';
 import { script } from './deck-script.ts';
@@ -86,6 +86,8 @@ function zoomScale(s: Review['screens'][number]): number | null {
   const scale = Math.min(2.5, 0.85 / Math.max(width, s.focus.h));
   return scale >= 1.4 ? Math.round(scale * 100) / 100 : null;
 }
+/** An icon slide with this many points or fewer shows them at title size: there is room to read them from the back. */
+const FEW_POINTS = 2;
 /** A phone screen's height over its width. */
 const PHONE_SCREEN = 844 / 390;
 /** On a phone, the share of the screen's width a zoom keeps in view at least. */
@@ -110,7 +112,7 @@ export function renderDeck(review: Review, options: RenderOptions = {}): string 
     <p class="eyebrow rise">${eyebrow}${extra}</p>
     <h2 class="rise"${rise(1)}>${esc(title)}</h2>
   </header>`;
-  const points = (items: string[], from: number) => `<ul class="points">${items.map((p, j) => `\n      <li class="rise"${rise(j + from)}>${esc(p)}</li>`).join('')}
+  const points = (items: string[], from: number, extra = '') => `<ul class="points${extra}">${items.map((p, j) => `\n      <li class="rise"${rise(j + from)}>${esc(p)}</li>`).join('')}
     </ul>`;
   const logoImg = logo ? `<img class="brand-logo plate" src="${logo}" alt="${esc(org)}">` : '';
 
@@ -166,7 +168,7 @@ export function renderDeck(review: Review, options: RenderOptions = {}): string 
         const shot = th.screen ? `<figure class="screen ${p.layout === 'phone' ? 'phone ' : ''}rise"${rise(3)}>${media}</figure>` : '';
         const body =
           p.layout === 'icon'
-            ? `<div class="tile rise"${rise(2)}>${themeIcon(th.icon)}</div>\n    ${points(th.points, 3)}`
+            ? `<div class="tile rise"${rise(2)}>${themeIcon(th.icon)}</div>\n    ${points(th.points, 3, th.points.length <= FEW_POINTS ? ' few' : '')}`
             : p.layout === 'full'
               ? `${shot}\n    ${points(th.points, 4)}`
               : `${points(th.points, 2)}\n    ${shot}`;
@@ -203,9 +205,14 @@ export function renderDeck(review: Review, options: RenderOptions = {}): string 
       case 'screen': {
         const s = review.screens[p.index]!;
         const steps = zoomScale(s) ? ' data-steps="1"' : '';
+        // The pair takes the slide's width; a very wide picture (a strip) is larger with the pair stacked.
+        const size = imageSize(s.after);
+        // An older full-page phone picture shows its top, one phone screen tall.
+        const ratio = Math.max(size ? Math.round((size.w / size.h) * 1000) / 1000 : 1.6, s.device === 'phone' ? Math.round(1000 / PHONE_SCREEN) / 1000 : 0);
+        const stack = s.device !== 'phone' && ratio >= STACK ? ' stack' : '';
         return `<section class="slide" data-ref="screen-${p.index}"${steps}>
   ${head(esc(s.name), s.caption ?? s.name)}
-  <div class="compare ${s.device === 'phone' ? 'phone' : ''}">
+  <div class="compare${s.device === 'phone' ? ' phone' : ''}${stack}" style="--r: ${ratio}"><div class="pair">
     <figure class="rise"${rise(2)}>
       <figcaption>${esc(t.before)}</figcaption>
       ${shot(s.before, fill(t.beforeAlt, { name: s.name }), s, false)}
@@ -214,6 +221,23 @@ export function renderDeck(review: Review, options: RenderOptions = {}): string 
       <figcaption>${esc(t.after)}</figcaption>
       ${shot(s.after, withAbout(fill(t.afterAlt, { name: s.name }), s.about), s, true)}
     </figure>
+  </div></div>
+</section>`;
+      }
+      case 'audience': {
+        // What changes per group of the audience: a column per group, its name above its lines.
+        const groups = review.forAudience!;
+        return `<section class="slide" data-ref="audience">
+  ${head(esc(t.audienceLabel), t.audienceTitle)}
+  <div class="audience${groups.length === 2 ? ' two' : ''}">${groups
+    .map(
+      (g, i) => `
+    <div class="group rise"${rise(i + 2)}>
+      <h3>${esc(groupName(g.group))}</h3>
+      <ul>${g.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
+    </div>`,
+    )
+    .join('')}
   </div>
 </section>`;
       }

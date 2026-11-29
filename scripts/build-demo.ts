@@ -61,6 +61,11 @@ class DemoModel implements ModelClient {
       toolInput: {
         ...answer.toolInput,
         questions: ['Which repairs would you still type in by hand?', 'What is missing on the customer page?', 'Which bikes should get a service reminder first?'],
+        for_audience: [
+          { group: 'marketing', lines: [point('The customer page shows every purchase, repair and service of a customer', 'timeline'), point('Service reminders can start from the next service on each bike card', 'service card')] },
+          { group: 'sales', lines: [point('The front desk sees which bikes a customer owns before suggesting a new one', 'service card'), point('Online orders and repairs show together, each with its source', 'timeline')] },
+          { group: 'support', lines: [point('A photo of a paper ticket becomes a repair, no typing', 'tickets'), point('Merged customers stop coming back as duplicates', 'dedupe')] },
+        ],
         also_shipped: [
           point('Customers pick a pickup time when they book online', 'pickup time'),
           point('The repairs list sorts by due date', 'due date'),
@@ -94,7 +99,7 @@ class DemoModel implements ModelClient {
           {
             title: 'Workshop planner',
             icon: 'calendar',
-            screen: 'none',
+            screen: 'Workshop planner (desktop)',
             value: 'faster',
             effect: 'The planner shows at a glance how many jobs are done and where work is stuck.',
             points: [point('A bar shows how much of today is done', 'planner'), point('Jobs waiting for parts stand out in amber', 'planner'), point('The counts per status show without slowing the planner down', 'planner')],

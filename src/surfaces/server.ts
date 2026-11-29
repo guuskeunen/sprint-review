@@ -10,7 +10,7 @@ import { writeOutputs, type Written } from '../review/output.ts';
 import { GitError } from '../git/history.ts';
 import { ModelError, type ModelClient } from '../ai/model.ts';
 import { clientFor } from '../ai/providers.ts';
-import { withWebsiteBrand } from '../brand/website.ts';
+import { withBrand } from '../brand/google-fonts.ts';
 
 /**
  * sprint-review as a web service, for tools that call other tools over HTTP (n8n, Make, Zapier,
@@ -150,7 +150,7 @@ async function startReview(req: IncomingMessage, res: ServerResponse, url: URL, 
 async function runJob(job: Job, base: Config, range: ReturnType<typeof rangeFor>, ctx: Ctx): Promise<void> {
   job.status = 'running';
   try {
-    const config = await withWebsiteBrand(base, ctx.options.fetch);
+    const config = await withBrand(base, ctx.options.fetch);
     const model = ctx.options.model ? ctx.options.model(config) : clientFor(config.model);
     const result = await generate(config, { model, range, fetch: ctx.options.fetch, onStep: (s) => job.steps.push(s) });
     job.files = await writeOutputs(result.review, config, job.dir);

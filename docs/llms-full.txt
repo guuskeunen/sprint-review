@@ -64,21 +64,19 @@ That's all you need to start: no config, no account, nothing to host. You get a 
 
 ## Why not just ask Claude?
 
-You can paste a git log into a chat, and a good model writes decent sentences from it. We measured that: on small, clean sprints, asking a model directly writes as well as sprint-review. The difference is everything around the words, the part a chat can't do, or can't do every sprint without someone doing it by hand:
+Honestly: for the words alone, you can. Give Claude your git log and pull requests (or connect it to GitHub) and it writes a sprint summary about as well as sprint-review does, sometimes a little better. We measured it, and the [benchmark](https://github.com/guuskeunen/sprint-review/blob/main/docs/benchmark.md) has every result, the losses included.
 
-| | sprint-review | Asking Claude directly |
-|---|---|---|
-| **Finds the why** that's only in pull requests and issues | 90 / 100 | 42 / 100, or 100 if someone collects and pastes every pull request |
-| **Lines that fit a slide** (16 words at most) | all of them | up to 6 of 7 too long |
-| **Every point tied to the commits it came from** | 76 of 76 | 0 |
-| **Your screenshots**, before and after, the change framed | yes | no |
-| **Your brand**, from your website | yes | no |
-| **A deck, PowerPoint and speaker notes** | yes | text to copy into slides |
-| **Steps for a person** | 1, or none when scheduled | 5 to 6, every sprint |
+What a chat doesn't give you is everything around the words, every sprint, without someone doing it by hand:
 
-Measured with Claude Sonnet 5.5 on the same cases, the same model and the same scorer; the method, the exact prompt and every result are in the [benchmark](https://github.com/guuskeunen/sprint-review/blob/main/docs/benchmark.md#compared-with-asking-a-model-directly). It's not either-or: sprint-review runs inside Claude Code, Cursor and any MCP client. Claude writes; sprint-review does the research, the fact-checking, the design and the schedule.
+- **Every line has a receipt.** Each point is tied to the commits it came from and checked in code: a line that points nowhere is dropped, business results nobody measured ("churn halved") never reach a slide, and a commit that asks the writer to say something is ignored. `checks.md` shows what was corrected and why. A chat answer cites nothing, so you can't tell what it made up.
+- **Your real product on the slides.** The screenshots of the screens that changed, before and after, compared across the sprint, the change framed. Each theme shows its own screen.
+- **Your brand, without asking.** Color, logo and fonts from your website or your PowerPoint, the same on every deck.
+- **Slides people can read.** Lines that fit, nothing under 24 pixels on a big screen, one message per slide. In our runs, decks made in a chat had text too small on 9 to 12 of 12 slides; sprint-review's on none.
+- **The same deck every sprint, with nobody pasting anything.** One command, or none: the GitHub Action, n8n or the web service make it on the sprint's last day. A chat takes 6 to 8 steps each time: collect the log, the pull requests and the screenshots, paste, ask, copy into slides, fix the layout.
+- **More than a deck.** PowerPoint, speaker notes, a presenter view, a Markdown summary, a page for each audience ("What changes for you"), what last sprint promised and whether it happened.
+- **Cheaper and faster than doing it in a chat**, measured on the same repositories: about $0.11 to $0.18 and under a minute a run, against $0.14 to $0.23 and up to two minutes. Any model you like, including one on your own machine.
 
-Where it still loses: a blind judge on three real repositories preferred the direct answers every time, because they list more of what changed. sprint-review keeps a slide to a few themes, and sometimes leaves out too much. Showing everything that shipped, without crowding the slides, is next on the [roadmap](#roadmap).
+It's not either-or: sprint-review runs inside Claude Code, Cursor and any MCP client. Claude writes; sprint-review does the fact-checking, the pictures, the design and the schedule.
 
 ## Why it's different
 
@@ -101,7 +99,7 @@ Most AI summary tools hand your history to a model and hope for the best. sprint
 | `checks.md` | What the checks corrected, moved or dropped, and what the second reader flagged. |
 | `deck.pptx` | When `pptxgenjs` is installed: the same deck as an editable PowerPoint, with speaker notes. |
 
-The deck tells the sprint as a story: a cover with your logo and color, the sprint in one sentence, one slide per big theme whose title says what users can do now (with a screenshot when one fits), the smaller themes as cards, before and after slides, what else shipped, the roadmap, usage numbers, and questions for your audience. It follows presentation research: four text sizes, nothing under 24 px, one message per slide. See [how the deck is designed](https://github.com/guuskeunen/sprint-review/blob/main/docs/design.md).
+The deck tells the sprint as a story: a cover with your logo and color, the sprint in one sentence, one slide per big theme whose title says what users can do now (with a screenshot when one fits), the smaller themes as cards, before and after slides, what changes for each group of your audience, what else shipped, the roadmap, usage numbers, and questions for your audience. It follows presentation research: four text sizes, nothing under 24 px, one message per slide. See [how the deck is designed](https://github.com/guuskeunen/sprint-review/blob/main/docs/design.md).
 
 ## Real decks from real repositories
 
@@ -585,6 +583,8 @@ Who watches the review. A preset, or a sentence of your own:
 
 The preset sets the defaults of [`deck`](#deck); set `deck.density`, `deck.order` or `deck.sections` only to change them. A sentence of your own gets the standard deck.
 
+When the audience names two or more groups of people (`business` names marketing, sales and support; a sentence of your own may name sales, support, customer success, finance, operations, management, product, design, engineering, partners or HR, in English), the deck gets a slide *What changes for you* after the themes: two or three short lines per group, three groups at most, each line backed by a commit of the sprint like every point. `deck.sections.audience: false` leaves it out.
+
 ```yaml
 audience: Store managers who use Spoke every day but never see the code.
 ```
@@ -612,7 +612,8 @@ The branch the sprint is read from, whatever is checked out: `origin/develop` wh
 | `logo` | Path to a PNG, JPG, SVG, WebP or GIF, or a `data:image/...` URI. Shown on the cover, on a white plate. |
 | `from` | A website (`https://...`) or the path to a `.pptx` or `.potx`. From a website: its brand color (a `--brand` or `--primary` color in its stylesheet, or its `theme-color`; grays are skipped), its heading and body fonts (`--font-heading`/`--font-display`, `--font-sans`/`--font-body`/`--ui-font`, also named the other way round or with a prefix, such as `--heading-font` or `--bs-body-font-family`) with their files, so the deck looks the same on a laptop without them (upright Latin files from the site's own `@font-face` rules or its Google Fonts stylesheets, 2 MB in all; `fontFiles` you set win for that family) and its logo (a logo image or SVG in the header first, then elsewhere on the page, passing over walls of client or partner logos; else its largest icon). From a presentation: its theme's first accent color, fonts and the logo on its slide master. Either way it fills in only what you didn't set here, and only the look is taken, not the layout. `sprint-review doctor` shows what it found. |
 | `theme` | `light` (default) or `dark`: near-black with warm ivory text and a champagne accent. |
-| `fonts.heading`, `fonts.body` | Font families for headings and text. The theme's own fonts are the fallback. |
+| `fonts.heading`, `fonts.body` | Font families for headings and text. The theme's own fonts are the fallback. A font named here without files (no `fontFiles`, and none from the website) is fetched from [Google Fonts](https://fonts.google.com) when the deck is made and goes inside it, so it shows on any laptop: upright Latin files, the variable font's weights when it has one, else regular and bold. Only `fonts.googleapis.com` and `fonts.gstatic.com` are asked, once per run. A font Google doesn't have, or no network, leaves the deck as it was with a warning in `checks.md`; the run goes on. |
+| `fonts.embed` | `true` (default). `false` never fetches fonts: they show only where they are installed, unless `fontFiles` puts them inside. |
 | `fontFiles` | Font files to put inside the deck, by family, so it looks the same on any laptop: `{ Inter: [fonts/inter-400.woff2, fonts/inter-700.woff2] }`. The weight comes from the file name (400, 700). Open fonts are on npm as `@fontsource/<name>`. Keep to a few weights: 2 MB at most. Without them, the fonts must be installed where the deck is shown. |
 
 ```yaml
@@ -772,7 +773,7 @@ What goes on the slides and in which order. See [How the deck is designed](desig
 |---|---|---|
 | `density` | by [audience](#audience) | `brief`: two points per theme and two theme slides. `standard`: three and three. `detailed`: four and four. Themes past that share a slide of cards. A slide with more words than the audience reads at a glance (30, 40 or 50) gets a warning in `checks.md`. |
 | `order` | `story` | `story` puts the numbers near the end. `numbers-first` puts them right after the headline, and is the default for `audience: executives`. |
-| `sections` | all on | Turn optional slides off: `headline`, `lastTime` (what the last review said was next), `answered` (you asked, we did), `screens` (before and after), `alsoShipped` (every other change a user notices), `hood` (also shipped behind the scenes), `roadmap`, `usage`, `questions`. Executives get `hood: false` by default. |
+| `sections` | all on | Turn optional slides off: `headline`, `lastTime` (what the last review said was next), `answered` (you asked, we did), `screens` (before and after), `audience` (what changes for each group of the audience), `alsoShipped` (every other change a user notices), `hood` (also shipped behind the scenes), `roadmap`, `usage`, `questions`. Executives get `hood: false` by default. |
 
 ```yaml
 deck:
@@ -1309,7 +1310,7 @@ Making a review in a terminal opens the deck in your browser right away, with **
 npx @guuskeunen/sprint-review edit sprint-reviews/2026-11-16/review.json
 ```
 
-`--no-edit` opens nothing and starts no editor; neither happens in CI or without a terminal. The editor is a local page in your browser: the content on the left, the live deck on the right. Every change shows in the deck as you type, before you save. Click into a theme and the preview jumps to its slide. *Also changed* is a list of lines: add, change or remove the changes users notice that didn't become a theme. Word counts show the same limits the checks use. **Save and rebuild** (or Ctrl/⌘ + S) writes `review.json` and rebuilds `deck.html` next to it (and `deck.pptx`, see [PowerPoint](#powerpoint)). Ctrl+C in the terminal stops the editor.
+`--no-edit` opens nothing and starts no editor; neither happens in CI or without a terminal. The editor is a local page in your browser: the content on the left, the live deck on the right. Every change shows in the deck as you type, before you save. Click into a theme and the preview jumps to its slide. *What changes for you* has the lines per group of the audience, when the review has them. *Also changed* is a list of lines: add, change or remove the changes users notice that didn't become a theme. Word counts show the same limits the checks use. **Save and rebuild** (or Ctrl/⌘ + S) writes `review.json` and rebuilds `deck.html` next to it (and `deck.pptx`, see [PowerPoint](#powerpoint)). Ctrl+C in the terminal stops the editor.
 
 **Open live view** shows the deck on its own in a new window, for a second screen or a call: it follows every edit as you type and the slide you're working on.
 
@@ -1341,6 +1342,7 @@ Everything on the slides is in `review.json`, next to the deck:
       "screen": null
     }
   ],
+  "forAudience": [{ "group": "sales", "lines": ["The front desk sees which bikes a customer owns"] }],
   "alsoShipped": ["Receipts show which branch did the repair"],
   "underTheHood": [{ "text": "Vite is up to date", "kind": "maintenance" }],
   "questions": ["Which repairs would you still type in by hand?"],
@@ -1354,9 +1356,10 @@ What you can change:
 
 | To… | Edit |
 |---|---|
-| Fix a word | Any `headline`, `text`, `title`, `effect` (the slide's title), `points`, `notes`, `alsoShipped` or `questions`. |
+| Fix a word | Any `headline`, `text`, `title`, `effect` (the slide's title), `points`, `notes`, `lines` of `forAudience`, `alsoShipped` or `questions`. |
 | Reorder themes | Move items in `themes`. |
 | Drop a slide | Remove the theme, the screen from `screens`, or empty `alsoShipped` or `underTheHood`. |
+| Change what a group of the audience hears | `forAudience`: a `group` and its `lines` (the *What changes for you* slide; empty it to drop the slide). |
 | Add a change users notice | A line in `alsoShipped` (the *Also changed* slide; a review without the list has no such slide). |
 | Change an icon | `icon`, see `sprint-review icons`. |
 | Change what a theme brings | `value`: `faster`, `quality`, `less_manual_work`, `less_risk`, `insight`, or `null`. |
@@ -1429,9 +1432,11 @@ The deck follows rules from presentation research: Apple's keynotes and Human In
 | Four text sizes for the whole deck | Butterick, Apple | 120, 64, 36 and 24 px at 1920 x 1080. They scale with the window. |
 | Nothing under 24 px; body text 36 px | Apple tvOS, Alley | The smallest text is 24 px: labels, captions, the cards' sentences. |
 | Margins of at least 96 px | Apple, Duarte | 154 px left and right, 97 px top. |
-| Evidence over text | Alley, Reynolds | A screenshot takes most of a theme slide, but only one that shows the theme's change: a picture of something nearby is worse than the icon, which is then shown at hero size. Close-ups of one card or panel are preferred over whole pages, whose text is too small on a slide. |
+| Evidence over text | Alley, Reynolds | A screenshot takes most of a theme slide, but only one that shows the theme's change: a picture of something nearby is worse than none. Close-ups of one card or panel are preferred over whole pages, whose text is too small on a slide. A theme keeps its picture when the same screen also has a before and after slide: the theme slide is where the audience hears about the change, so it shows the screen. One picture never shows on two themes. |
+| A slide without a picture is still full | Duarte, Reynolds | The points carry it: side by side across the slide's width, each under an accent line, the icon small above them. One or two points are set at title size (64 px, lighter than the title), so they read from the back of the room. |
 | Screenshots cropped, with no device frame unless the device is the point | Reynolds, documentation style guides | Rounded corners of 10 px and a soft shadow (a hairline border and slight dimming in the dark theme). A phone frame appears only for a theme about the phone. |
-| Before and after: the same crop and size, labeled | Alley | Both pictures share one size and crop. The title says what changed. |
+| The brand's own type | Butterick | Fonts named in the config without files are fetched from Google Fonts when the deck is made and put inside it, like font files you give, so the deck looks the same on any laptop and still loads nothing from outside. A font Google doesn't have falls back to the system's sans-serif, with a warning. |
+| Before and after: the same crop and size, labeled, large and plain | Alley | Both pictures share one size and crop, as large as the room below the title allows: side by side across the slide's width, or one above the other when they are at least three times as wide as tall (a strip), which shows them larger. Nothing is dimmed: the change is framed in the accent with a white edge, so both pictures stay readable on a projector. The title says what changed. |
 | One brand color becomes the whole palette, every color measured | Radix, Material, WCAG | Grays and lines take a little of the brand's hue; body text is at least 4.5:1, labels and the accent at least 3:1, in both themes (`src/deck/colors.ts`). |
 | Motion only to show what arrives or changed | NN/g, Tversky et al. | Every animation runs once, in 400 ms or less. The frame around a change appears after the after picture is in. |
 | No logo or chrome on every slide | Reynolds | The logo appears on the cover and the closing slide only. |
@@ -1446,11 +1451,12 @@ The deck follows rules from presentation research: Apple's keynotes and Human In
 5. **Theme slides**: the biggest themes, one slide each. `deck.density` sets how many: 2, 3 or 4.
 6. **More changes**: the remaining themes as cards, one message each, across the slide's width. Their points go into the speaker notes.
 7. **Before and after**: one slide per changed screen, the change framed. When it is small, one press of → zooms into it (Tversky et al.: animation helps most for moving from overview to detail) and the next moves on.
-8. **Also changed**: every other change a user notices that didn't become a theme, one short line each (at most `limits.alsoShipped`, 12 by default), so a stakeholder finds their item while the theme slides stay focused. Up to six lines stand in two columns in body text (36 px); more stand in three columns at 24 px, read row by row. Past twelve lines a second slide follows. Each line names its commits, like a point.
-9. **Also shipped**: work behind the scenes, with a label per line (security, reliability, speed, maintenance).
-10. **Roadmap**: how many milestones are reached, as a line through the last ones reached and the next ones.
-11. **Numbers**: one big number per idea, at most four.
-12. **Questions**: two or three specific questions for the audience, in place of a bare "Questions?" slide.
+8. **What changes for you**: when the audience names groups of people (the default `business` audience names marketing, sales and support), two or three short lines per group, at most three groups, side by side: what each can now do, tell a customer or stop doing. Each line is backed by a commit like every point. Sprint reviews are for stakeholders to say what the work means for them (Scrum Guide); this slide starts that conversation per group.
+9. **Also changed**: every other change a user notices that didn't become a theme, one short line each (at most `limits.alsoShipped`, 12 by default), so a stakeholder finds their item while the theme slides stay focused. Up to six lines stand in two columns in body text (36 px); more stand in three columns at 24 px, read row by row. Past twelve lines a second slide follows. Each line names its commits, like a point.
+10. **Also shipped**: work behind the scenes, with a label per line (security, reliability, speed, maintenance).
+11. **Roadmap**: how many milestones are reached, as a line through the last ones reached and the next ones.
+12. **Numbers**: one big number per idea, at most four.
+13. **Questions**: two or three specific questions for the audience, in place of a bare "Questions?" slide.
 
 The audience sets the defaults: executives get a brief deck with the numbers right after the headline and no slide about work behind the scenes, the team gets a detailed deck, everyone else a standard one. `deck.density`, `deck.order` and `deck.sections` change that.
 
@@ -1463,7 +1469,7 @@ The deck picks a layout from what a theme has. You can override it per theme in 
 | `split` | The theme has a desktop screenshot | Points beside the picture. |
 | `full` | The screenshot is at least 2.4 times as wide as it is tall (a row of cards), or chosen by hand | The screenshot fills the slide's width, with the points in a row below it. Beside the points a strip would shrink to a thin band. |
 | `phone` | The screenshot is a phone screen | Points beside an upright phone. |
-| `icon` | No screenshot | The icon at hero size beside the points. |
+| `icon` | No screenshot | The points side by side across the slide, the icon small above them; one or two points at title size. |
 | `card` | Chosen by hand | The theme goes on the shared *More changes* slide. |
 | `auto` | The default | The deck decides. |
 
@@ -1947,6 +1953,7 @@ A one-page answer for whoever has to approve sprint-review: what it reads, what 
 | The GitHub API | Tag, date and notes of the releases published in the sprint, without drafts | The same, with `github.releases` |
 | The GitHub API, for a repository URL | Instead of a checkout: the same commit text and changed file names, and the roadmap, feedback file and screenshot files in git | Only when `repo` (or an entry of `repos`) is a GitHub URL |
 | A usage file | The numbers you put in it | When `usage` is set |
+| Google Fonts | The font files of `brand.fonts` named without files, from `fonts.googleapis.com` and `fonts.gstatic.com` only; nothing about your project is sent but the font's name | When a font is named without files, unless `brand.fonts.embed` is `false` |
 
 It needs **read access** to the repository only. It writes nothing to git and never pushes.
 
@@ -2004,7 +2011,7 @@ With Anthropic and Bedrock, sprint-review marks the repeated part of each prompt
 
 `deck.html`, `review.json`, `review.md` and `checks.md` (and `deck.pptx`) are written to a local folder. They contain what's on the slides, plus screenshots if you configured them. **Nothing is published on its own:** sharing the deck is a step you take (an artifact, GitHub Pages, Slack).
 
-The deck is a single file with no outside requests: no fonts, scripts, images or trackers are loaded from anywhere. Its Edit button, shown only when you open the deck from your own disk, checks `127.0.0.1:4321` for the local editor when you click it.
+The deck is a single file with no outside requests: fonts are inside it, and no fonts, scripts, images or trackers are loaded from anywhere. Its Edit button, shown only when you open the deck from your own disk, checks `127.0.0.1:4321` for the local editor when you click it.
 
 Everything from commits, pull requests, the model and a hand-edited `review.json` is escaped: in the deck as HTML, in `review.md` and `checks.md` so it can't form links, images or HTML. Pictures in `review.json` must be image data URIs, and `render` refuses a review that doesn't hold up. Pull request text is read from merged pull requests only.
 
@@ -2641,10 +2648,10 @@ The flagged lines go back to the writer, with the reader's reason, once. Each re
 
 Code builds the page from the checked content:
 
-- **Screenshots:** before and after slides only for changed screens the writer could explain in a line (at most `limits.changedScreens`). Theme pictures at most `limits.themeScreens`, and a picture never shows twice: not on two themes, and not on a theme when it already has a desktop before and after slide.
+- **Screenshots:** before and after slides only for changed screens the writer could explain in a line (at most `limits.changedScreens`). Theme pictures at most `limits.themeScreens`, and a picture never shows on two themes. A theme keeps its picture when the same screen also has a before and after slide: the theme slide is where the audience hears about the change.
 - **Values:** the "What we gain" slide groups themes by the value the writer picked.
 - **Numbers:** usage comes from your `usage` file, milestones from your roadmap file at the end of the sprint, the versions released from your changelog and GitHub releases. The model never writes a number.
-- **Brand:** your color (with lighter and darker shades mixed from it), your logo and fonts, or all three from a `.pptx` with `brand.from`. Light by default; `brand.theme: dark` for a dark deck.
+- **Brand:** your color (with lighter and darker shades mixed from it), your logo and fonts, or all three from a `.pptx` with `brand.from`. A font named without its files is fetched from Google Fonts once and put inside the deck (`brand.fonts.embed: false` turns that off). Light by default; `brand.theme: dark` for a dark deck.
 
 The result is one HTML file with everything inline: styles, script, icons, pictures. No fonts, scripts or images are loaded from anywhere, so it works offline and keeps working.
 

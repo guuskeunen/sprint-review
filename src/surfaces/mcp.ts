@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { configTemplate, findConfigFile, loadConfig, normalize, type Config } from '../config.ts';
 import { configText } from './setup.ts';
-import { withWebsiteBrand } from '../brand/website.ts';
+import { withBrand } from '../brand/google-fonts.ts';
 import { costLine, recordRun } from '../ai/costs.ts';
 import { generate, rangeFor } from '../review/generate.ts';
 import { readSprint } from '../review/sprint.ts';
@@ -159,7 +159,7 @@ export async function callTool(name: string, a: Args, cwd = process.cwd()): Prom
     return lines.map((l) => `${l.ok ? '✓' : '✗'} ${l.text}${l.fix ? `\n  fix: ${l.fix}` : ''}`).join('\n');
   }
   if (name === 'preview_sprint_commits') {
-    const config = await withWebsiteBrand(configIn(dir));
+    const config = await withBrand(configIn(dir));
     const { range, commits, missed, history } = await readSprint(config, rangeOf(a, config), { token: process.env.GITHUB_TOKEN || process.env.GH_TOKEN || null });
     const read = range.kind === 'dates' ? ` on ${range.at ?? (history.remote ? 'the default branch' : 'HEAD')}` : '';
     return `${commits.length} commits${read} (${commits.filter((c) => c.product).length} touch product code)${missed ? `\n\nWarning: ${missed}` : ''}\n\n${commitLog(commits).slice(0, 20000)}`;
@@ -169,11 +169,11 @@ export async function callTool(name: string, a: Args, cwd = process.cwd()): Prom
     const file = inside(dir, resolve(dir, a.file));
     if (!existsSync(file)) throw new Error(`No file at ${a.file}. Give the review.json in a review's folder, such as sprint-reviews/2026-11-10/review.json.`);
     const review = validReview(JSON.parse(readFileSync(file, 'utf8')) as Review);
-    const out = await writeOutputs(review, await withWebsiteBrand(configIn(dir)), dirname(file));
+    const out = await writeOutputs(review, await withBrand(configIn(dir)), dirname(file));
     return `Rebuilt ${out.deck}`;
   }
   if (name === 'generate_sprint_review') {
-    const config = await withWebsiteBrand(configIn(dir));
+    const config = await withBrand(configIn(dir));
     const result = await generate(config, { model: clientFor(config.model, withPluginKey(process.env, config.model.provider)), range: rangeOf(a, config) });
     const outDir = inside(dir, resolve(config.root, typeof a.out === 'string' ? a.out : join(config.output.dir, result.review.until)));
     const files = await writeOutputs(result.review, config, outDir, { pptx: a.pptx === true ? true : undefined });

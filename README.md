@@ -47,21 +47,19 @@ That's all you need to start: no config, no account, nothing to host. You get a 
 
 ## Why not just ask Claude?
 
-You can paste a git log into a chat, and a good model writes decent sentences from it. We measured that: on small, clean sprints, asking a model directly writes as well as sprint-review. The difference is everything around the words, the part a chat can't do, or can't do every sprint without someone doing it by hand:
+Honestly: for the words alone, you can. Give Claude your git log and pull requests (or connect it to GitHub) and it writes a sprint summary about as well as sprint-review does, sometimes a little better. We measured it, and the [benchmark](https://github.com/guuskeunen/sprint-review/blob/main/docs/benchmark.md) has every result, the losses included.
 
-| | sprint-review | Asking Claude directly |
-|---|---|---|
-| **Finds the why** that's only in pull requests and issues | 90 / 100 | 42 / 100, or 100 if someone collects and pastes every pull request |
-| **Lines that fit a slide** (16 words at most) | all of them | up to 6 of 7 too long |
-| **Every point tied to the commits it came from** | 76 of 76 | 0 |
-| **Your screenshots**, before and after, the change framed | yes | no |
-| **Your brand**, from your website | yes | no |
-| **A deck, PowerPoint and speaker notes** | yes | text to copy into slides |
-| **Steps for a person** | 1, or none when scheduled | 5 to 6, every sprint |
+What a chat doesn't give you is everything around the words, every sprint, without someone doing it by hand:
 
-Measured with Claude Sonnet 5.5 on the same cases, the same model and the same scorer; the method, the exact prompt and every result are in the [benchmark](https://github.com/guuskeunen/sprint-review/blob/main/docs/benchmark.md#compared-with-asking-a-model-directly). It's not either-or: sprint-review runs inside Claude Code, Cursor and any MCP client. Claude writes; sprint-review does the research, the fact-checking, the design and the schedule.
+- **Every line has a receipt.** Each point is tied to the commits it came from and checked in code: a line that points nowhere is dropped, business results nobody measured ("churn halved") never reach a slide, and a commit that asks the writer to say something is ignored. `checks.md` shows what was corrected and why. A chat answer cites nothing, so you can't tell what it made up.
+- **Your real product on the slides.** The screenshots of the screens that changed, before and after, compared across the sprint, the change framed. Each theme shows its own screen.
+- **Your brand, without asking.** Color, logo and fonts from your website or your PowerPoint, the same on every deck.
+- **Slides people can read.** Lines that fit, nothing under 24 pixels on a big screen, one message per slide. In our runs, decks made in a chat had text too small on 9 to 12 of 12 slides; sprint-review's on none.
+- **The same deck every sprint, with nobody pasting anything.** One command, or none: the GitHub Action, n8n or the web service make it on the sprint's last day. A chat takes 6 to 8 steps each time: collect the log, the pull requests and the screenshots, paste, ask, copy into slides, fix the layout.
+- **More than a deck.** PowerPoint, speaker notes, a presenter view, a Markdown summary, a page for each audience ("What changes for you"), what last sprint promised and whether it happened.
+- **Cheaper and faster than doing it in a chat**, measured on the same repositories: about $0.11 to $0.18 and under a minute a run, against $0.14 to $0.23 and up to two minutes. Any model you like, including one on your own machine.
 
-Where it still loses: a blind judge on three real repositories preferred the direct answers every time, because they list more of what changed. sprint-review keeps a slide to a few themes, and sometimes leaves out too much. Showing everything that shipped, without crowding the slides, is next on the [roadmap](#roadmap).
+It's not either-or: sprint-review runs inside Claude Code, Cursor and any MCP client. Claude writes; sprint-review does the fact-checking, the pictures, the design and the schedule.
 
 ## Why it's different
 
@@ -84,7 +82,7 @@ Most AI summary tools hand your history to a model and hope for the best. sprint
 | `checks.md` | What the checks corrected, moved or dropped, and what the second reader flagged. |
 | `deck.pptx` | When `pptxgenjs` is installed: the same deck as an editable PowerPoint, with speaker notes. |
 
-The deck tells the sprint as a story: a cover with your logo and color, the sprint in one sentence, one slide per big theme whose title says what users can do now (with a screenshot when one fits), the smaller themes as cards, before and after slides, what else shipped, the roadmap, usage numbers, and questions for your audience. It follows presentation research: four text sizes, nothing under 24 px, one message per slide. See [how the deck is designed](https://github.com/guuskeunen/sprint-review/blob/main/docs/design.md).
+The deck tells the sprint as a story: a cover with your logo and color, the sprint in one sentence, one slide per big theme whose title says what users can do now (with a screenshot when one fits), the smaller themes as cards, before and after slides, what changes for each group of your audience, what else shipped, the roadmap, usage numbers, and questions for your audience. It follows presentation research: four text sizes, nothing under 24 px, one message per slide. See [how the deck is designed](https://github.com/guuskeunen/sprint-review/blob/main/docs/design.md).
 
 ## Real decks from real repositories
 

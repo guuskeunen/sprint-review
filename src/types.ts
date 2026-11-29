@@ -129,7 +129,15 @@ export interface WrittenReview {
   roadmap: { item: number; text: string }[];
   /** Requests from FEEDBACK.md this sprint answered, by number, with what was done. */
   answered: { item: number; text: string }[];
+  /** What changes for each group the audience names (marketing, sales, support), two or three lines each. */
+  forAudience: AudienceGroup[];
   checks: Check[];
+}
+
+/** What the sprint changes for one group of the audience: the group as the audience names it, and two or three short lines. */
+export interface AudienceGroup {
+  group: string;
+  lines: string[];
 }
 
 /** A picture as stored in the review: a data URI, so the JSON is self-contained. */
@@ -185,6 +193,8 @@ export interface Review {
   questions: string[];
   /** "You asked, we did": requests from the team's feedback file and what this sprint did about them. */
   answered?: { ask: string; did: string }[];
+  /** What changes for each group of the audience, on its own slide after the themes. Absent when the audience names no groups, and in older reviews. */
+  forAudience?: AudienceGroup[];
   /** The versions released in the sprint, oldest first, from the changelog and GitHub releases. */
   released?: string[];
   /** What the previous review said was next, and whether it is done now. */

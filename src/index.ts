@@ -15,6 +15,7 @@ export { writeOutputs, type Written } from './review/output.ts';
 export { renderPptx, PptxError, type PptxOptions } from './deck/pptx.ts';
 export { brandFromPptx, type Brand } from './brand/brand.ts';
 export { brandFromWebsite, withWebsiteBrand } from './brand/website.ts';
+export { googleFont, withBrand, withGoogleFonts } from './brand/google-fonts.ts';
 export { costOf, priceOf, metered, recordCost, totalUsage, type Cost, type Call, type Price } from './ai/costs.ts';
 export { capture, CaptureError } from './screens/capture.ts';
 export { startEditor, validReview, type EditorServer } from './surfaces/editor.ts';

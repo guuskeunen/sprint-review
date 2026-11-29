@@ -1,6 +1,6 @@
 import type { Review } from '../types.ts';
 import { fill, labelsFor, releasedText } from './i18n.ts';
-import { coverName, roadmapMoves } from './plan.ts';
+import { coverName, groupName, roadmapMoves } from './plan.ts';
 
 /**
  * Text from the model or from commits, safe in Markdown: brackets and angle brackets are escaped,
@@ -26,6 +26,10 @@ export function renderMarkdown(review: Review, labels: Record<string, string> = 
   }
   if (review.screens.length) {
     out.push(`## ${t.screensLabel}`, '', ...review.screens.map((s) => `- **${md(s.name)}**${s.caption ? `: ${md(s.caption)}` : ''}`), '');
+  }
+  if (review.forAudience?.length) {
+    out.push(`## ${t.audienceTitle}`, '');
+    for (const g of review.forAudience) out.push(`**${md(groupName(g.group))}**`, '', ...g.lines.map((l) => `- ${md(l)}`), '');
   }
   if (review.alsoShipped?.length) out.push(`## ${t.alsoTitle}`, '', ...review.alsoShipped.map((a) => `- ${md(a)}`), '');
   if (review.underTheHood.length) {

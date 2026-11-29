@@ -58,6 +58,23 @@ Labels look the same everywhere, and tables work on a phone.
 - **Workshop planner**: Look at the progress bar and the counts per status.
 - **Repairs (phone)**: The table now scrolls sideways instead of squeezing its columns.
 
+## What changes for you
+
+**Marketing**
+
+- The customer page shows every purchase, repair and service of a customer
+- Service reminders can start from the next service on each bike card
+
+**Sales**
+
+- The front desk sees which bikes a customer owns before suggesting a new one
+- Online orders and repairs show together, each with its source
+
+**Support**
+
+- A photo of a paper ticket becomes a repair, no typing
+- Merged customers stop coming back as duplicates
+
 ## Everything else users will notice
 
 - Customers pick a pickup time when they book online
