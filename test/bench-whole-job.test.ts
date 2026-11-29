@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { BASELINE_SYSTEM, EchoModel, loadCases } from '../bench/bench.ts';
-import { JUDGE_SYSTEM, type RealCase } from '../bench/judge.ts';
+import { type RealCase } from '../bench/judge.ts';
+import { JUDGE_SYSTEM } from '../bench/judge-prompts.ts';
 import {
   askByHand,
   attachments,

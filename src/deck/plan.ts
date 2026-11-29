@@ -13,6 +13,7 @@ export type PlannedSlide =
   | { kind: 'theme'; index: number; layout: ThemeSlideLayout; flip: boolean }
   | { kind: 'cards'; indexes: number[] }
   | { kind: 'screen'; index: number }
+  | { kind: 'also'; lines: string[]; part: number }
   | { kind: 'hood' }
   | { kind: 'roadmap'; milestones: Milestone[] }
   | { kind: 'usage' }
@@ -22,6 +23,10 @@ export type PlannedSlide =
 export const MAX_NUMBERS = 4;
 /** A picture this much wider than tall (a strip of cards, a toolbar) is lost beside the points: it gets the slide's width. */
 const WIDE = 2.4;
+/** Lines of also shipped on one slide: three columns of four. More get a second slide. */
+export const ALSO_PER_SLIDE = 12;
+/** Up to this many lines of also shipped stand in two columns in body text; more in three columns, smaller. */
+export const ALSO_ROOMY = 6;
 /** Milestones on the roadmap: the last ones reached and the next ones, so the line stays readable. */
 const MAX_MILESTONES = 6;
 
@@ -30,7 +35,7 @@ const MAX_MILESTONES = 6;
  * the PowerPoint file and the editor all follow this, so they never disagree.
  *
  * The story: cover, the sprint headline, what the last review said was next, the biggest themes one slide each, the rest on one slide
- * of cards, before and after, what else shipped, the roadmap, the numbers, and questions for the
+ * of cards, before and after, every other change a user notices, what shipped under the hood, the roadmap, the numbers, and questions for the
  * audience. Executives get the numbers right after the headline (deck.order).
  */
 export function planDeck(review: Review, deck: DeckConfig = defaultDeck()): PlannedSlide[] {
@@ -66,6 +71,9 @@ export function planDeck(review: Review, deck: DeckConfig = defaultDeck()): Plan
   if (cards.length) plan.push({ kind: 'cards', indexes: cards });
 
   if (on.screens) review.screens.forEach((_, index) => plan.push({ kind: 'screen', index }));
+  // Every other change a user notices, compactly, so a stakeholder finds their item while the theme slides stay focused.
+  const also = on.alsoShipped ? (review.alsoShipped ?? []) : [];
+  for (let at = 0; at < also.length; at += ALSO_PER_SLIDE) plan.push({ kind: 'also', lines: also.slice(at, at + ALSO_PER_SLIDE), part: at / ALSO_PER_SLIDE });
   if (on.hood && review.underTheHood.length) plan.push({ kind: 'hood' });
   if (on.roadmap && review.milestones.length) plan.push({ kind: 'roadmap', milestones: window(review.milestones) });
   if (deck.order === 'story') plan.push(...usage);

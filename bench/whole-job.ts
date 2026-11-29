@@ -26,7 +26,9 @@ import { costOf, metered, priceOf, type Call } from '../src/ai/costs.ts';
 import type { ModelAnswer, ModelClient, ModelImage, ModelRequest } from '../src/ai/model.ts';
 import { AUDIENCE_WORDS, BASELINE_SYSTEM, buildRepo, caseCommits, caseConfig, cutLog, gitLogText, isFatal, type BenchCase } from './bench.ts';
 import { fakeGithub, pastedPullRequests } from './github.ts';
-import { estimateLine, JUDGE_SYSTEM, judgeGate, outcomeOf, prepare, type Estimate, type OrderVerdict, type RealCase } from './judge.ts';
+import { outcomeOf, prepare, type OrderVerdict, type RealCase } from './judge.ts';
+import { estimateLine, judgeGate, type Estimate } from './judge-cost.ts';
+import { JUDGE_SYSTEM } from './judge-prompts.ts';
 import { MAX_SLIDES, MIN_TEXT_PX, measuresOf, openBrowser, VIEWPORT, type Capture, type CapturedDeck, type DeckMeasures } from './whole-job-capture.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');

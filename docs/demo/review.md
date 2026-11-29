@@ -58,11 +58,25 @@ Labels look the same everywhere, and tables work on a phone.
 - **Workshop planner**: Look at the progress bar and the counts per status.
 - **Repairs (phone)**: The table now scrolls sideways instead of squeezing its columns.
 
+## Everything else users will notice
+
+- Customers pick a pickup time when they book online
+- The repairs list sorts by due date
+- Receipts show which branch did the repair
+
 ## Also shipped
 
 - Maintenance: Vite is up to date
 
 ## Roadmap
+
+What this sprint moved:
+
+- Workshop planner per branch: Workshop planner
+- One customer page for online store, register and workshop: Customer page
+- Read repair tickets from a photo: Repair tickets
+
+Outside the roadmap: Duplicate customers, Look and feel
 
 4 of 6 milestones reached
 

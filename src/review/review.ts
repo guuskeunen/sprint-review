@@ -16,6 +16,7 @@ export function validReview(v: unknown): Review {
   if (r.answered !== undefined && !(Array.isArray(r.answered) && r.answered.every((a) => typeof a?.ask === 'string' && typeof a.did === 'string'))) throw new Error('answered must be a list of { ask, did }.');
   if (r.released !== undefined && !strings(r.released)) throw new Error('released must be a list of versions.');
   if (!strings(r.questions)) throw new Error('Questions must be a list of lines.');
+  if (r.alsoShipped !== undefined && !strings(r.alsoShipped)) throw new Error('alsoShipped must be a list of lines.');
   if (!Array.isArray(r.themes) || !r.themes.every((t) => typeof t?.title === 'string' && strings(t.points))) throw new Error('Every theme needs a title and a list of points.');
   if (!Array.isArray(r.underTheHood) || !r.underTheHood.every((x) => typeof x?.text === 'string' && (HOOD_KINDS as readonly string[]).includes(x.kind))) throw new Error(`Every line under the hood needs text and a kind (${HOOD_KINDS.join(', ')}).`);
   for (const k of ['screens', 'milestones', 'usage', 'checks'] as const) if (!Array.isArray(r[k])) throw new Error(`${k} must be a list.`);
@@ -38,6 +39,7 @@ export function validReview(v: unknown): Review {
     questions: r.questions.filter((q) => q.trim()),
     themes: r.themes.map((t) => ({ ...t, points: t.points.filter((p) => p.trim()) })),
     underTheHood: r.underTheHood.filter((p) => p.text.trim()),
+    ...(r.alsoShipped !== undefined ? { alsoShipped: r.alsoShipped.filter((a) => a.trim()) } : {}),
   };
 }
 

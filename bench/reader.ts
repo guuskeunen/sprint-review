@@ -25,6 +25,7 @@ export function writtenOf(review: Review): WrittenReview {
     summaryNotes: null,
     themes: review.themes.map((t) => ({ title: t.title, icon: t.icon, screen: null, device: t.device, value: t.value, effect: t.effect, points: t.points, notes: null })),
     underTheHood: review.underTheHood,
+    alsoShipped: review.alsoShipped ?? [],
     questions: review.questions,
     screenCaptions: Object.fromEntries(review.screens.filter((s) => s.caption).map((s) => [s.name, s.caption!])),
     roadmap: [],
