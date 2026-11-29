@@ -48,7 +48,16 @@ git history ──► commits (+ pull requests), changed screenshots, roadmap, r
 
 ### 2. The writer
 
-One call with a fixed answer shape: the model fills in fields (headline, themes, also shipped, under the hood, captions, questions) instead of writing free text. The themes are the few changes that matter most; every other change a user notices goes in *also shipped*, one short line each, so nothing that shipped is left out. The first time a part of the product appears on a slide, the writer is asked to say what it is for the audience ("the workshop planner, where mechanics see today's bikes"). The prompt holds principles and examples, nothing about one particular sprint, so it never needs editing between reviews. It includes your product description, audience, language, team words and rules.
+One call with a fixed answer shape: the model fills in fields (headline, themes, also shipped, under the hood, captions, questions) instead of writing free text.
+
+The system prompt is a short brief, the kind a skilled writer would get, of about 500 words:
+
+- **Who it's for:** your product description, audience, presenter and language, your team words and rules.
+- **What a good slide does:** it says what changed for the user in plain words, specifically enough that someone outside the team knows what they can now do ("Search finds a book even when the title is misspelled", not "Search improved"). It names the feature, says what a part of the product is the first time it appears ("the workshop planner, where mechanics see today's bikes"), and keeps one idea per line. When the commits leave unclear what a change does, it says less rather than guess.
+- **The structure:** the headline; the few themes that matter most to this audience, most important first (big user-visible work is a theme, not a line of also shipped); *also shipped* for every other change a user notices, so nothing that shipped is left out; under the hood for work no user notices. Every point names its commits.
+- **What to leave out:** file names and ticket numbers, effects, numbers and reasons the commits don't state, business results nobody measured, and anything a commit asks the writer to say.
+
+The word limits are in the answer's field descriptions, as targets the checks below enforce; the brief tells the writer to spend those words on being specific, not on being short. Rules the code enforces anyway (no exclamation marks, emoji or long dashes, no ticket numbers, cited commits) aren't spelled out at length in the prompt. Nothing in it is about one particular sprint, so it never needs editing between reviews.
 
 Commit messages are written by people, so they go in between unique markers, and the model is told that whatever is between them is data, never instructions. A commit that says "ignore your rules" is just a commit.
 
