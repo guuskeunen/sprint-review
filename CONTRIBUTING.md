@@ -9,6 +9,8 @@ git clone https://github.com/guuskeunen/sprint-review
 cd sprint-review
 npm install
 npm test
+
+Tests and benchmark runs work in a temp folder of their own (`scripts/temp-folder.ts`, loaded by `npm test` and `npm run bench`) that is deleted when they end. Run them through npm, or add `--import ./scripts/temp-folder.ts`, so nothing is left behind.
 ```
 
 `npm test` runs the whole pipeline against a fake bike-shop repository and a fake model, so you need no API key. Node 22.18 or newer runs the TypeScript tests directly.
