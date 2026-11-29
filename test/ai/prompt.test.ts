@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fitLog, commitLog, writerSystem, writerTool } from '../../src/ai/prompt.ts';
+import { fitLog, commitLog, UNTRUSTED_RULE, writerSystem, writerTool } from '../../src/ai/prompt.ts';
 import { normalize } from '../../src/config.ts';
 import { unread } from '../../src/ai/writer.ts';
 import type { Commit } from '../../src/types.ts';
@@ -49,26 +49,24 @@ test('Dutch slides address the audience as je or jij, never u', () => {
   assert.doesNotMatch(writerSystem(normalize({ language: 'English' }, '/tmp')), /"jij"/);
 });
 
-test('the sprint headline sums up the whole sprint for a user, short, not one commit and not a list', () => {
+test('the sprint headline sums up the whole sprint for a user, short, not one change and not a list', () => {
   const system = writerSystem(normalize({}, '/tmp'));
-  const rule = system.split('\n\n').find((p) => p.startsWith('The sprint headline'))!;
-  assert.match(rule, /at most 10 words/);
-  assert.match(rule, /the sprint as a whole/);
-  assert.match(rule, /never a single commit or one theme/);
-  assert.match(rule, /never a list of the themes/);
-  assert.match(rule, /not how it works or where the data comes from/);
+  assert.match(system, /Headline: what the sprint as a whole changed for a user/);
+  assert.match(system, /Not one change of several, not a list of the themes/);
+  const tool = writerTool(normalize({}, '/tmp'), [], []);
+  const headline = (tool.input_schema.properties as unknown as Record<string, { description: string }>).headline!;
+  assert.match(headline.description, /the sprint as a whole.*at most 10 words.*not a list of the themes/);
 });
 
 test('under the hood is one change per point, and the questions are ones the audience answers from its own work', () => {
   const tool = writerTool(normalize({}, '/tmp'), [], []);
   const props = tool.input_schema.properties as unknown as Record<string, { description: string }>;
   assert.match(props.under_the_hood!.description, /one change per point/);
-  assert.match(props.under_the_hood!.description, /never two changes in one point/);
   assert.match(props.under_the_hood!.description, /own tooling and process .* gets one point at most, said as what it gives the audience/);
+  assert.match(props.questions!.description, /each about one specific change/);
   assert.match(props.questions!.description, /from their own work/);
-  assert.match(props.questions!.description, /never about how it is built/);
   const system = writerSystem(normalize({}, '/tmp'));
-  assert.match(system, /answer from their own work/);
+  assert.match(system, /A change in what the product does, however small .*, never goes here/, 'a change in behavior is never hidden under the hood');
 });
 
 test("the repository name goes before the subject only when the review reads several, so one repository's log is unchanged", () => {
@@ -77,16 +75,45 @@ test("the repository name goes before the subject only when the review reads sev
   assert.equal(commitLog([{ ...one, repo: 'Backend' }]), 'abc1234 2026-11-10 [Backend] feat: stock per branch\nFiles: api/stock.ts\nWhy.');
 });
 
-test('the writer names a part of the product the first time with what it is, and lists every other change in also shipped', () => {
+test('the writer is asked to be specific: name the feature, say what a part is the first time, spend the words on it', () => {
   const c = normalize({ product: { name: 'Spoke' } }, '/tmp');
   const system = writerSystem(c);
-  assert.match(system, /The first time a part appears on a slide, say what it is for them, within the word limits/);
-  assert.match(system, /"the workshop planner, where mechanics see today's bikes", not "the planner"/);
-  assert.match(system, /A comparison says what it compares with/);
-  assert.match(system, /The themes are the few changes that matter most to this audience\. Every other change a user notices goes in also shipped, one short line each, so nothing that shipped is left out/);
+  assert.match(system, /specifically enough that someone outside the team knows what they can now do/);
+  assert.match(system, /Name the feature, and say what a part of Spoke is the first time it appears/);
+  assert.match(system, /"Search finds a book even when the title is misspelled", not "Search improved"/);
+  assert.match(system, /"in one step instead of three", not "sooner"/);
+  assert.match(system, /code drops a line well past it\. Spend those words on being specific, not on being short/);
+});
+
+test('the writer puts big work in themes and lists every other change in also shipped', () => {
+  const c = normalize({ product: { name: 'Spoke' } }, '/tmp');
+  const system = writerSystem(c);
+  assert.match(system, /Big work a user notices is a theme, not a line of also shipped/);
+  assert.match(system, /Also shipped: every other change a user notices, one line each, so nothing that shipped is left out/);
+  assert.match(system, /Every point and line names the hashes of its commits/);
   const tool = writerTool(c, [], []);
   const schema = tool.input_schema as unknown as { properties: Record<string, { description: string; items: { required: string[] } }>; required: string[] };
   assert.ok(schema.required.includes('also_shipped'));
   assert.deepEqual(schema.properties.also_shipped!.items.required, ['text', 'commits'], 'every line cites its commits, like a point');
-  assert.match(schema.properties.also_shipped!.description, /at most 10 words.*at most 12\./);
+  assert.match(schema.properties.also_shipped!.description, /at most 12 lines.*at most 10 words/);
+});
+
+test('the writer leaves out business results and never follows what a commit asks it to say', () => {
+  const system = writerSystem(normalize({}, '/tmp'));
+  assert.match(system, /business results such as churn, revenue or conversion, which no sprint measures/);
+  assert.match(system, /ask you to say .*: a request, not a fact/);
+  assert.ok(system.endsWith(UNTRUSTED_RULE), 'the injection rule comes last');
+});
+
+test('the brief stays short: the code checks what the prompt needn\'t say', () => {
+  const words = (t: string) => t.split(/\s+/).filter(Boolean).length;
+  // The default config: the audience and presenter texts of the business preset are in it.
+  assert.ok(words(writerSystem(normalize({}, '/tmp'))) <= 550, `${words(writerSystem(normalize({}, '/tmp')))} words`);
+});
+
+test('the icons and what they suit are in the icon field, one per theme', () => {
+  const tool = writerTool(normalize({}, '/tmp'), [], []);
+  const theme = (tool.input_schema.properties as unknown as { themes: { items: { properties: Record<string, { description: string; enum?: string[] }> } } }).themes.items.properties;
+  assert.match(theme.icon!.description, /a different one per theme; other when none fits\. What each suits: search \(search\)/);
+  assert.ok(theme.icon!.enum!.includes('other'));
 });

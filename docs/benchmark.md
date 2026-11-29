@@ -434,6 +434,8 @@ Coverage went up (3 to 4 out of 5, from 1 to 3) and no deck came out thin, but s
 
 So the gap is now the writer itself: with the same model and the same evidence, sprint-review's rules make its lines shorter and vaguer than a plain request does. That's the next thing to fix, and these setups measure it.
 
+**After this run the writer's prompt was rewritten, so later judge runs and scores are a new round.** The long list of rules and examples became a short brief, under half its length (about 1,180 words to about 515): who the audience is, what a good slide does (says specifically what changed for the user and names the feature), what to leave out, and the structure, with big user-visible work as a theme rather than a line of also shipped. The word limits stay, as targets the code enforces, and the writer is told to spend them on being specific. Every check in code is unchanged ([how it works](how-it-works.md#2-the-writer)). Results from before this change don't compare with later ones on wording.
+
 ## The picture benchmark
 
 `screenshots.check` lets the model look at the screenshots. `npm run bench -- --pictures` checks that it looks well, on mock screens of the bike-shop app in [`bench/pictures/`](../bench/pictures). The screens are HTML, rendered in Chrome at run time, so no real product's screenshots are kept in the repository.
