@@ -192,6 +192,8 @@ curl -X POST localhost:8080/reviews -H "Authorization: Bearer $SPRINT_REVIEW_TOK
 
 The answer is the review as JSON, with links to the deck, the summary and the PowerPoint. An n8n workflow that posts the review to Slack every other Friday is in [`examples/`](examples/n8n-sprint-review.json). → **[Running it as a web service](https://github.com/guuskeunen/sprint-review/blob/main/docs/server.md)**
 
+Building in n8n instead of code? With your workflows in git, the review can be about them: each commit gets a line on which nodes were added, changed or connected, even when its message is just "Updated 3 workflows". → **[A sprint review of your n8n workflows](https://github.com/guuskeunen/sprint-review/blob/main/docs/guides/n8n-workflows.md)**
+
 ## Configuration at a glance
 
 ```yaml
@@ -227,7 +229,7 @@ screenshots:
 - [How it works](https://github.com/guuskeunen/sprint-review/blob/main/docs/how-it-works.md): the pipeline and every check
 - [Using it as a library](https://github.com/guuskeunen/sprint-review/blob/main/docs/library.md): the Node API
 - [Troubleshooting](https://github.com/guuskeunen/sprint-review/blob/main/docs/troubleshooting.md) and [FAQ](https://github.com/guuskeunen/sprint-review/blob/main/docs/faq.md)
-- Guides: [How to run a sprint review](https://github.com/guuskeunen/sprint-review/blob/main/docs/guides/how-to-run-a-sprint-review.md) · [Sprint review template](https://github.com/guuskeunen/sprint-review/blob/main/docs/guides/sprint-review-template.md)
+- Guides: [How to run a sprint review](https://github.com/guuskeunen/sprint-review/blob/main/docs/guides/how-to-run-a-sprint-review.md) · [Sprint review template](https://github.com/guuskeunen/sprint-review/blob/main/docs/guides/sprint-review-template.md) · [n8n workflows](https://github.com/guuskeunen/sprint-review/blob/main/docs/guides/n8n-workflows.md)
 
 ## Privacy and cost
 
@@ -644,7 +646,7 @@ onlyPaths: [workflows/]
 
 > n8n workflow "Invoice sync": turned on; added "Notify finance" (Slack); renamed "Every day" to "Every hour"; changed "Every hour" (Schedule Trigger: rule).
 
-Only names go to the AI: the workflow's, its nodes' and their types, and the **names** of settings that changed (`rule`, `url`), never their values, since those can hold URLs, queries or keys. Node positions and ids are ignored. At most 200 workflow files are read per repository; through the GitHub API, each costs two requests.
+Only names go to the AI: the workflow's, its nodes' and their types, and the **names** of settings that changed (`rule`, `url`), never their values, since those can hold URLs, queries or keys. Node positions and ids are ignored: a commit that changed only those in its workflows has nothing to tell and is left out. At most 200 workflow files are read per repository; through the GitHub API, each costs two requests.
 
 For a review of only your n8n work, combine it with `onlyPaths`:
 
@@ -656,7 +658,9 @@ n8n:
 
 | Key | Default | Description |
 |---|---|---|
-| `workflows` | none | Folders with workflow `.json` files. JSON files there that are no n8n workflow are skipped. |
+| `workflows` | none | Folders with workflow `.json` files, one workflow per file. JSON files there that are no n8n workflow are skipped. |
+
+How to get your workflows into git, and tips for a better deck: [a sprint review of your n8n workflows](guides/n8n-workflows.md).
 
 ### `ignore`
 Regular expressions, matched case-insensitively against commit subjects. Matching commits are left out entirely, as if they never happened. Default none.
@@ -1632,6 +1636,8 @@ The commits, their changed file names, the roadmap and the screenshots in git co
 ## n8n, Make, Zapier and other HTTP tools
 
 `sprint-review serve` (or the Docker image) answers `POST /reviews` with the review as JSON and links to the deck, the summary and the PowerPoint. An importable n8n workflow is in [`examples/n8n-sprint-review.json`](../examples/n8n-sprint-review.json). See [running it as a web service](server.md).
+
+To review the work done *in* n8n, the workflows themselves, see [a sprint review of your n8n workflows](guides/n8n-workflows.md).
 
 ## GitLab, Bitbucket, Jenkins…
 
@@ -2771,7 +2777,7 @@ git history ──► commits (+ pull requests), changed screenshots, roadmap, r
 - `git log` for the range, without merge commits: hash, date, subject, body and changed files.
 - Trailer lines (`Co-authored-by:`, `Signed-off-by:`, "Generated with…") are removed from bodies, and bodies are cut at 600 characters.
 - Commits matching `ignore` are left out, and so are commits that touch no folder in `onlyPaths` (when set).
-- With `n8n.workflows`, each workflow JSON a commit changed under those folders is read before and after the commit, and a line on what changed (nodes added, removed, renamed or changed, connections, turned on or off) is added to its body. Only names are kept, never setting values; node positions and ids are ignored.
+- With `n8n.workflows`, each workflow JSON a commit changed under those folders is read before and after the commit, and a line on what changed (nodes added, removed, renamed or changed, connections, turned on or off) is added to its body. Only names are kept, never setting values; node positions and ids are ignored, and a commit that changed only those is left out (before `limits.commits` is applied, so it is no cut).
 - With a GitHub token, the pull request behind each product commit is looked up; its title (and, on its first commit, its description, cut at 800 characters and without HTML comments) is added to the log.
 - The issues a commit or its pull request closes or mentions (`Fixes #12` on GitHub; `ENG-123` on Linear or Jira when those are on) are looked up, at most `issues.max` (30); each one's title, labels and description (cut at 600 characters, on its first commit only) are added to the log under the commit.
 - The changelog at the end of the sprint (`CHANGELOG.md`, `CHANGES.md` or `HISTORY.md`, or `changelog`) gives the versions dated inside the sprint and their entries; with a GitHub token, the GitHub releases published in the sprint add the versions the changelog lacks. Links and commit references are taken out, and the notes are cut (240 characters per entry, 6,000 in all).
@@ -3054,7 +3060,7 @@ No. They help (a `ci:` commit is never a theme), but anything works.
 Yes. Set `productPaths` to the folders that hold product code, such as `apps/web/src/`.
 
 ### Can it review only our n8n workflows?
-Yes, when the workflows are in git (n8n's source control, or an export you commit). Set `onlyPaths: [workflows/]` to leave other work out, and `n8n: { workflows: [workflows/] }` so each commit says what changed in the workflow, even when its message is just "Updated 3 workflows". See [`n8n`](configuration.md#n8n).
+Yes, when the workflows are in git (n8n's source control, or an export you commit). Set `onlyPaths: [workflows/]` to leave other work out, and `n8n: { workflows: [workflows/] }` so each commit says what changed in the workflow, even when its message is just "Updated 3 workflows". See [the n8n guide](guides/n8n-workflows.md).
 
 ### Can I use it for release notes instead of sprints?
 Yes: `--from v1.4.0 --to v1.5.0`. `review.md` works well as release notes.
@@ -3166,3 +3172,74 @@ npx @guuskeunen/sprint-review             # write the deck
 ```
 
 The rules above are the checks sprint-review runs in code on every line.
+
+---
+
+<!-- docs/guides/n8n-workflows.md -->
+
+# A sprint review of your n8n workflows
+
+If your team builds in [n8n](https://n8n.io) rather than in code, sprint-review can make the deck from your workflow changes. It reads them from git, so the workflows need to be in a git repository first. This guide covers getting them there, the config, and what the AI gets to see.
+
+This is about reviewing work done *in* n8n. To have n8n *make* the review on a schedule, see [running it as a web service](../server.md#from-n8n).
+
+## 1. Get the workflows into git
+
+You need one JSON file per workflow in a folder of a git repository, with a commit each time they change. Any of these works:
+
+- **n8n's source control (Environments)**, on n8n plans that include it. Connect the instance to a git repository and push from n8n: workflows go to `workflows/<id>.json`, one file each.
+- **The n8n command line**, on a self-hosted instance. Export every workflow as its own file, then commit, for example from a nightly cron job:
+
+  ```bash
+  n8n export:workflow --backup --output=workflows/
+  git add workflows && git commit -m "Workflows of $(date +%F)" && git push
+  ```
+
+- **The n8n API**, from a small scheduled workflow or script that reads each workflow from `GET /api/v1/workflows` and commits it as its own file.
+
+A single file that holds every workflow can't be compared per workflow. Export them one per file.
+
+## 2. Configure
+
+In the repository with the workflows, run `npx @guuskeunen/sprint-review init`, then add:
+
+```yaml
+product:
+  name: Finance automations
+  description: the n8n workflows the finance team runs on, such as syncing invoices from the ERP
+
+onlyPaths: [workflows/]       # only commits that change workflows
+n8n:
+  workflows: [workflows/]     # describe what changed in each workflow
+```
+
+- [`onlyPaths`](../configuration.md#onlypaths) leaves out every commit that doesn't touch the folder. Leave it out when the repository also holds code that belongs in the same review.
+- [`n8n.workflows`](../configuration.md#n8n) is what makes the deck worth reading. n8n's own commits say little ("Updated 3 workflows"), and sprint-review never sends diffs. With this set, each commit gets a line on what changed in each workflow it touched.
+
+A product description that says who uses the workflows helps the AI write for that team.
+
+## 3. Run
+
+```bash
+npx @guuskeunen/sprint-review --dry-run     # which commits are read, and the cost
+npx @guuskeunen/sprint-review               # the deck
+```
+
+## What the AI gets
+
+For a commit "Updated 2 workflows", the AI reads something like:
+
+> n8n workflow "Invoice sync": turned on; added "Notify finance" (Slack); renamed "Every day" to "Every hour"; changed "Every hour" (Schedule Trigger: rule).
+> New n8n workflow "Lead intake": 2 nodes, "Form submitted" (Form Trigger), "Create contact" (Hubspot).
+
+It covers workflows added and removed, and in a workflow: nodes added, removed, renamed, changed or turned off, connections between nodes, the workflow turned on or off, its settings and tags.
+
+- **Names only.** The workflow's name, its nodes' names and types, and the *names* of the settings that changed (`url`, `rule`). Setting values never go to the AI: they can hold URLs, queries or keys. See [security](../security.md).
+- **Layout is ignored.** Moving nodes around or a new version id is no change. A commit that only did that is left out of the review.
+- Sticky notes and JSON files that are no n8n workflow are skipped.
+
+## Getting a better deck
+
+- **Name your nodes.** "Notify finance" tells the AI what a step is for; "Slack1" doesn't. Node names are the best context it gets, as the schedule example above shows.
+- **Write a line in the commit when you can.** With source control, n8n asks for a commit message on push: "Finance gets a Slack message after each invoice sync" says why, which the workflow can't.
+- Everything else works as for code: a [roadmap](../configuration.md#roadmap), [screenshots](../screenshots.md) of what the workflows produce, and [scheduling it](../github-action.md).

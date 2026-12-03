@@ -125,6 +125,8 @@ The commits, their changed file names, the roadmap and the screenshots in git co
 
 `sprint-review serve` (or the Docker image) answers `POST /reviews` with the review as JSON and links to the deck, the summary and the PowerPoint. An importable n8n workflow is in [`examples/n8n-sprint-review.json`](../examples/n8n-sprint-review.json). See [running it as a web service](server.md).
 
+To review the work done *in* n8n, the workflows themselves, see [a sprint review of your n8n workflows](guides/n8n-workflows.md).
+
 ## GitLab, Bitbucket, Jenkins…
 
 Anywhere with Node 22 and a git history that reaches back to before the sprint: `npx --yes @guuskeunen/sprint-review generate --json`. A GitLab job is in [`examples/gitlab-ci.yml`](../examples/gitlab-ci.yml).

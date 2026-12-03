@@ -25,7 +25,7 @@ No. They help (a `ci:` commit is never a theme), but anything works.
 Yes. Set `productPaths` to the folders that hold product code, such as `apps/web/src/`.
 
 ### Can it review only our n8n workflows?
-Yes, when the workflows are in git (n8n's source control, or an export you commit). Set `onlyPaths: [workflows/]` to leave other work out, and `n8n: { workflows: [workflows/] }` so each commit says what changed in the workflow, even when its message is just "Updated 3 workflows". See [`n8n`](configuration.md#n8n).
+Yes, when the workflows are in git (n8n's source control, or an export you commit). Set `onlyPaths: [workflows/]` to leave other work out, and `n8n: { workflows: [workflows/] }` so each commit says what changed in the workflow, even when its message is just "Updated 3 workflows". See [the n8n guide](guides/n8n-workflows.md).
 
 ### Can I use it for release notes instead of sprints?
 Yes: `--from v1.4.0 --to v1.5.0`. `review.md` works well as release notes.

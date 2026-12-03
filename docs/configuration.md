@@ -200,7 +200,7 @@ onlyPaths: [workflows/]
 
 > n8n workflow "Invoice sync": turned on; added "Notify finance" (Slack); renamed "Every day" to "Every hour"; changed "Every hour" (Schedule Trigger: rule).
 
-Only names go to the AI: the workflow's, its nodes' and their types, and the **names** of settings that changed (`rule`, `url`), never their values, since those can hold URLs, queries or keys. Node positions and ids are ignored. At most 200 workflow files are read per repository; through the GitHub API, each costs two requests.
+Only names go to the AI: the workflow's, its nodes' and their types, and the **names** of settings that changed (`rule`, `url`), never their values, since those can hold URLs, queries or keys. Node positions and ids are ignored: a commit that changed only those in its workflows has nothing to tell and is left out. At most 200 workflow files are read per repository; through the GitHub API, each costs two requests.
 
 For a review of only your n8n work, combine it with `onlyPaths`:
 
@@ -212,7 +212,9 @@ n8n:
 
 | Key | Default | Description |
 |---|---|---|
-| `workflows` | none | Folders with workflow `.json` files. JSON files there that are no n8n workflow are skipped. |
+| `workflows` | none | Folders with workflow `.json` files, one workflow per file. JSON files there that are no n8n workflow are skipped. |
+
+How to get your workflows into git, and tips for a better deck: [a sprint review of your n8n workflows](guides/n8n-workflows.md).
 
 ### `ignore`
 Regular expressions, matched case-insensitively against commit subjects. Matching commits are left out entirely, as if they never happened. Default none.

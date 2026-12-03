@@ -22,6 +22,7 @@ const files = [
   'docs/faq.md',
   'docs/guides/how-to-run-a-sprint-review.md',
   'docs/guides/sprint-review-template.md',
+  'docs/guides/n8n-workflows.md',
 ];
 const strip = (md: string) => md.replace(/<p align="center">[\s\S]*?<\/p>\n*/g, '').replace(/<picture>[\s\S]*?<\/picture>/g, '');
 const out = [readFileSync(`${root}docs/llms.txt`, 'utf8'), ...files.map((f) => `\n\n---\n\n<!-- ${f} -->\n\n${strip(readFileSync(root + f, 'utf8')).trim()}`)].join('');
