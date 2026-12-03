@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -79,6 +79,63 @@ export function backendRepo(): string {
     git(['add', '-A']);
     git(['commit', '-q', '-m', message], date);
   }
+  return dir;
+}
+
+/** An n8n workflow as n8n's source control writes it: nodes with ids and positions, connections by node name. */
+export function n8nWorkflow(name: string, nodes: { id?: string; name: string; type: string; parameters?: Record<string, unknown>; position?: number[]; disabled?: boolean }[], links: [string, string][], extra: Record<string, unknown> = {}): string {
+  const connections: Record<string, { main: { node: string; type: string; index: number }[][] }> = {};
+  for (const [from, to] of links) (connections[from] ??= { main: [[]] }).main[0]!.push({ node: to, type: 'main', index: 0 });
+  return `${JSON.stringify({ id: 'wf1', name, active: false, versionId: 'v1', nodes: nodes.map((n) => ({ parameters: {}, typeVersion: 1, position: [0, 0], ...n })), connections, settings: { executionOrder: 'v1' }, tags: [], ...extra }, null, 2)}\n`;
+}
+
+/**
+ * A repository of n8n workflows next to some app code, with a sprint from 3 to 16 November 2026
+ * whose commits say as little as n8n's own source control does.
+ */
+export function n8nRepo(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'sprint-review-n8n-'));
+  const git = (args: string[], date?: string) =>
+    execFileSync('git', args, { cwd: dir, stdio: 'pipe', env: { ...process.env, GIT_AUTHOR_NAME: 'n8n', GIT_AUTHOR_EMAIL: 'n8n@example.test', GIT_COMMITTER_NAME: 'n8n', GIT_COMMITTER_EMAIL: 'n8n@example.test', ...(date ? { GIT_AUTHOR_DATE: `${date}T09:00:00Z`, GIT_COMMITTER_DATE: `${date}T09:00:00Z` } : {}) } });
+  const commit = (date: string, message: string, files: Record<string, string | null>) => {
+    for (const [path, content] of Object.entries(files)) {
+      if (content === null) rmSync(join(dir, path));
+      else {
+        mkdirSync(dirname(join(dir, path)), { recursive: true });
+        writeFileSync(join(dir, path), content);
+      }
+    }
+    git(['add', '-A']);
+    git(['commit', '-q', '-m', message], date);
+  };
+  const schedule = { id: 'n1', name: 'Every day', type: 'n8n-nodes-base.scheduleTrigger', parameters: { rule: { interval: [{ field: 'days' }] } } };
+  const fetchInvoices = { id: 'n2', name: 'Fetch invoices', type: 'n8n-nodes-base.httpRequest', parameters: { url: 'https://erp.example.test/api/invoices?key=SECRET-KEY-123' } };
+  const save = { id: 'n3', name: 'Save to sheet', type: 'n8n-nodes-base.googleSheets', parameters: { operation: 'append' } };
+
+  git(['init', '-q', '-b', 'main']);
+  commit('2026-10-20', 'Initial workflows', {
+    'src/app.ts': 'export const app = 1;\n',
+    'workflows/invoice-sync.json': n8nWorkflow('Invoice sync', [schedule, fetchInvoices, save], [['Every day', 'Fetch invoices'], ['Fetch invoices', 'Save to sheet']]),
+  });
+  commit('2026-11-04', 'Updated 2 workflows', {
+    'workflows/invoice-sync.json': n8nWorkflow(
+      'Invoice sync',
+      [{ ...schedule, name: 'Every hour', parameters: { rule: { interval: [{ field: 'hours' }] } } }, fetchInvoices, save, { id: 'n4', name: 'Notify finance', type: 'n8n-nodes-base.slack', parameters: { channel: '#finance' } }],
+      [['Every hour', 'Fetch invoices'], ['Fetch invoices', 'Save to sheet'], ['Save to sheet', 'Notify finance']],
+      { active: true },
+    ),
+    'workflows/lead-intake.json': n8nWorkflow('Lead intake', [{ id: 'l1', name: 'Form submitted', type: 'n8n-nodes-base.formTrigger' }, { id: 'l2', name: 'Create contact', type: 'n8n-nodes-base.hubspot' }], [['Form submitted', 'Create contact']]),
+  });
+  commit('2026-11-06', 'feat(web): a new start page', { 'src/start.ts': 'export const start = 1;\n' });
+  commit('2026-11-08', 'Updated 1 workflow', {
+    'workflows/invoice-sync.json': n8nWorkflow(
+      'Invoice sync',
+      [{ ...schedule, name: 'Every hour', parameters: { rule: { interval: [{ field: 'hours' }] } }, position: [200, 100] }, fetchInvoices, save, { id: 'n4', name: 'Notify finance', type: 'n8n-nodes-base.slack', parameters: { channel: '#finance' } }],
+      [['Every hour', 'Fetch invoices'], ['Fetch invoices', 'Save to sheet'], ['Save to sheet', 'Notify finance']],
+      { active: true, versionId: 'v2' },
+    ),
+  });
+  commit('2026-11-10', 'Deleted 1 workflow', { 'workflows/lead-intake.json': null });
   return dir;
 }
 

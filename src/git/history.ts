@@ -32,6 +32,8 @@ export interface RepoHistory {
   oldestInRange(range: Range, path: string): Awaitable<Buffer | null>;
   listFiles(revision: string, dir: string): Awaitable<string[]>;
   show(revision: string, path: string): Awaitable<Buffer | null>;
+  /** A file as it was just before a commit (in its first parent), null when it did not exist then. */
+  before(revision: string, path: string): Awaitable<Buffer | null>;
   milestones(end: string | null, file: string | null): Awaitable<Milestone[]>;
   requests(end: string | null, file: string | null): Awaitable<string[]>;
   /** The day of a commit (its committer date), '' when unknown. */
@@ -173,6 +175,10 @@ export class History implements RepoHistory {
   /** A file as it was at a revision, null when it did not exist then. */
   show(revision: string, path: string): Buffer | null {
     return this.gitBytes(['show', `${revision}:${path}`]);
+  }
+
+  before(revision: string, path: string): Buffer | null {
+    return this.gitBytes(['show', `${revision}^:${path}`]);
   }
 
   /** The milestones of a roadmap file at the end of the range: every `- [x] text` and `- [ ] text`. */

@@ -35,7 +35,8 @@ git history ──► commits (+ pull requests), changed screenshots, roadmap, r
 
 - `git log` for the range, without merge commits: hash, date, subject, body and changed files.
 - Trailer lines (`Co-authored-by:`, `Signed-off-by:`, "Generated with…") are removed from bodies, and bodies are cut at 600 characters.
-- Commits matching `ignore` are left out.
+- Commits matching `ignore` are left out, and so are commits that touch no folder in `onlyPaths` (when set).
+- With `n8n.workflows`, each workflow JSON a commit changed under those folders is read before and after the commit, and a line on what changed (nodes added, removed, renamed or changed, connections, turned on or off) is added to its body. Only names are kept, never setting values; node positions and ids are ignored.
 - With a GitHub token, the pull request behind each product commit is looked up; its title (and, on its first commit, its description, cut at 800 characters and without HTML comments) is added to the log.
 - The issues a commit or its pull request closes or mentions (`Fixes #12` on GitHub; `ENG-123` on Linear or Jira when those are on) are looked up, at most `issues.max` (30); each one's title, labels and description (cut at 600 characters, on its first commit only) are added to the log under the commit.
 - The changelog at the end of the sprint (`CHANGELOG.md`, `CHANGES.md` or `HISTORY.md`, or `changelog`) gives the versions dated inside the sprint and their entries; with a GitHub token, the GitHub releases published in the sprint add the versions the changelog lacks. Links and commit references are taken out, and the notes are cut (240 characters per entry, 6,000 in all).
@@ -44,7 +45,7 @@ git history ──► commits (+ pull requests), changed screenshots, roadmap, r
 - At most `limits.commits` commits are read (3,000), newest first; a sprint past it gets a warning that its first days are missing.
 - A shallow clone is fine when its history reaches back to before the sprint starts.
 - A GitHub URL as `repo` is read through the GitHub REST API instead of `git log`: the commits of the range (or, for tags, GitHub's compare), each commit's changed file names, and the roadmap, feedback and screenshot files at the end of the sprint. The commits look exactly as they do from a checkout.
-- With `repos`, each repository is read with its own `productPaths` and `ignore`, its commits get its name (`[Backend]` before the subject, only then), and all are merged newest first, sharing `limits.commits` fairly. Two short hashes that start the same get longer, so every point still traces to one commit. The roadmap, feedback and screenshots come from the first repository.
+- With `repos`, each repository is read with its own `productPaths`, `ignore` and `onlyPaths`, its commits get its name (`[Backend]` before the subject, only then), and all are merged newest first, sharing `limits.commits` fairly. Two short hashes that start the same get longer, so every point still traces to one commit. The roadmap, feedback and screenshots come from the first repository.
 
 ### 2. The writer
 

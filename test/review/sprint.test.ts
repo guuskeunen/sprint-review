@@ -5,7 +5,7 @@ import { normalize } from '../../src/config.ts';
 import { fairShare, mergeNewestFirst, readSprint, uniqueHashes, withContext } from '../../src/review/sprint.ts';
 import { commitLog } from '../../src/ai/prompt.ts';
 import type { Commit } from '../../src/types.ts';
-import { backendRepo, demoRepo, fakeGitHub } from '../helpers.ts';
+import { backendRepo, demoRepo, fakeGitHub, n8nRepo } from '../helpers.ts';
 
 const range = { kind: 'dates' as const, from: '2026-11-03', until: '2026-11-16' };
 const commit = (hash: string, date: string, repo?: string): Commit => ({ hash, date, subject: `change ${hash}`, body: '', files: [], product: true, ...(repo ? { repo } : {}) });
@@ -85,4 +85,31 @@ test('a repository URL is read through the GitHub API; tags work on one reposito
   await assert.rejects(readSprint(normalize({ repos: [dir, backendRepo()] }, dir), { kind: 'refs', from: 'v1', to: 'HEAD' }), /works on one repository/);
   const onBranch = await readSprint(normalize({ repo: 'https://github.com/acme/spoke', sprint: { branch: 'main' } }, dir), range, { fetch });
   assert.equal(onBranch.range.kind === 'dates' && onBranch.range.at, 'main', 'sprint.branch is the branch on GitHub');
+});
+
+test('an n8n-only review: onlyPaths leaves out other work, and each workflow change is described', async () => {
+  const dir = n8nRepo();
+  const config = normalize({ onlyPaths: ['workflows/'], n8n: { workflows: ['workflows/'] } }, dir);
+  const sprint = await readSprint(config, range);
+  assert.deepEqual(sprint.commits.map((c) => c.subject), ['Deleted 1 workflow', 'Updated 1 workflow', 'Updated 2 workflows'], 'the web commit is left out');
+  const [deleted, moved, updated] = sprint.commits.map((c) => c.body);
+  assert.equal(deleted, 'Removed n8n workflow "Lead intake".');
+  assert.equal(moved, 'n8n workflow "Invoice sync": only the layout or ids changed.');
+  assert.equal(
+    updated,
+    'n8n workflow "Invoice sync": turned on; added "Notify finance" (Slack); renamed "Every day" to "Every hour"; changed "Every hour" (Schedule Trigger: rule).\n' +
+      'New n8n workflow "Lead intake": 2 nodes, "Form submitted" (Form Trigger), "Create contact" (Hubspot).',
+  );
+  assert.doesNotMatch(commitLog(sprint.commits), /SECRET-KEY/);
+
+  const { fetch } = fakeGitHub(dir);
+  const remote = await readSprint(normalize({ repo: 'github.com/acme/spoke', onlyPaths: ['workflows/'], n8n: { workflows: ['workflows/'] } }, dir), range, { fetch });
+  assert.deepEqual(remote.commits, sprint.commits, 'the same through the GitHub API');
+
+  const everything = await readSprint(normalize({}, dir), range);
+  assert.equal(everything.commits.length, 4, 'without onlyPaths every commit is read');
+  assert.equal(everything.commits.find((c) => c.subject === 'Updated 1 workflow')!.body, '', 'and without n8n.workflows nothing is added');
+  const perRepo = await readSprint(normalize({ onlyPaths: ['src/'], repos: [{ repo: dir, name: 'Flows', onlyPaths: ['workflows/'] }, { repo: backendRepo(), name: 'Api' }] }, dir), range);
+  assert.deepEqual(perRepo.commits.filter((c) => c.repo === 'Flows').length, 3, "a repository's own onlyPaths");
+  assert.deepEqual(perRepo.commits.filter((c) => c.repo === 'Api').length, 0, 'the top-level one for the others');
 });

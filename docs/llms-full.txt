@@ -558,6 +558,7 @@ repos:
 | `name` | the folder's or the repository's name | What the AI sees before each commit of this repository: `[Backend] feat: stock per branch`. Each name must be different. |
 | `productPaths` | the top-level `productPaths` | This repository's product folders. |
 | `ignore` | the top-level `ignore` | This repository's ignore patterns. |
+| `onlyPaths` | the top-level `onlyPaths` | This repository's [`onlyPaths`](#onlypaths). |
 
 The commits of all repositories are merged, newest first. [`limits.commits`](#limits) is shared fairly: each repository gets an equal part, and what one doesn't need goes to the others. Pull requests are read per repository: from its GitHub URL, else its `origin` remote (`github.repo` and `GITHUB_REPOSITORY` apply to the first repository only). The roadmap, the feedback file, the changelog, GitHub releases and screenshots in git come from the **first** repository. A range of tags (`--from`, `--to`) works on one repository only, since tags differ per repository; with `repos`, review a range of dates. With a single repository, the commit log the AI reads has no names in it, exactly as before.
 
@@ -630,6 +631,32 @@ Folders (path prefixes) that hold product code. A commit that only touches files
 ```yaml
 productPaths: [apps/web/src/, apps/api/app/, packages/ui/]
 ```
+
+### `onlyPaths`
+Folders (path prefixes) a commit must touch to be read at all. Commits that touch none of them are left out entirely, as with `ignore`. Use it for a review of one part of a repository, such as only its [n8n workflows](#n8n). Default: empty, meaning every commit is read. Unlike `productPaths`, which still lists other work under the hood, `onlyPaths` leaves it out of the deck.
+
+```yaml
+onlyPaths: [workflows/]
+```
+
+### `n8n`
+[n8n](https://n8n.io) workflows kept in git as JSON, by n8n's source control or an export of your own. Commits from n8n's source control say little ("Updated 3 workflows"), and the AI never sees diffs. With `workflows` set, sprint-review compares each workflow JSON a commit changes under those folders with the version before, and adds what changed to the commit's description: nodes added, removed, renamed, changed or turned off, connections between nodes, the workflow turned on or off, settings and tags. For example:
+
+> n8n workflow "Invoice sync": turned on; added "Notify finance" (Slack); renamed "Every day" to "Every hour"; changed "Every hour" (Schedule Trigger: rule).
+
+Only names go to the AI: the workflow's, its nodes' and their types, and the **names** of settings that changed (`rule`, `url`), never their values, since those can hold URLs, queries or keys. Node positions and ids are ignored. At most 200 workflow files are read per repository; through the GitHub API, each costs two requests.
+
+For a review of only your n8n work, combine it with `onlyPaths`:
+
+```yaml
+onlyPaths: [workflows/]
+n8n:
+  workflows: [workflows/]
+```
+
+| Key | Default | Description |
+|---|---|---|
+| `workflows` | none | Folders with workflow `.json` files. JSON files there that are no n8n workflow are skipped. |
 
 ### `ignore`
 Regular expressions, matched case-insensitively against commit subjects. Matching commits are left out entirely, as if they never happened. Default none.
@@ -1935,7 +1962,7 @@ A one-page answer for whoever has to approve sprint-review: what it reads, what 
 ## In short
 
 - **It runs on your machine or in your own CI.** There is no sprint-review server, no account and no telemetry. The author never sees your data.
-- **It sends commit text, not code.** Commit subjects, descriptions and changed file names go to the AI provider you configure, with your own key. Source code and diffs never leave. Screenshots, when you set them up, go to the same provider to check each slide's picture; `screenshots.check: false` keeps them local.
+- **It sends commit text, not code.** Commit subjects, descriptions and changed file names go to the AI provider you configure, with your own key. Source code and diffs never leave. With [`n8n.workflows`](configuration.md#n8n) set, the names in the n8n workflows a commit changed go too: the workflow's, its nodes', their types and the names of the settings that changed, never the settings' values. Screenshots, when you set them up, go to the same provider to check each slide's picture; `screenshots.check: false` keeps them local.
 - **You choose the provider,** including ones your company already approved (Azure OpenAI, Amazon Bedrock) or a local model where nothing leaves your network.
 - **`--dry-run` shows exactly what would be sent,** before anything is.
 
@@ -1944,6 +1971,7 @@ A one-page answer for whoever has to approve sprint-review: what it reads, what 
 | Source | What | When |
 |---|---|---|
 | Your git repository | Commit hashes, dates, subjects, descriptions and changed file names in the range; the roadmap and changelog files at the end of the sprint | Always (`changelog: false` skips the changelog) |
+| Your git repository | The n8n workflow files each commit changed, before and after; only names are kept from them | Only with `n8n.workflows` |
 | Screenshot pictures | Pixels, compared locally; also sent to the model, unless `screenshots.check: false` | When `screenshots` is set |
 | Your pages (capture) | Screenshots of the URLs you list, in a local browser | Only with `screenshots.source: capture` |
 | The GitHub API | Title and description of the pull request behind each commit | Only when `GITHUB_TOKEN` or `GH_TOKEN` is set (always in GitHub Actions), and `github.pullRequests` isn't `false` |
@@ -1972,7 +2000,7 @@ Each run makes two or three calls (plus one per screenshot with screenshots set 
 | Rewrite (when the reader flagged lines) | The text of the slides and the flagged lines |
 | Picture checks (screenshots set up, unless `screenshots.check: false`) | One screenshot per call (two for a before and after), scaled down to 1280 pixels wide and with your `mask` applied: to say what it shows, what changed between before and after, and with one slide's text whether it fits. The one-line answers, never the pictures, are kept in `picture-memory.json` in the output folder, so the same picture is not sent again |
 
-**Never sent:** source code, diffs, file contents, screenshots or other pictures when `screenshots.check` is `false`, usage numbers, environment variables, secrets.
+**Never sent:** source code, diffs, file contents (beyond the n8n names above), screenshots or other pictures when `screenshots.check` is `false`, usage numbers, environment variables, secrets.
 
 Commit, pull request, issue and release note text is treated as untrusted: it's wrapped in random markers and the model is told it's data, so a commit message that says "ignore your instructions" is just a commit message. Whatever the model answers goes through checks in code, and anything that can't be traced to a real commit is dropped.
 
@@ -2742,7 +2770,8 @@ git history ──► commits (+ pull requests), changed screenshots, roadmap, r
 
 - `git log` for the range, without merge commits: hash, date, subject, body and changed files.
 - Trailer lines (`Co-authored-by:`, `Signed-off-by:`, "Generated with…") are removed from bodies, and bodies are cut at 600 characters.
-- Commits matching `ignore` are left out.
+- Commits matching `ignore` are left out, and so are commits that touch no folder in `onlyPaths` (when set).
+- With `n8n.workflows`, each workflow JSON a commit changed under those folders is read before and after the commit, and a line on what changed (nodes added, removed, renamed or changed, connections, turned on or off) is added to its body. Only names are kept, never setting values; node positions and ids are ignored.
 - With a GitHub token, the pull request behind each product commit is looked up; its title (and, on its first commit, its description, cut at 800 characters and without HTML comments) is added to the log.
 - The issues a commit or its pull request closes or mentions (`Fixes #12` on GitHub; `ENG-123` on Linear or Jira when those are on) are looked up, at most `issues.max` (30); each one's title, labels and description (cut at 600 characters, on its first commit only) are added to the log under the commit.
 - The changelog at the end of the sprint (`CHANGELOG.md`, `CHANGES.md` or `HISTORY.md`, or `changelog`) gives the versions dated inside the sprint and their entries; with a GitHub token, the GitHub releases published in the sprint add the versions the changelog lacks. Links and commit references are taken out, and the notes are cut (240 characters per entry, 6,000 in all).
@@ -2751,7 +2780,7 @@ git history ──► commits (+ pull requests), changed screenshots, roadmap, r
 - At most `limits.commits` commits are read (3,000), newest first; a sprint past it gets a warning that its first days are missing.
 - A shallow clone is fine when its history reaches back to before the sprint starts.
 - A GitHub URL as `repo` is read through the GitHub REST API instead of `git log`: the commits of the range (or, for tags, GitHub's compare), each commit's changed file names, and the roadmap, feedback and screenshot files at the end of the sprint. The commits look exactly as they do from a checkout.
-- With `repos`, each repository is read with its own `productPaths` and `ignore`, its commits get its name (`[Backend]` before the subject, only then), and all are merged newest first, sharing `limits.commits` fairly. Two short hashes that start the same get longer, so every point still traces to one commit. The roadmap, feedback and screenshots come from the first repository.
+- With `repos`, each repository is read with its own `productPaths`, `ignore` and `onlyPaths`, its commits get its name (`[Backend]` before the subject, only then), and all are merged newest first, sharing `limits.commits` fairly. Two short hashes that start the same get longer, so every point still traces to one commit. The roadmap, feedback and screenshots come from the first repository.
 
 ### 2. The writer
 
@@ -3023,6 +3052,9 @@ No. They help (a `ci:` commit is never a theme), but anything works.
 
 ### Does it work with monorepos?
 Yes. Set `productPaths` to the folders that hold product code, such as `apps/web/src/`.
+
+### Can it review only our n8n workflows?
+Yes, when the workflows are in git (n8n's source control, or an export you commit). Set `onlyPaths: [workflows/]` to leave other work out, and `n8n: { workflows: [workflows/] }` so each commit says what changed in the workflow, even when its message is just "Updated 3 workflows". See [`n8n`](configuration.md#n8n).
 
 ### Can I use it for release notes instead of sprints?
 Yes: `--from v1.4.0 --to v1.5.0`. `review.md` works well as release notes.

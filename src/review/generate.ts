@@ -93,7 +93,8 @@ export async function generate(config: Config, options: GenerateOptions): Promis
   const sprint = await readSprint(config, options.range ?? sprintRange(config.sprint.days), { token: githubToken(), fetch: options.fetch, onStep: step });
   const { history, range, missed } = sprint;
   let commits = sprint.commits;
-  if (!commits.length) throw new NothingToReview(`No commits found ${describe(range)}.`);
+  const onlyPaths = [...new Set(sprint.sources.flatMap((s) => s.onlyPaths))];
+  if (!commits.length) throw new NothingToReview(`No commits found ${describe(range)}${onlyPaths.length ? ` that touch ${onlyPaths.join(', ')} (onlyPaths)` : ''}.`);
   // Nothing a user would notice: say so before paying for a model call.
   const productPaths = [...new Set(sprint.sources.flatMap((s) => s.productPaths))];
   if (productPaths.length && !commits.some((c) => c.product)) {

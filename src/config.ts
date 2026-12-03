@@ -123,6 +123,10 @@ export interface Config {
   productPaths: string[];
   /** Commits whose subject matches one of these patterns are left out entirely. */
   ignore: string[];
+  /** Folders a commit must touch to be read at all; the others are left out entirely. Empty: every commit is read. */
+  onlyPaths: string[];
+  /** workflows: folders with n8n workflow exports; each commit that changes one gets a summary of what changed. */
+  n8n: { workflows: string[] };
   /** Conventional Commit types that never count as product work (ci, build, test, docs, chore). Empty list: types are ignored. */
   nonProductTypes: string[];
   /** Words the model tends to get wrong, with what the team says instead. Whole words, case kept. */
@@ -240,7 +244,8 @@ export function normalize(raw: unknown, root: string): Config {
 
   const productPaths = strList(r.productPaths, 'productPaths');
   const ignore = strList(r.ignore, 'ignore');
-  const repos = repoList(r, root, productPaths, ignore);
+  const onlyPaths = strList(r.onlyPaths, 'onlyPaths');
+  const repos = repoList(r, root, { productPaths, ignore, onlyPaths });
   return {
     root,
     repo: repos[0]?.repo ?? repoLocation(str(r.repo, 'repo') ?? '.', root, 'repo'),
@@ -271,6 +276,8 @@ export function normalize(raw: unknown, root: string): Config {
     sprint: { days: int(sprint.days, 'sprint.days', 14, 1, 120), branch: str(sprint.branch, 'sprint.branch') ?? null },
     productPaths,
     ignore,
+    onlyPaths,
+    n8n: { workflows: strList(obj(r.n8n ?? {}, 'n8n').workflows, 'n8n.workflows') },
     nonProductTypes: r.nonProductTypes === undefined ? ['ci', 'build', 'test', 'docs', 'chore'] : strList(r.nonProductTypes, 'nonProductTypes').map((t) => t.toLowerCase()),
     replace: strMap(r.replace, 'replace'),
     rules: strList(r.rules, 'rules'),
