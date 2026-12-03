@@ -29,7 +29,7 @@ test('new, removed and untouched workflows, and files that are no workflow', () 
   assert.equal(describeWorkflowChange(null, one), 'New n8n workflow "Lead intake": 1 node, "Form submitted" (Form Trigger).', 'sticky notes are no steps');
   assert.equal(describeWorkflowChange(one, null), 'Removed n8n workflow "Lead intake".');
   const moved = wf('Lead intake', [{ id: 'x', name: 'Form submitted', type: 'n8n-nodes-base.formTrigger', position: [400, 80] }], [], { versionId: 'v9' });
-  assert.equal(describeWorkflowChange(one, moved), 'n8n workflow "Lead intake": only the layout or ids changed.');
+  assert.equal(describeWorkflowChange(one, moved), null, 'nodes moved or ids changed: nothing to tell');
   assert.equal(parseWorkflow(Buffer.from('{"name":"package","version":"1.0.0"}')), null);
   assert.equal(parseWorkflow('not json'), null);
   assert.equal(describeWorkflowChange(null, null), null);
@@ -68,6 +68,26 @@ test('commits get a summary for each workflow file under the folders, after thei
   assert.equal(c!.body, 'n8n workflow "Invoice sync": added "Fetch invoices" (HTTP Request).');
   const capped = await withWorkflowChanges([commit('', ['n8n/invoice.json']), commit('', ['n8n/invoice.json'])], ['n8n/'], files, 1);
   assert.deepEqual(capped.map((x) => x.body === ''), [false, true], 'at most max files are read');
+  assert.equal(isWorkflowPath('n8n/sub/x.JSON', ['n8n/']), true);
+  assert.equal(isWorkflowPath('src/x.json', ['n8n/']), false);
+});
+
+test('a commit that only moved nodes around is left out; one with other changes too keeps them, without the layout', async () => {
+  const flow = n8nWorkflow('Invoice sync', [trigger], []);
+  const moved = n8nWorkflow('Invoice sync', [{ ...trigger, position: [300, 120] }], [], { versionId: 'v2' });
+  const grown = n8nWorkflow('Invoice sync', [trigger, http], []);
+  const after: Record<string, string> = { 'n8n/a.json': moved, 'n8n/b.json': grown, 'n8n/c.json': moved };
+  const files = { show: (_: string, path: string) => (after[path] ? Buffer.from(after[path]) : null), before: () => Buffer.from(flow) };
+  const commit = (subject: string, paths: string[]): Commit => ({ hash: 'abc1234', date: '2026-11-04', subject, body: '', files: paths, product: true });
+  const out = await withWorkflowChanges([commit('layout', ['n8n/a.json', 'n8n/c.json']), commit('mixed', ['n8n/a.json', 'n8n/b.json']), commit('layout and code', ['n8n/a.json', 'src/x.ts'])], ['n8n/'], files);
+  assert.deepEqual(out.map((c) => c.subject), ['mixed', 'layout and code']);
+  assert.equal(out[0]!.body, 'n8n workflow "Invoice sync": added "Fetch invoices" (HTTP Request).');
+  assert.equal(out[1]!.body, '', 'other files changed: the commit stays, as it was');
+  const capped = await withWorkflowChanges([commit('layout', ['n8n/a.json'])], ['n8n/'], files, 0);
+  assert.equal(capped.length, 1, 'a file that was not read leaves the commit in');
+});
+
+test('isWorkflowPath', () => {
   assert.equal(isWorkflowPath('n8n/sub/x.JSON', ['n8n/']), true);
   assert.equal(isWorkflowPath('src/x.json', ['n8n/']), false);
 });

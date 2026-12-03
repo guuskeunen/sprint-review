@@ -99,12 +99,13 @@ export async function readSprint(config: Config, asked: Range, options: SprintOp
   const lists: Commit[][] = [];
   for (const s of sources) {
     // onlyPaths works as productPaths does: a commit whose files aren't known is kept.
-    const commits = (await s.history.commits(s.range, s.productPaths, s.ignore, max, config.nonProductTypes)).filter((c) => touchesProduct(c.files, s.onlyPaths));
+    const read = (await s.history.commits(s.range, s.productPaths, s.ignore, max, config.nonProductTypes)).filter((c) => touchesProduct(c.files, s.onlyPaths));
+    // Before the limit is shared: a commit that only moved workflow nodes is left out, and that is no cut.
+    if (config.n8n.workflows.length && read.length) step(`Reading what changed in the n8n workflows${s.name ? ` of ${s.name}` : ''}`);
+    const commits = await withWorkflowChanges(read, config.n8n.workflows, s.history);
     lists.push(s.name ? commits.map((c) => ({ ...c, repo: s.name! })) : commits);
   }
-  const shared = fairShare(lists, max);
-  if (config.n8n.workflows.length) step('Reading what changed in the n8n workflows');
-  const kept = await Promise.all(shared.map((l, i) => withWorkflowChanges(l, config.n8n.workflows, sources[i]!.history)));
+  const kept = fairShare(lists, max);
   const sourceOf = new Map(kept.flatMap((l, i) => l.map((c) => [c, sources[i]!] as const)));
   const commits = sources.length > 1 ? await uniqueHashes(mergeNewestFirst(kept), (c) => sourceOf.get(c)!.history.fullHash(c.hash)) : kept[0]!;
   const read = lists.reduce((n, l) => n + l.length, 0);

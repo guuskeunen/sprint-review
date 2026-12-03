@@ -91,10 +91,10 @@ test('an n8n-only review: onlyPaths leaves out other work, and each workflow cha
   const dir = n8nRepo();
   const config = normalize({ onlyPaths: ['workflows/'], n8n: { workflows: ['workflows/'] } }, dir);
   const sprint = await readSprint(config, range);
-  assert.deepEqual(sprint.commits.map((c) => c.subject), ['Deleted 1 workflow', 'Updated 1 workflow', 'Updated 2 workflows'], 'the web commit is left out');
-  const [deleted, moved, updated] = sprint.commits.map((c) => c.body);
+  assert.deepEqual(sprint.commits.map((c) => c.subject), ['Deleted 1 workflow', 'Updated 2 workflows'], 'the web commit and the one that only moved nodes are left out');
+  assert.equal(sprint.truncated, false, 'leaving them out is no cut');
+  const [deleted, updated] = sprint.commits.map((c) => c.body);
   assert.equal(deleted, 'Removed n8n workflow "Lead intake".');
-  assert.equal(moved, 'n8n workflow "Invoice sync": only the layout or ids changed.');
   assert.equal(
     updated,
     'n8n workflow "Invoice sync": turned on; added "Notify finance" (Slack); renamed "Every day" to "Every hour"; changed "Every hour" (Schedule Trigger: rule).\n' +

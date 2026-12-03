@@ -4,7 +4,8 @@ import type { Commit } from '../types.ts';
  * n8n workflows kept in git as JSON (n8n's source control, or an export). A commit that changes one
  * says little on its own ("Updated 3 workflows"), and the diff is mostly noise: node positions, ids,
  * version ids. This reads the workflow before and after each commit and writes what changed in
- * words: nodes added, removed, renamed or changed, connections, and whether it was turned on.
+ * words: nodes added, removed, renamed or changed, connections, and whether it was turned on. A
+ * commit that only moved nodes around (or changed ids) has nothing to tell, and is left out.
  *
  * Only names go to the model: the workflow's, its nodes', their types and the names of the settings
  * that changed. Setting values never do, since they can hold URLs, queries or keys.
@@ -44,7 +45,8 @@ const STICKY_NOTE = 'n8n-nodes-base.stickyNote';
 
 /**
  * The commits with a summary of each workflow they changed under one of the folders, added to their
- * description. Commits without a workflow change come back as they were.
+ * description. Commits without a workflow change come back as they were; commits that changed only
+ * workflows, and in them only the layout or ids, are left out.
  */
 export async function withWorkflowChanges(commits: Commit[], folders: string[], files: WorkflowFiles, max = MAX_WORKFLOW_FILES): Promise<Commit[]> {
   if (!folders.length) return commits;
@@ -52,13 +54,16 @@ export async function withWorkflowChanges(commits: Commit[], folders: string[], 
   const out: Commit[] = [];
   for (const c of commits) {
     const lines: string[] = [];
+    let layoutOnly = 0;
     for (const path of c.files) {
       if (!isWorkflowPath(path, folders) || read >= max) continue;
       read++;
-      const [before, after] = await Promise.all([files.before(c.hash, path), files.show(c.hash, path)]);
-      const line = describeWorkflowChange(parseWorkflow(before), parseWorkflow(after));
+      const [before, after] = await Promise.all([Promise.resolve(files.before(c.hash, path)).then(parseWorkflow), Promise.resolve(files.show(c.hash, path)).then(parseWorkflow)]);
+      const line = describeWorkflowChange(before, after);
       if (line) lines.push(line);
+      else if (before && after) layoutOnly++;
     }
+    if (c.files.length > 0 && layoutOnly === c.files.length) continue;
     if (!lines.length) {
       out.push(c);
       continue;
@@ -94,7 +99,7 @@ export function parseWorkflow(bytes: Buffer | string | null): Workflow | null {
   };
 }
 
-/** One line on what changed in a workflow, or null when neither side is one. */
+/** One line on what changed in a workflow; null when neither side is one, or only the layout or ids changed. */
 export function describeWorkflowChange(before: Workflow | null, after: Workflow | null): string | null {
   if (!before && !after) return null;
   if (!before) {
@@ -150,8 +155,7 @@ export function describeWorkflowChange(before: Workflow | null, after: Workflow 
   if (tagsAdded.length) parts.push(`tagged ${list(tagsAdded.map(quote))}`);
   if (tagsRemoved.length) parts.push(`untagged ${list(tagsRemoved.map(quote))}`);
 
-  const head = `n8n workflow ${quote(after.name)}`;
-  return parts.length ? `${head}: ${parts.join('; ')}.` : `${head}: only the layout or ids changed.`;
+  return parts.length ? `n8n workflow ${quote(after.name)}: ${parts.join('; ')}.` : null;
 }
 
 /** Nodes by id, or by name when an export has no ids. */
