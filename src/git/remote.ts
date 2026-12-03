@@ -112,6 +112,11 @@ export class GitHubHistory implements RepoHistory {
     return this.api.bytes(`/contents/${encodePath(path)}?ref=${encodeURIComponent(revision)}`);
   }
 
+  async before(revision: string, path: string): Promise<Buffer | null> {
+    const parent = (await this.detail(this.full.get(revision) ?? revision))?.parents?.[0]?.sha;
+    return parent ? this.show(parent, path) : null;
+  }
+
   async milestones(end: string | null, file: string | null): Promise<Milestone[]> {
     if (!end || !file) return [];
     const text = (await this.show(end, file))?.toString('utf8');

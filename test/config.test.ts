@@ -29,11 +29,11 @@ test('repo is a folder or a GitHub URL; repos lists several, each falling back t
   assert.equal(normalize({ repo: 'https://github.com/acme/spoke.git' }, root).repo, 'https://github.com/acme/spoke');
   assert.throws(() => normalize({ repo: 'https://gitlab.com/acme/spoke' }, root), /repo must be a folder or a GitHub URL.*clone the repository/);
 
-  const c = normalize({ productPaths: ['src/'], ignore: ['^wip'], repos: [{ repo: '../backend', name: 'Backend', productPaths: ['api/'] }, { repo: 'https://github.com/acme/web' }, '../mobile'] }, join(root, 'app'));
+  const c = normalize({ productPaths: ['src/'], ignore: ['^wip'], onlyPaths: ['n8n/'], repos: [{ repo: '../backend', name: 'Backend', productPaths: ['api/'], onlyPaths: [] }, { repo: 'https://github.com/acme/web' }, '../mobile'] }, join(root, 'app'));
   assert.deepEqual(c.repos, [
-    { repo: join(root, 'backend'), name: 'Backend', productPaths: ['api/'], ignore: ['^wip'] },
-    { repo: 'https://github.com/acme/web', name: 'web', productPaths: ['src/'], ignore: ['^wip'] },
-    { repo: join(root, 'mobile'), name: 'mobile', productPaths: ['src/'], ignore: ['^wip'] },
+    { repo: join(root, 'backend'), name: 'Backend', productPaths: ['api/'], ignore: ['^wip'], onlyPaths: [] },
+    { repo: 'https://github.com/acme/web', name: 'web', productPaths: ['src/'], ignore: ['^wip'], onlyPaths: ['n8n/'] },
+    { repo: join(root, 'mobile'), name: 'mobile', productPaths: ['src/'], ignore: ['^wip'], onlyPaths: ['n8n/'] },
   ]);
   assert.equal(c.repo, join(root, 'backend'), 'repo is the first of them');
   assert.throws(() => normalize({ repo: '.', repos: ['../a'] }, root), (e: Error) => e instanceof ConfigError && /repo or repos, not both/.test(e.message));
@@ -52,4 +52,13 @@ test('the changelog is looked for by its usual names, one file can be set, false
   assert.equal(normalize({ github: { releases: true, pullRequests: false } }, '/tmp').github.releases, 'on');
   assert.throws(() => normalize({ github: { releases: 'sometimes' } }, '/tmp'), /github\.releases must be auto, true or false/);
   assert.throws(() => normalize({ changelog: 5 }, '/tmp'), /changelog/);
+});
+
+test('onlyPaths and n8n.workflows are empty unless set', async () => {
+  const { normalize } = await import('../src/config.ts');
+  const root = mkdtempSync(join(tmpdir(), 'sprint-review-n8n-config-'));
+  assert.deepEqual([normalize({}, root).onlyPaths, normalize({}, root).n8n], [[], { workflows: [] }]);
+  const c = normalize({ onlyPaths: ['workflows/'], n8n: { workflows: ['workflows/'] } }, root);
+  assert.deepEqual([c.onlyPaths, c.n8n.workflows], [['workflows/'], ['workflows/']]);
+  assert.throws(() => normalize({ n8n: ['workflows/'] }, root), /n8n/);
 });

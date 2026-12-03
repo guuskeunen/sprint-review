@@ -180,6 +180,7 @@ test('clear messages, before any model call, for an empty repository, an unknown
   git('git', ['add', '-A'], { cwd: docsOnly });
   git('git', ['commit', '-q', '-m', 'docs: readme'], { cwd: docsOnly, env });
   await assert.rejects(generate(normalize({ productPaths: ['src/'] }, docsOnly), { model, range }), /None of the 1 commit.*src\//);
+  await assert.rejects(generate(normalize({ onlyPaths: ['workflows/'] }, docsOnly), { model, range }), /No commits found .* that touch workflows\/ \(onlyPaths\)/);
   assert.equal(model.requests.length, 0, 'no model call was paid for');
 });
 

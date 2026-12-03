@@ -10,9 +10,10 @@ export interface RepoConfig {
   repo: string;
   /** What the commit log calls it: [Backend]. Default: the folder's or the repository's name. */
   name: string;
-  /** Its own productPaths and ignore; the top-level ones when not set. */
+  /** Its own productPaths, ignore and onlyPaths; the top-level ones when not set. */
   productPaths: string[];
   ignore: string[];
+  onlyPaths: string[];
 }
 
 /** Pull request text and releases from the GitHub API, and the repository they come from. */
@@ -30,8 +31,8 @@ export function repoLocation(value: string, root: string, at: string): string {
   return resolve(root, value);
 }
 
-/** repos: a list of { repo, name, productPaths, ignore }, used instead of repo. */
-export function repoList(r: Record<string, unknown>, root: string, productPaths: string[], ignore: string[]): RepoConfig[] {
+/** repos: a list of { repo, name, productPaths, ignore, onlyPaths }, used instead of repo. */
+export function repoList(r: Record<string, unknown>, root: string, defaults: Pick<RepoConfig, 'productPaths' | 'ignore' | 'onlyPaths'>): RepoConfig[] {
   if (r.repos === undefined || r.repos === null) return [];
   if (r.repo !== undefined && r.repo !== null) throw new ConfigError('Set repo or repos, not both: with several repositories, list each one under repos.');
   if (!Array.isArray(r.repos) || r.repos.length === 0) throw new ConfigError('repos must be a list of repositories, such as - repo: ../backend');
@@ -44,8 +45,9 @@ export function repoList(r: Record<string, unknown>, root: string, productPaths:
     return {
       repo,
       name: str(e.name, `${at}.name`) ?? basename(repo),
-      productPaths: e.productPaths === undefined ? productPaths : strList(e.productPaths, `${at}.productPaths`),
-      ignore: e.ignore === undefined ? ignore : strList(e.ignore, `${at}.ignore`),
+      productPaths: e.productPaths === undefined ? defaults.productPaths : strList(e.productPaths, `${at}.productPaths`),
+      ignore: e.ignore === undefined ? defaults.ignore : strList(e.ignore, `${at}.ignore`),
+      onlyPaths: e.onlyPaths === undefined ? defaults.onlyPaths : strList(e.onlyPaths, `${at}.onlyPaths`),
     };
   });
   const names = list.map((x) => x.name.toLowerCase());

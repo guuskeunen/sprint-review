@@ -1,6 +1,7 @@
 import type { Config } from '../config.ts';
 import type { Commit } from '../types.ts';
-import { GitError, History, type Range, type RepoHistory } from '../git/history.ts';
+import { GitError, History, touchesProduct, type Range, type RepoHistory } from '../git/history.ts';
+import { withWorkflowChanges } from '../git/n8n.ts';
 import { openHistory } from '../git/remote.ts';
 import { githubRepo, githubToken, wantsGithub, withPullRequests } from '../git/github.ts';
 import { withIssues } from '../issues/issues.ts';
@@ -13,6 +14,7 @@ export interface Source {
   range: Range;
   productPaths: string[];
   ignore: string[];
+  onlyPaths: string[];
 }
 
 /** The commits of a sprint, from one repository or several. */
@@ -63,12 +65,12 @@ export function missedWork(range: Range, config: Config, history: History): stri
 
 /** The repositories a config reads: repo alone, or each of repos with its own name and settings. */
 export function sourcesOf(config: Config, asked: Range, options: SprintOptions = {}): Source[] {
-  const list = config.repos.length ? config.repos : [{ repo: config.repo, name: null, productPaths: config.productPaths, ignore: config.ignore }];
+  const list = config.repos.length ? config.repos : [{ repo: config.repo, name: null, productPaths: config.productPaths, ignore: config.ignore, onlyPaths: config.onlyPaths }];
   if (list.length > 1 && asked.kind === 'refs') throw new GitError('A range of tags (--from, --to) works on one repository: tags differ per repository. With repos, review a range of dates.');
   return list.map((r) => {
     const history = openHistory(r.repo, options.token ?? null, options.fetch);
     const range = history instanceof History ? onBranch(asked, config, history) : remoteBranch(asked, config);
-    return { name: list.length > 1 ? r.name : null, history, range, productPaths: r.productPaths, ignore: r.ignore };
+    return { name: list.length > 1 ? r.name : null, history, range, productPaths: r.productPaths, ignore: r.ignore, onlyPaths: r.onlyPaths };
   });
 }
 
@@ -96,7 +98,11 @@ export async function readSprint(config: Config, asked: Range, options: SprintOp
   step(sources.some((s) => s.history.remote) ? 'Reading the git history through the GitHub API' : 'Reading the git history');
   const lists: Commit[][] = [];
   for (const s of sources) {
-    const commits = await s.history.commits(s.range, s.productPaths, s.ignore, max, config.nonProductTypes);
+    // onlyPaths works as productPaths does: a commit whose files aren't known is kept.
+    const read = (await s.history.commits(s.range, s.productPaths, s.ignore, max, config.nonProductTypes)).filter((c) => touchesProduct(c.files, s.onlyPaths));
+    // Before the limit is shared: a commit that only moved workflow nodes is left out, and that is no cut.
+    if (config.n8n.workflows.length && read.length) step(`Reading what changed in the n8n workflows${s.name ? ` of ${s.name}` : ''}`);
+    const commits = await withWorkflowChanges(read, config.n8n.workflows, s.history);
     lists.push(s.name ? commits.map((c) => ({ ...c, repo: s.name! })) : commits);
   }
   const kept = fairShare(lists, max);

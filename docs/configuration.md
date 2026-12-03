@@ -114,6 +114,7 @@ repos:
 | `name` | the folder's or the repository's name | What the AI sees before each commit of this repository: `[Backend] feat: stock per branch`. Each name must be different. |
 | `productPaths` | the top-level `productPaths` | This repository's product folders. |
 | `ignore` | the top-level `ignore` | This repository's ignore patterns. |
+| `onlyPaths` | the top-level `onlyPaths` | This repository's [`onlyPaths`](#onlypaths). |
 
 The commits of all repositories are merged, newest first. [`limits.commits`](#limits) is shared fairly: each repository gets an equal part, and what one doesn't need goes to the others. Pull requests are read per repository: from its GitHub URL, else its `origin` remote (`github.repo` and `GITHUB_REPOSITORY` apply to the first repository only). The roadmap, the feedback file, the changelog, GitHub releases and screenshots in git come from the **first** repository. A range of tags (`--from`, `--to`) works on one repository only, since tags differ per repository; with `repos`, review a range of dates. With a single repository, the commit log the AI reads has no names in it, exactly as before.
 
@@ -186,6 +187,34 @@ Folders (path prefixes) that hold product code. A commit that only touches files
 ```yaml
 productPaths: [apps/web/src/, apps/api/app/, packages/ui/]
 ```
+
+### `onlyPaths`
+Folders (path prefixes) a commit must touch to be read at all. Commits that touch none of them are left out entirely, as with `ignore`. Use it for a review of one part of a repository, such as only its [n8n workflows](#n8n). Default: empty, meaning every commit is read. Unlike `productPaths`, which still lists other work under the hood, `onlyPaths` leaves it out of the deck.
+
+```yaml
+onlyPaths: [workflows/]
+```
+
+### `n8n`
+[n8n](https://n8n.io) workflows kept in git as JSON, by n8n's source control or an export of your own. Commits from n8n's source control say little ("Updated 3 workflows"), and the AI never sees diffs. With `workflows` set, sprint-review compares each workflow JSON a commit changes under those folders with the version before, and adds what changed to the commit's description: nodes added, removed, renamed, changed or turned off, connections between nodes, the workflow turned on or off, settings and tags. For example:
+
+> n8n workflow "Invoice sync": turned on; added "Notify finance" (Slack); renamed "Every day" to "Every hour"; changed "Every hour" (Schedule Trigger: rule).
+
+Only names go to the AI: the workflow's, its nodes' and their types, and the **names** of settings that changed (`rule`, `url`), never their values, since those can hold URLs, queries or keys. Node positions and ids are ignored: a commit that changed only those in its workflows has nothing to tell and is left out. At most 200 workflow files are read per repository; through the GitHub API, each costs two requests.
+
+For a review of only your n8n work, combine it with `onlyPaths`:
+
+```yaml
+onlyPaths: [workflows/]
+n8n:
+  workflows: [workflows/]
+```
+
+| Key | Default | Description |
+|---|---|---|
+| `workflows` | none | Folders with workflow `.json` files, one workflow per file. JSON files there that are no n8n workflow are skipped. |
+
+How to get your workflows into git, and tips for a better deck: [a sprint review of your n8n workflows](guides/n8n-workflows.md).
 
 ### `ignore`
 Regular expressions, matched case-insensitively against commit subjects. Matching commits are left out entirely, as if they never happened. Default none.

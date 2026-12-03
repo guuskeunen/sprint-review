@@ -179,6 +179,8 @@ curl -X POST localhost:8080/reviews -H "Authorization: Bearer $SPRINT_REVIEW_TOK
 
 The answer is the review as JSON, with links to the deck, the summary and the PowerPoint. An n8n workflow that posts the review to Slack every other Friday is in [`examples/`](examples/n8n-sprint-review.json). → **[Running it as a web service](https://github.com/guuskeunen/sprint-review/blob/main/docs/server.md)**
 
+Building in n8n instead of code? With your workflows in git, the review can be about them: each commit gets a line on which nodes were added, changed or connected, even when its message is just "Updated 3 workflows". → **[A sprint review of your n8n workflows](https://github.com/guuskeunen/sprint-review/blob/main/docs/guides/n8n-workflows.md)**
+
 ## Configuration at a glance
 
 ```yaml
@@ -214,7 +216,7 @@ screenshots:
 - [How it works](https://github.com/guuskeunen/sprint-review/blob/main/docs/how-it-works.md): the pipeline and every check
 - [Using it as a library](https://github.com/guuskeunen/sprint-review/blob/main/docs/library.md): the Node API
 - [Troubleshooting](https://github.com/guuskeunen/sprint-review/blob/main/docs/troubleshooting.md) and [FAQ](https://github.com/guuskeunen/sprint-review/blob/main/docs/faq.md)
-- Guides: [How to run a sprint review](https://github.com/guuskeunen/sprint-review/blob/main/docs/guides/how-to-run-a-sprint-review.md) · [Sprint review template](https://github.com/guuskeunen/sprint-review/blob/main/docs/guides/sprint-review-template.md)
+- Guides: [How to run a sprint review](https://github.com/guuskeunen/sprint-review/blob/main/docs/guides/how-to-run-a-sprint-review.md) · [Sprint review template](https://github.com/guuskeunen/sprint-review/blob/main/docs/guides/sprint-review-template.md) · [n8n workflows](https://github.com/guuskeunen/sprint-review/blob/main/docs/guides/n8n-workflows.md)
 
 ## Privacy and cost
 

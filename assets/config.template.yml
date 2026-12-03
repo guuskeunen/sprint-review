@@ -36,6 +36,17 @@ productPaths:
   # - src/
   # - app/
 
+# Folders a commit must touch to be read at all; other commits are left out. Leave empty to read
+# every commit. For a review of only your n8n workflows, set it to their folder.
+# onlyPaths:
+#   - workflows/
+
+# n8n workflows kept in git as JSON: each commit that changes one gets a summary of what changed
+# (nodes added, removed or changed, connections). Only names go to the AI, never setting values.
+# n8n:
+#   workflows:
+#     - workflows/
+
 # Commits whose subject matches one of these patterns are skipped entirely.
 ignore:
   - "^chore\\(release\\)"
