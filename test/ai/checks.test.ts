@@ -18,6 +18,13 @@ test('clean strips ticket numbers, PR numbers and hashes', () => {
   assert.equal(clean('Fixed in abc1234f the overview', 10), 'Fixed in the overview');
 });
 
+test('clean keeps standard names that look like ticket keys', () => {
+  assert.equal(clean('Exports now use UTF-8 so accents survive', 20), 'Exports now use UTF-8 so accents survive');
+  assert.equal(clean('Files are checked with SHA-256 (ENG-12)', 20), 'Files are checked with SHA-256');
+  assert.equal(clean('Dates follow ISO-8601, e-invoices follow EN-16931', 20), 'Dates follow ISO-8601, e-invoices follow EN-16931');
+  assert.equal(clean('Faster list (PROJ-1234, PR-12)', 20), 'Faster list');
+});
+
 test('clean rejects exclamation marks, emoji and long text', () => {
   assert.equal(clean('Great news!', 10), null);
   assert.equal(clean('Ship it 🚀', 10), null);

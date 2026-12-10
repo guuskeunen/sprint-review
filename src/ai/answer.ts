@@ -1,6 +1,7 @@
 import { audienceGroups, DENSITY, type Config } from '../config.ts';
 import { HOOD_KINDS, type AudienceGroup, type Check, type Commit, type HoodItem, type HoodKind, type WrittenReview, type WrittenTheme } from '../types.ts';
 import { isIcon, VALUE_KEYS } from '../deck/icons.ts';
+import { NOT_KEYS } from '../issues/issues.ts';
 import { NO_SCREEN } from './prompt.ts';
 
 /*
@@ -216,7 +217,9 @@ function optional(value: unknown, maxWords: number, checks: Check[], replace: Re
 }
 
 // A reference is #12, ABC-81 or a hash (seven or more hex characters with a digit and a letter).
-const REF = String.raw`(?:#\d+|\b[A-Z][A-Z0-9]+-\d+\b|\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b)`;
+// A standard's name (UTF-8, SHA-256, ISO-8601) is not a key and stays; PR-12 is a pull request and goes.
+const STANDARDS = [...NOT_KEYS].filter((k) => k !== 'PR').join('|');
+const REF = String.raw`(?:#\d+|\b(?!(?:${STANDARDS})-)[A-Z][A-Z0-9]+-\d+\b|\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b)`;
 const REFS = new RegExp(String.raw`\s*\(?\s*${REF}(?:\s*[,/]\s*${REF})*\s*\)?`, 'g');
 
 /**

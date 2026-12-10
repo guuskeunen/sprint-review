@@ -12,8 +12,8 @@ interface Mention {
   ref: string;
 }
 
-/** Words that look like a key and never are one: UTF-8, ISO-8601, SHA-256. Only used when no prefixes are set. */
-const NOT_KEYS = new Set(['UTF', 'ISO', 'SHA', 'RFC', 'CVE', 'GPT', 'HTTP', 'TLS', 'SSL', 'AES', 'RSA', 'WCAG', 'ES', 'MD', 'IE', 'PR', 'COVID']);
+/** Words that look like a key and never are one: UTF-8, ISO-8601, SHA-256. Only used when no prefixes are set, and by the text check in src/ai/answer.ts. */
+export const NOT_KEYS = new Set(['UTF', 'ISO', 'SHA', 'RFC', 'CVE', 'GPT', 'HTTP', 'TLS', 'SSL', 'AES', 'RSA', 'WCAG', 'ES', 'EN', 'MD', 'IE', 'PR', 'COVID']);
 const KEY = /\b([A-Z][A-Z0-9]{1,9})-(\d{1,6})\b/g;
 
 /** Linear and Jira keys in a text: ENG-123. With prefixes, only keys that start with one of them. */

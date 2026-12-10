@@ -86,7 +86,7 @@ Every line the writer returned goes through code:
 | Points ≤ 16 words, effects and captions ≤ 16, notes ≤ 70, titles ≤ 4 | Otherwise **dropped**. |
 | A business result with a size ("churn by half", "revenue up 20%") in any line on a slide, also shipped included, after any rewrite | **Dropped**: nothing in a sprint measures it. |
 | No `!`, no emoji | Otherwise **dropped**. |
-| Ticket numbers (`#42`, `ABC-81`) and hashes | **Removed** from the text. |
+| Ticket numbers (`#42`, `ABC-81`) and hashes | **Removed** from the text. Standard names that look like one (`UTF-8`, `SHA-256`, `ISO-8601`) stay. |
 | Long dashes | Become a comma. |
 | Your `replace` words | **Applied**, keeping the capital. |
 | At most `limits.themes` themes, 2 to 4 points per theme (`deck.density`), `limits.alsoShipped` lines of also shipped, 5 under the hood, 3 questions | The rest is **dropped**. |
