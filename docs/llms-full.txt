@@ -745,7 +745,7 @@ Per issue the writer gets the title, the description cut at 600 characters, up t
 ### `roadmap`
 A Markdown file in the repository, read as it was at the end of the sprint. Default `ROADMAP.md`. Set `false` to skip it. No file: no roadmap slide. Two ways to write it:
 
-- **A checklist:** every line `- [x] text` is a reached milestone, `- [ ] text` an open one. The slide shows how many are reached and marks the next one, and the next review shows whether what was next got done (*Last sprint*).
+- **A checklist:** every line `- [x] text` is a reached milestone, `- [ ] text` an open one. The slide shows how many are reached and marks the next one, and the next review shows how far what was next got: done, in progress with the themes that moved it, or not yet (*Last sprint*).
 - **`## Now` and `## Next` sections**, as many teams keep a roadmap. Only the lead of each top-level item counts (its bold opening, or its first sentence); other sections such as tech debt or ideas are left out. The AI picks up to three per section that your audience would notice and rewords them for it; each line must point at a real item of the file, or it is dropped. The slide shows Now and Next side by side, without a percentage.
 
 ```yaml
@@ -1479,7 +1479,7 @@ The deck follows rules from presentation research: Apple's keynotes and Human In
 
 1. **Cover**: the product's name, "Sprint review" and the period (the date isn't repeated in the title), the sprint goal when `goal` is set, and the sprint's strongest screenshot running off the right edge.
 2. **The sprint headline**: what the sprint as a whole changed for a user, in at most ten plain words (never one commit standing in for a sprint of several themes, never a list of the themes, never how it works), and a row with the theme names. A sprint goal is set before the sprint and can't be read from git, so the headline describes what was done.
-3. **Last sprint**: what the previous review showed as next on the roadmap, and whether it is done now. Only when there is a previous review in the output folder and a roadmap; the audience checks promises before hearing new ones (GitLab publishes its kickoff and retrospective as a pair for the same reason).
+3. **Last sprint**: what the previous review showed as next on the roadmap, and how far each got: done, in progress (with the themes of this sprint that moved it) or not yet. A milestone usually takes several sprints, so the slide shows progress, not a score. Only when there is a previous review in the output folder and a roadmap, and only when something on it is done or in progress, so the deck never opens with nothing done; the audience checks promises before hearing new ones (GitLab publishes its kickoff and retrospective as a pair for the same reason).
 4. **You asked**: requests from `FEEDBACK.md` that this sprint answered, each with what was done, backed by a commit.
 5. **Theme slides**: the biggest themes, one slide each. `deck.density` sets how many: 2, 3 or 4.
 6. **More changes**: the remaining themes as cards, one message each, across the slide's width. Their points go into the speaker notes.

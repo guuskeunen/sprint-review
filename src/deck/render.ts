@@ -149,9 +149,15 @@ export function renderDeck(review: Review, options: RenderOptions = {}): string 
       case 'lastTime': {
         const said = review.lastTime!;
         const done = said.items.filter((m) => m.done).length;
+        // Done, in progress with the themes that moved it, or not yet: a milestone takes several sprints.
+        const item = (m: (typeof said.items)[number], i: number) => {
+          const state = m.done ? 'done' : m.moved?.length ? 'moved' : '';
+          const tag = m.done ? t.statusDone : m.moved?.length ? t.statusMoved : t.statusOpen;
+          return `\n    <li class="rise${state ? ` ${state}` : ''}"${rise(i + 2)}><span class="tag">${esc(tag)}</span><span>${esc(m.text)}</span>${m.moved?.length ? `<small>${esc(m.moved.join(' · '))}</small>` : ''}</li>`;
+        };
         return `<section class="slide" data-ref="lastTime">
   ${head(esc(t.lastTimeLabel), fill(t.lastTimeTitle, { n: done, total: said.items.length }))}
-  <ul class="promises">${said.items.map((m, i) => `\n    <li class="rise ${m.done ? 'done' : ''}"${rise(i + 2)}><span class="tag">${esc(m.done ? t.statusDone : t.statusOpen)}</span><span>${esc(m.text)}</span></li>`).join('')}
+  <ul class="promises">${said.items.map(item).join('')}
   </ul>
 </section>`;
       }

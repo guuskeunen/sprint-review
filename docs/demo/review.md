@@ -11,8 +11,8 @@ _November 3 to November 16, 2026 · Northside Cycles_
 
 ## Last sprint
 
-- [x] One customer page for online store, register and workshop
-- [x] Read repair tickets from a photo
+- [x] One customer page for online store, register and workshop (Customer page)
+- [x] Read repair tickets from a photo (Repair tickets)
 - [ ] Text message when the bike is ready
 
 ## Customer page

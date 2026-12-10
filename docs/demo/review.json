@@ -252,11 +252,17 @@
     "items": [
       {
         "text": "One customer page for online store, register and workshop",
-        "done": true
+        "done": true,
+        "moved": [
+          "Customer page"
+        ]
       },
       {
         "text": "Read repair tickets from a photo",
-        "done": true
+        "done": true,
+        "moved": [
+          "Repair tickets"
+        ]
       },
       {
         "text": "Text message when the bike is ready",

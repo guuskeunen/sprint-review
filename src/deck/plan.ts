@@ -46,7 +46,7 @@ export function planDeck(review: Review, deck: DeckConfig = defaultDeck()): Plan
   const plan: PlannedSlide[] = [{ kind: 'cover' }];
   if (on.headline && review.headline) plan.push({ kind: 'headline' });
   // What we said last time comes first: the audience checks promises before hearing new ones.
-  if (on.lastTime && review.lastTime?.items.length) plan.push({ kind: 'lastTime' });
+  if (on.lastTime && lastTimeShown(review)) plan.push({ kind: 'lastTime' });
   // You asked, we did: the strongest proof the work mattered, before the themes.
   if (on.answered && review.answered?.length) plan.push({ kind: 'answered' });
   const usage = on.usage && numbers(review).length ? [{ kind: 'usage' } as const] : [];
@@ -140,6 +140,14 @@ function window(milestones: Milestone[]): Milestone[] {
   const at = next === -1 ? milestones.length : next;
   const start = Math.max(0, Math.min(at - 3, milestones.length - MAX_MILESTONES));
   return milestones.slice(start, start + MAX_MILESTONES);
+}
+
+/**
+ * Whether "last sprint we said" is worth a slide: only when something on it is done or moved. A
+ * milestone takes several sprints, and a list with nothing done reads as "the team did nothing".
+ */
+export function lastTimeShown(review: Review): boolean {
+  return !!review.lastTime?.items.some((m) => m.done || m.moved?.length);
 }
 
 /**
