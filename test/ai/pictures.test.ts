@@ -143,3 +143,22 @@ test('a picture that fits gets where its change is, on the whole picture also fo
   const none = await checkPicks(scripted(() => ({ fits: true, why: '', area: { x: 0, y: 0, w: 0, h: 0 } })), config, [theme('Planner', 'Planner (desktop)')], () => ({ name: 'Planner', png: long }));
   assert.equal(none.themes[0]!.screenArea, undefined, 'an empty box is no area');
 });
+
+test('the comparison names one change and where it is: the slide frames that one, and placeholder text alone is no change', async () => {
+  const model = scripted((r) => (r.messages[0]!.includes('"Candidate"') ? { visible: true, what: 'The Bullhorn card is now called Communication.', area: { x: 0.003, y: 0.893, w: 0.644, h: 0.107 } } : { visible: true, what: 'A wide new table.', area: { x: 0, y: 0, w: 1, h: 0.9 } }));
+  const before = await png(400, 300);
+  const after = await png(400, 300);
+  const seen = await describeChanges(model, config, [{ name: 'Candidate', before, after }, { name: 'Wide', before, after }]);
+  assert.deepEqual(seen.areas, { Candidate: { x: 0.003, y: 0.893, w: 0.644, h: 0.107 } }, 'a box that covers most of the picture points at nothing');
+  const schema = JSON.stringify(model.requests[0]!.tool.input_schema);
+  assert.match(schema, /placeholder/i);
+  assert.match(schema, /empty/i);
+  assert.match(model.requests[0]!.messages.join('\n'), /one change/i, 'the most important change, not all of them');
+});
+
+test('a picture that shows the right screen but only empty states or placeholders does not fit its slide', async () => {
+  const model = scripted(() => ({ fits: true, why: '', area: { x: 0, y: 0, w: 1, h: 1 } }));
+  const picture = await png(40, 30);
+  await checkPicks(model, config, [theme('Planner', 'Planner (desktop)')], () => ({ name: 'Planner', png: picture }));
+  assert.match(JSON.stringify(model.requests[0]!.tool.input_schema), /empty states?, placeholders/i);
+});

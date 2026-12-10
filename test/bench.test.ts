@@ -78,6 +78,14 @@ test('the picture benchmark scores fits, changes and descriptions, and zero when
   assert.equal(scorePictures(c, descriptions, right, fits, c.fits.map(() => ({ x: 0.6, y: 0.6, w: 0.3, h: 0.3 })), marked).closeUps.wrong.length, c.fits.filter((f) => f.closeUp).length);
   assert.equal(scorePictures(c, descriptions, right, fits, [], marked).total, 100);
   assert.ok(covers({ x: 0, y: 0, w: 1, h: 1 }, change));
+  // A before-and-after frame: on the marked change counts, beside it is a wrong change, no frame is fine.
+  const pairMarks = c.changes.map(() => change);
+  const name = (i: number) => `${c.screens[c.changes[i]!.after]!.name} #${i}`;
+  const visible = c.changes.flatMap((p, i) => (p.visible ? [i] : []));
+  const framed = (box: { x: number; y: number; w: number; h: number }) => scorePictures(c, descriptions, { ...right, areas: Object.fromEntries(visible.map((i) => [name(i), box])) }, fits, [], [], pairMarks);
+  assert.equal(framed({ x: 0.05, y: 0.05, w: 0.4, h: 0.3 }).changes.wrong.length, 0);
+  assert.equal(framed({ x: 0.6, y: 0.6, w: 0.3, h: 0.3 }).changes.wrong.length, visible.length);
+  assert.match(framed({ x: 0.6, y: 0.6, w: 0.3, h: 0.3 }).changes.wrong[0]!, /the frame misses the change/);
 });
 
 test('the baseline gets the sprint as plain git log text, with a paragraph about the product', () => {

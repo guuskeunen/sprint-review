@@ -283,7 +283,9 @@ async function compareScreens(model: ModelClient, config: Config, changed: Chang
   step(`Comparing ${pairs.length} before and after picture${pairs.length === 1 ? '' : 's'}`);
   const seen = await describeChanges(model, config, pairs, look);
   const dropped = seen.unchanged.map((name) => ({ kind: 'dropped' as const, text: `Before and after: ${name}`, reason: 'The pictures differ only in their data: a viewer sees no change on this screen.' }));
-  return { shown: changed.filter((c) => !seen.unchanged.includes(c.name)), changes: seen.changes, checks: [...dropped, ...seen.checks] };
+  // The frame goes where the model found the change it described (the caption's), not on the first pixels that differ.
+  const shown = changed.filter((c) => !seen.unchanged.includes(c.name)).map((c) => (seen.areas[c.name] ? { ...c, focus: seen.areas[c.name] } : c));
+  return { shown, changes: seen.changes, checks: [...dropped, ...seen.checks] };
 }
 
 function pictureFor(shot: { key: string; device: 'desktop' | 'phone' } | undefined, shots: Screens): Picture | null {

@@ -610,8 +610,8 @@ So the gap is now the writer itself: with the same model and the same evidence, 
 
 | Part | Points |
 |---|---|
-| Each picture kept on the slide it fits and dropped from the slides it only sounds close to (a list of repairs on "Tickets from a photo") | 40 |
-| A real change told from other data (the same list with other rows is no change) | 30 |
+| Each picture kept on the slide it fits and dropped from the slides it only sounds close to (a list of repairs on "Tickets from a photo", or ratings that all say "Not rated yet" on a slide about ratings) | 40 |
+| A real change told from other data (the same list with other rows, or only another placeholder and empty-state text, is no change); when the model frames a change, the frame covers the part marked `data-change` | 30 |
 | Descriptions that name the screen | 15 |
 | Close-ups on the change: the box the model gives covers at least half of the part marked `data-change` (no box is fine: the slide shows the whole picture) | 15 |
 

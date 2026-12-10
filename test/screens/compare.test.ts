@@ -62,3 +62,15 @@ test('a phone shows one phone screen around the change, with the frame on it', a
   assert.ok(Math.abs(cmp.focus.y - (211 - 14) / 844) < 0.02, `framed ${JSON.stringify(cmp.focus)}`);
   assert.ok(cmp.focus.w < 1 && cmp.focus.h < 0.2, `framed ${JSON.stringify(cmp.focus)}`);
 });
+
+test('a change that runs past the bottom of the crop is shown whole: the crop grows down to its end', async () => {
+  const before = await page(1440, 1600, []);
+  // The first change sets the crop (560 rows from just above it); the second starts inside it and ends below it.
+  const after = await page(1440, 1600, [{ x: 200, y: 100, w: 500, h: 120 }, { x: 200, y: 600, w: 900, h: 160 }]);
+  const cmp = await compareScreens(before, after, 'desktop', { left: 0, top: 0 });
+  const sharp = (await import('sharp')).default;
+  const shown = await sharp(cmp!.after).metadata();
+  const top = 100 - 28;
+  assert.ok(top + shown.height! >= 760, `the crop ends at ${top + shown.height!}, the change at 760`);
+  assert.ok(shown.height! <= 560 + 280, 'never more than half again as tall');
+});

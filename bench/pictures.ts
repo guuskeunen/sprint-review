@@ -75,7 +75,8 @@ export async function runPictureCase(c: PictureCase, model: ModelClient, render:
     const checked = await checkPicks(model, config, themes, (label) => picture(c.fits[Number(label)]!.screen));
     const failed = [...notDescribed, ...seen.checks, ...checked.checks].filter((x) => x.kind === 'warning').map((x) => x.reason);
     const changes = c.fits.map((f) => rendered[f.screen]!.change);
-    return { ...scorePictures(c, descriptions, seen, checked.themes.map((t) => t.screen !== null), checked.themes.map((t) => t.screenArea ?? null), changes), failed };
+    const changeMarks = c.changes.map((p) => rendered[p.after]!.change);
+    return { ...scorePictures(c, descriptions, seen, checked.themes.map((t) => t.screen !== null), checked.themes.map((t) => t.screenArea ?? null), changes, changeMarks), failed };
   } catch (e) {
     if (isFatal(e)) throw e;
     const none = { right: 0, total: 0, wrong: [] };
@@ -91,13 +92,19 @@ export function covers(box: Focus | null, change: Focus | null): boolean {
   return w * h >= 0.5 * change.w * change.h;
 }
 
-/** Scores what the model said against what the case expects. `kept`, `areas` and `marked` are per fit, in order. */
-export function scorePictures(c: PictureCase, descriptions: Record<string, string>, seen: { changes: Record<string, string>; unchanged: string[] }, kept: boolean[], areas: (Focus | null)[] = [], marked: (Focus | null)[] = []): PictureScore {
+/**
+ * Scores what the model said against what the case expects. `kept`, `areas` and `marked` are per fit, in order;
+ * `changeMarks` per change pair: where its after picture's data-change element is, for the box the slide frames.
+ */
+export function scorePictures(c: PictureCase, descriptions: Record<string, string>, seen: { changes: Record<string, string>; unchanged: string[]; areas?: Record<string, Focus> }, kept: boolean[], areas: (Focus | null)[] = [], marked: (Focus | null)[] = [], changeMarks: (Focus | null)[] = []): PictureScore {
   const fitsWrong = c.fits.flatMap((f, i) => (kept[i] === f.fits ? [] : [`${c.screens[f.screen]!.name} on ${f.slide.title}: ${kept[i] ? 'kept' : 'dropped'}`]));
   const changesWrong = c.changes.flatMap((p, i) => {
     const name = `${c.screens[p.after]!.name} #${i}`;
     const said = seen.changes[name] ? true : seen.unchanged.includes(name) ? false : null;
-    return said === p.visible ? [] : [`${c.screens[p.after]!.name}: ${said === null ? 'not compared' : said ? 'called a change' : 'called no change'}`];
+    if (said !== p.visible) return [`${c.screens[p.after]!.name}: ${said === null ? 'not compared' : said ? 'called a change' : 'called no change'}`];
+    // No box is fine (the slide keeps the frame the pixels give); a box beside the marked change frames the wrong part.
+    const box = seen.areas?.[name];
+    return box && changeMarks[i] && !covers(box, changeMarks[i]!) ? [`${c.screens[p.after]!.name}: the frame misses the change`] : [];
   });
   const expected = Object.entries(c.screens).filter(([, s]) => s.expect);
   const descWrong = expected.flatMap(([k, s]) => (s.expect!.some((w) => (descriptions[k] ?? '').toLowerCase().includes(w)) ? [] : [`${s.name}: ${descriptions[k] ?? 'no description'}`]));

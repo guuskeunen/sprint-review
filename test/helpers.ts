@@ -145,6 +145,7 @@ interface FakeOptions {
   misfit?: string;
   unchanged?: string;
   area?: { theme: string; box: { x: number; y: number; w: number; h: number } };
+  changeArea?: { screen: string; box: { x: number; y: number; w: number; h: number } };
   thin?: number;
 }
 
@@ -159,6 +160,7 @@ export class FakeModel implements ModelClient {
    * misfit: the theme whose picked picture the model, looking at it, says does not fit.
    * area: the theme whose fitting picture the model finds the change on, in that box.
    * unchanged: the changed screen whose before and after the model, comparing them, says differ only in data.
+   * changeArea: the changed screen whose change the model finds in that box on its after picture.
    * thin: how many of the writer's first answers are thin: one theme, nothing else shipped, nothing under the hood.
    */
   constructor(options: FakeOptions = {}) {
@@ -178,7 +180,8 @@ export class FakeModel implements ModelClient {
     }
     if (request.tool.name === 'screen_change') {
       const name = /"([^"]+)"/.exec(request.messages[0] ?? '')?.[1] ?? '?';
-      return { model: 'fake', usage, toolInput: name === this.options.unchanged ? { visible: false, what: '' } : { visible: true, what: `The ${name.toLowerCase()} got a new panel` } };
+      const area = this.options.changeArea?.screen === name ? { area: this.options.changeArea.box } : {};
+      return { model: 'fake', usage, toolInput: name === this.options.unchanged ? { visible: false, what: '' } : { visible: true, what: `The ${name.toLowerCase()} got a new panel`, ...area } };
     }
     if (request.tool.name === 'picture_fit') {
       const misfit = this.options.misfit !== undefined && (request.messages[0] ?? '').includes(`Theme: ${this.options.misfit}`);

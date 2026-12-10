@@ -134,6 +134,8 @@ When a page sends capture to a login page (`/login`, `/signin`, `/auth`), it sto
 
 The screen key turns into a readable name ("customer-page" → "Customer page") unless you set one in `names`. The writer chooses a theme's picture by that name alone, without seeing the picture, so name a screen after what it shows: "Editor with the minimap open" gets put on the minimap slide, while "Editor" may get left off as too general. The order of `names` is also the order of the slides.
 
+A desktop before-and-after slide shows the part of the page around the change. When the change runs past the bottom of that part, the part grows down to show it whole.
+
 Phone pictures are shown upright, in a phone frame: one phone screen around the change, with the change framed, and → zooms in on where it starts. A phone picture gets a before and after slide only when the desktop picture of the same screen did not change too; otherwise the desktop slide shows the change, larger.
 
 ## Short video clips
@@ -175,9 +177,9 @@ screenshots:
 Before writing, the model does two things:
 
 - **It says in a line what each picture shows**, so the writer chooses by what is on it.
-- **It compares each changed screen's before and after picture**, and says what a viewer sees changed. The writer writes the before-and-after slide from that, not from a guess based on the commit text. A screen whose pictures differ only in their data (other names, numbers, dates, more rows) gets no slide, and `checks.md` says so.
+- **It compares each changed screen's before and after picture**, and says in a line the one change that matters most to a user, and where it is. The writer writes the before-and-after slide from that, not from a guess based on the commit text, and the frame on the slide goes around that change, even when something else changed higher up the page. A screen whose pictures differ only in their data (other names, numbers, dates, more rows), or only in placeholder text, an empty-state message or sample data, gets no slide, and `checks.md` says so.
 
-After writing, it gets each theme's picture with the slide's text and says whether the picture shows what the slide says. A picture that doesn't is taken off: the slide shows its icon, and `checks.md` says why. A line you wrote in `descriptions` is used as is.
+After writing, it gets each theme's picture with the slide's text and says whether the picture shows what the slide says. A picture that doesn't is taken off, and so is one of the right screen that shows only empty states, placeholders or test data where the change would be (cards that all say "not rated yet"): the slide shows its icon, and `checks.md` says why. A line you wrote in `descriptions` is used as is.
 
 **A close-up of the change.** When the model checks a theme's desktop picture, it also says where on it the change is. If that is one part of the page (a card, a panel, a field), the slide shows that part with some room around it instead of the whole page, which is too small to read on a slide. `checks.md` lists the slides that got one. Phone pictures are one screen already and stay whole. Set `closeUps: false` for whole pictures.
 

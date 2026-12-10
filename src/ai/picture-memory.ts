@@ -11,7 +11,7 @@ import type { Config } from '../config.ts';
 
 export const MEMORY_FILE = 'picture-memory.json';
 /** Raise this when a question to the model changes, so old answers are not reused for it. */
-const QUESTIONS = 1;
+const QUESTIONS = 2;
 /** The answers kept: the ones used last stay. */
 const KEEP = 500;
 

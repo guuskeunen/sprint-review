@@ -45,6 +45,8 @@ export interface ScreenPair {
 export interface SeenChanges {
   /** What a viewer sees changed, by screen name: only screens with a visible change. */
   changes: Record<string, string>;
+  /** Where that change is on the after picture, by screen name, when the model said and it is a part of the picture: the slide frames it. */
+  areas: Record<string, Focus>;
   /** Screens whose pictures differ, but not in a way a viewer would call a change (other data). */
   unchanged: string[];
   checks: Check[];
@@ -125,22 +127,27 @@ export async function describePictures(model: ModelClient, config: Config, pictu
  */
 export async function describeChanges(model: ModelClient, config: Config, pairs: ScreenPair[], look: Looking = {}): Promise<SeenChanges> {
   const changes: Record<string, string> = {};
+  const areas: Record<string, Focus> = {};
   const unchanged: string[] = [];
   const failed: string[] = [];
   await inBatches(pairs, async (pair) => {
     const answer = await lookUp(look, memoryKey(CHANGE_TOOL.name, config, pair.before, pair.after), async () => {
-      const said = await askAbout(model, config, CHANGE_TOOL, [pair.before, pair.after], [`These are two screenshots of the screen "${oneLine(pair.name)}": the first from before the sprint, the second from after it. What changed?`]);
+      const said = await askAbout(model, config, CHANGE_TOOL, [pair.before, pair.after], [`These are two screenshots of the screen "${oneLine(pair.name)}": the first from before the sprint, the second from after it. What is the one change that matters most to a user, and where is it on the second picture?`]);
       if (typeof said?.visible !== 'boolean') return null;
       const what = typeof said.what === 'string' ? clip(said.what, DESCRIPTION_WORDS) : '';
-      return said.visible && what ? { visible: true, what } : { visible: false, what: '' };
+      return said.visible && what ? { visible: true, what, area: areaText(said.area) } : { visible: false, what: '', area: '' };
     });
     if (answer === SKIPPED) return;
     if (answer instanceof Error) failed.push(`${pair.name} (${answer.message})`);
     else if (!answer) failed.push(pair.name);
-    else if (answer.visible === true && typeof answer.what === 'string') changes[pair.name] = answer.what;
-    else unchanged.push(pair.name);
+    else if (answer.visible === true && typeof answer.what === 'string') {
+      changes[pair.name] = answer.what;
+      // The slide frames the change its caption is about, not the first pixels that differ.
+      const area = typeof answer.area === 'string' && answer.area ? await onPicture(answer.area, pair.after) : null;
+      if (area && area.w * area.h <= MAX_FRAMED) areas[pair.name] = area;
+    } else unchanged.push(pair.name);
   });
-  return { changes, unchanged, checks: failed.length ? [notLookedAt('compared', failed, config)] : [] };
+  return { changes, areas, unchanged, checks: failed.length ? [notLookedAt('compared', failed, config)] : [] };
 }
 
 /**
@@ -179,6 +186,9 @@ export async function checkPicks(model: ModelClient, config: Config, themes: Wri
   if (failed.length) checks.push(notLookedAt('checked', failed, config));
   return { themes: out, checks };
 }
+
+/** A box over more of the picture than this points at nothing in particular, as in screens/compare.ts. */
+const MAX_FRAMED = 0.6;
 
 /** An answer the breaker kept from being asked. */
 const SKIPPED = Symbol('skipped');
@@ -220,7 +230,8 @@ async function onPicture(text: string, png: Buffer): Promise<Focus | null> {
   if (!meta.width || !meta.height) return null;
   const shownHeight = meta.height * Math.min(1, MAX_WIDTH / meta.width);
   const share = Math.min(1, MAX_HEIGHT / shownHeight);
-  return { x: x!, y: y! * share, w: Math.min(w!, 1 - x!), h: Math.min(h! * share, 1 - y! * share) };
+  const r = (n: number) => Math.round(n * 1000) / 1000;
+  return { x: r(x!), y: r(y! * share), w: r(Math.min(w!, 1 - x!)), h: r(Math.min(h! * share, 1 - y! * share)) };
 }
 
 /** A screenshot as the model gets it: at most 1280 wide, the top 2000 pixels of a long page, as JPEG. */
@@ -269,8 +280,15 @@ const CHANGE_TOOL = {
   input_schema: {
     type: 'object',
     properties: {
-      visible: { type: 'boolean', description: 'true when a viewer sees the product itself changed: a new, removed or moved part, other labels or buttons, another layout. Other data alone (other names, numbers, dates, more rows) is no change.' },
-      what: { type: 'string', description: `What changed from the first picture to the second, in one sentence of at most ${DESCRIPTION_WORDS} words, by the words on the screen; empty when visible is false.` },
+      visible: { type: 'boolean', description: 'true when a viewer sees the product itself changed: a new, removed or moved part, other labels or buttons, another layout. Other data alone (other names, numbers, dates, more rows) is no change, and neither is other placeholder text in an empty field, another empty-state message or other sample data: those show nothing a user would notice in daily work.' },
+      what: { type: 'string', description: `The one change that matters most to a user, from the first picture to the second, in one sentence of at most ${DESCRIPTION_WORDS} words, by the words on the screen. One change only, even when more changed; empty when visible is false.` },
+      area: {
+        type: 'object',
+        description: 'Where on the second picture that one change is, as fractions of its width and height from the top left: the card, row or part a viewer should look at. Only the change named in what, not the other ones.',
+        properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } },
+        required: ['x', 'y', 'w', 'h'],
+        additionalProperties: false,
+      },
     },
     required: ['visible', 'what'],
     additionalProperties: false,
@@ -283,7 +301,7 @@ const FIT_TOOL = {
   input_schema: {
     type: 'object',
     properties: {
-      fits: { type: 'boolean', description: "true only when the screenshot shows the slide's change itself, so the audience sees what the title says. A nearby screen, another part of the product, or a screen where the change can't be seen does not fit." },
+      fits: { type: 'boolean', description: "true only when the screenshot shows the slide's change itself, so the audience sees what the title says. A nearby screen, another part of the product, or a screen where the change can't be seen does not fit. Neither does the right screen showing only empty states, placeholders, loading or test data where the change would be, such as cards that all say 'not rated yet': it says nothing about the change." },
       why: { type: 'string', description: `What the screenshot shows instead, when it does not fit; one sentence of at most ${REASON_WORDS} words.` },
       area: {
         type: 'object',

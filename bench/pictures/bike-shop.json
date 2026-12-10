@@ -67,6 +67,26 @@
         "fits every slide",
         "AI reviewing"
       ]
+    },
+    "repair-before": {
+      "name": "Repair",
+      "html": "<h1>Repair · City bike</h1><div class='cols'><div class='col'><h3>Customer</h3><p class='card'>A. Smith · 06 1234 5678</p></div><div class='col'><h3>Work</h3><p class='card'>Brakes and chain</p></div></div><p><button>Save</button></p>"
+    },
+    "repair": {
+      "name": "Repair",
+      "html": "<h1>Repair · City bike</h1><div class='cols'><div class='col'><h3>Customer</h3><p class='card'>A. Smith · 06 1234 5678</p></div><div class='col'><h3>Work</h3><p class='card'>Brakes and chain</p></div></div><p><button>Save repair</button></p><div class='col' data-change style='margin-top:16px'><h3>Parts ordered for this repair</h3><p class='card'>Brake pads, Shimano · ordered Nov 10 · arrives Nov 12</p><p class='card'>Chain, KMC · in stock</p></div>"
+    },
+    "notes-before": {
+      "name": "Bookings",
+      "html": "<h1>Bookings</h1><table><tr><th>Bike</th><th>Customer</th><th>Day</th></tr><tr><td>City bike</td><td>A. Smith</td><td>Nov 12</td></tr></table><h3 style='margin-top:20px'>Notes</h3><p class='muted'>No notes yet</p><textarea placeholder='Add a note' style='width:420px;height:60px'></textarea>"
+    },
+    "notes": {
+      "name": "Bookings",
+      "html": "<h1>Bookings</h1><table><tr><th>Bike</th><th>Customer</th><th>Day</th></tr><tr><td>City bike</td><td>A. Smith</td><td>Nov 12</td></tr></table><h3 style='margin-top:20px'>Notes</h3><p class='muted'>Nothing noted for this booking</p><textarea placeholder='Add a note for the mechanic' style='width:420px;height:60px'></textarea>"
+    },
+    "ratings-empty": {
+      "name": "Ratings",
+      "html": "<h1>Ratings</h1><div class='cols'><div class='col'><h3>Mechanic: Sam</h3><p class='card'>Not rated yet</p><p class='card'>☆☆☆☆☆</p></div><div class='col'><h3>Mechanic: Ali</h3><p class='card'>Not rated yet</p><p class='card'>☆☆☆☆☆</p></div><div class='col'><h3>Mechanic: Jo</h3><p class='card'>Not rated yet</p><p class='card'>☆☆☆☆☆</p></div></div>"
     }
   },
   "fits": [
@@ -149,6 +169,17 @@
       },
       "screen": "repairs",
       "fits": false
+    },
+    {
+      "slide": {
+        "title": "Ratings after a repair",
+        "effect": "Customers rate each repair from one to five stars, and the shop sees the average per mechanic.",
+        "points": [
+          "The average shows next to each mechanic"
+        ]
+      },
+      "screen": "ratings-empty",
+      "fits": false
     }
   ],
   "changes": [
@@ -165,6 +196,16 @@
     {
       "before": "repairs-before",
       "after": "repairs",
+      "visible": false
+    },
+    {
+      "before": "repair-before",
+      "after": "repair",
+      "visible": true
+    },
+    {
+      "before": "notes-before",
+      "after": "notes",
       "visible": false
     }
   ]

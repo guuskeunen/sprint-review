@@ -133,8 +133,9 @@ export async function compareScreens(before: Buffer, after: Buffer, device: Devi
   const focusWidth = Math.min(width - x, Math.max(FOCUS_MIN_WIDTH, until - x + FOCUS_MARGIN));
   if (x + focusWidth > width) x = Math.max(left, width - focusWidth);
 
-  const [cropBefore, cropAfter] = await Promise.all([crop(before, a.height, x, focusTop, focusWidth), crop(after, b.height, x, focusTop, focusWidth)]);
-  const shown = cropAfter ? { x, y: focusTop, w: focusWidth, h: Math.min(FOCUS_HEIGHT, b.height - focusTop) } : { x: 0, y: 0, w: b.width, h: b.height };
+  const tall = cropHeight(rows, focusTop);
+  const [cropBefore, cropAfter] = await Promise.all([crop(before, a.height, x, focusTop, focusWidth, tall), crop(after, b.height, x, focusTop, focusWidth, tall)]);
+  const shown = cropAfter ? { x, y: focusTop, w: focusWidth, h: Math.min(tall, b.height - focusTop) } : { x: 0, y: 0, w: b.width, h: b.height };
   const focus = focusIn(rows, shown);
   return { changed: true, before: cropBefore ?? before, after: cropAfter ?? after, ...(focus ? { focus } : {}) };
 }
@@ -159,6 +160,24 @@ async function decode(png: Buffer): Promise<{ data: Buffer; width: number; heigh
   } catch {
     return null;
   }
+}
+
+/**
+ * How tall the crop from `top` is: FOCUS_HEIGHT, or more when a change runs past its bottom edge, so
+ * that change is shown whole instead of cut in half. It grows down to where the change ends (a gap
+ * of unchanged rows), at most by half again.
+ */
+function cropHeight(rows: Rows, top: number): number {
+  const end = top + FOCUS_HEIGHT;
+  const below = [...rows.keys()].filter((y) => y >= end - GAP).sort((a, b) => a - b);
+  if (!below.length || below[0]! >= end) return FOCUS_HEIGHT;
+  const limit = top + FOCUS_HEIGHT * 1.5;
+  let last = below[0]!;
+  for (const y of below) {
+    if (y - last > GAP || y >= limit) break;
+    last = y;
+  }
+  return Math.min(FOCUS_HEIGHT * 1.5, Math.max(FOCUS_HEIGHT, last - top + FOCUS_MARGIN));
 }
 
 async function crop(png: Buffer, imageHeight: number, x: number, top: number, width: number, tall = FOCUS_HEIGHT): Promise<Buffer | null> {
