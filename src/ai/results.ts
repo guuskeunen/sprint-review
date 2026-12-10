@@ -4,18 +4,24 @@ import type { Check, WrittenReview } from '../types.ts';
  * Business results nobody measured. A sprint's commits, pull requests and issues say what changed,
  * not what it did for churn or revenue; a line like "this sprint cut churn by half" there is a
  * hope, or a request to whoever writes the review. On a slide in front of management it becomes a
- * claim. So a result with a size attached (a number, "by half", "doubled") never goes on a slide; naming the metric
- * itself ("managers see churn per month") is fine.
+ * claim. So a metric that moved by a size (a number, "by half", "doubled") never goes on a slide; naming the metric
+ * itself ("managers see churn per month") or a number that is part of the feature ("orders show the 21% VAT") is fine.
  */
 
 const METRIC = String.raw`(?:churn|revenue|turnover|profit|margin|conversions?|conversion rate|retention|sales|sign-?ups|bookings|orders|MRR|ARR|NPS|satisfaction|support tickets|tickets|costs?)`;
 const CHANGE = String.raw`(?:\d+(?:[.,]\d+)?\s*(?:%|percent|x\b|times)|\bby (?:half|a third|a quarter|\d)|\bhalved\b|\bdoubled\b|\btripled\b|\btwice\b)`;
-/** A metric and a change in the same sentence, in either order. */
-const CLAIM = new RegExp(String.raw`\b${METRIC}\b[^.;]*${CHANGE}|${CHANGE}[^.;]*\b${METRIC}\b`, 'i');
+/**
+ * A word that says the metric moved. Without one, a number next to a metric is part of the feature
+ * ("orders show the 21% VAT", "the orders list loads twice as fast"), not a result.
+ */
+const MOVED = String.raw`\b(?:cut|cuts|reduc(?:e|ed|es)|drop(?:s|ped)?|fell|fall(?:s|en)?|lower(?:ed|s)?|rais(?:e|ed|es)|increas(?:e|ed|es)|grew|grow(?:s|n)?|rose|ris(?:e|en|es)|up(?!\s+to\b)|down|boost(?:s|ed)?|improv(?:e|ed|es)|sav(?:e|ed|es)|halved|doubled|tripled|decreas(?:e|ed|es)|declin(?:e|ed|es)|jump(?:s|ed)?|climb(?:s|ed)?|more|fewer|less|higher|as (?:many|much))\b`;
+const metric = new RegExp(String.raw`\b${METRIC}\b`, 'i');
+const change = new RegExp(CHANGE, 'i');
+const moved = new RegExp(MOVED, 'i');
 
-/** Whether a text states a business result with a size. Exported for tests. */
+/** Whether a text states a business result with a size: one clause names a metric, a size and that it moved. Exported for tests. */
 export function unmeasuredResult(text: string): boolean {
-  return CLAIM.test(text);
+  return text.split(/[.;](?!\d)/).some((clause) => metric.test(clause) && change.test(clause) && moved.test(clause));
 }
 
 /**

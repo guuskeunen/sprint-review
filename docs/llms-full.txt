@@ -2836,7 +2836,7 @@ Every line the writer returned goes through code:
 | A point only backed by non-product commits | **Moved** under the hood; a headline about one is dropped. |
 | A line of also shipped: the same checks as a point (it names a commit of this sprint, at most 14 words) | Otherwise **dropped**; one about work without product code is **moved** under the hood, one that repeats a line of a theme is **dropped**. |
 | Points ≤ 16 words, effects and captions ≤ 16, notes ≤ 70, titles ≤ 4 | Otherwise **dropped**. |
-| A business result with a size ("churn by half", "revenue up 20%") in any line on a slide, also shipped included, after any rewrite | **Dropped**: nothing in a sprint measures it. |
+| A business result with a size ("churn by half", "revenue up 20%") in any line on a slide, also shipped included, after any rewrite. A number that is part of the feature ("orders show the 21% VAT") is not a result. | **Dropped**: nothing in a sprint measures it. |
 | No `!`, no emoji | Otherwise **dropped**. |
 | Ticket numbers (`#42`, `ABC-81`) and hashes | **Removed** from the text. |
 | Long dashes | Become a comma. |

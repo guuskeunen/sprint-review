@@ -8,6 +8,11 @@ test('a business result with a size is an unmeasured claim; naming the metric is
   for (const fine of ['Managers see churn per month', 'Reduced the orders that fail at checkout', 'Search is 2 seconds faster in the test', 'Sales can export a list of leads', 'Revenue reports load faster']) assert.ok(!unmeasuredResult(fine), fine);
 });
 
+test('a number that is part of the feature is not a result; a metric that moves by a size is', () => {
+  for (const claim of ['Churn dropped 12%', 'Revenue grew by a third', 'Support tickets halved', 'Cut costs by 20%', 'Conversion up 5%', 'This sprint doubled sign-ups']) assert.ok(unmeasuredResult(claim), claim);
+  for (const fine of ['Orders now show the 21% VAT on each line', 'The orders list loads twice as fast', 'Bookings can now be made up to 3 times per day', 'Sales reps see a 10% discount field on quotes']) assert.ok(!unmeasuredResult(fine), fine);
+});
+
 test('such a claim is taken off every place it can go on a slide, and logged', () => {
   const w: WrittenReview = {
     headline: 'This sprint cut churn by half',
