@@ -43,13 +43,13 @@ jobs:
             echo "present=true" >> "${GITHUB_OUTPUT}"
           fi
 
-      # The whole history and the tags: the review reads from the previous release to this one.
-      # In a folder of its own: in the package's own folder npx would look for sprint-review in
-      # this checkout, unbuilt, instead of installing the published version.
+      # The whole history and the tags: the review reads from the previous release to this one,
+      # through the tags, so the checkout is the workflow's branch, with today's config (an older
+      # tag may have none). In a folder of its own: in the package's own folder npx would look
+      # for sprint-review in this checkout, unbuilt, instead of installing the published version.
       - uses: actions/checkout@v7
         if: steps.key.outputs.present == 'true'
         with:
-          ref: ${{ inputs.tag }}
           fetch-depth: 0
           path: repo
 
@@ -65,7 +65,7 @@ jobs:
           echo "version=${TAG##*v}" >> "${GITHUB_OUTPUT}"
           echo "Sprint review of ${TAG}, since ${previous:-the first commit}." >> "${GITHUB_STEP_SUMMARY}"
 
-      # The action at this tag, running the version this tag published.
+      # The action of this branch, running the version the tag published.
       - uses: ./repo
         id: review
         if: steps.key.outputs.present == 'true'
