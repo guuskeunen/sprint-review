@@ -130,7 +130,8 @@ export async function compareScreens(before: Buffer, after: Buffer, device: Devi
     }
   }
   let x = Math.max(left, from - FOCUS_MARGIN);
-  const focusWidth = Math.min(width - x, Math.max(FOCUS_MIN_WIDTH, until - x + FOCUS_MARGIN));
+  // Near the right edge the crop moves left rather than shrinking, so it keeps its width.
+  const focusWidth = Math.min(width - left, Math.max(FOCUS_MIN_WIDTH, until - x + FOCUS_MARGIN));
   if (x + focusWidth > width) x = Math.max(left, width - focusWidth);
 
   const tall = cropHeight(rows, focusTop);

@@ -74,3 +74,16 @@ test('a change that runs past the bottom of the crop is shown whole: the crop gr
   assert.ok(top + shown.height! >= 760, `the crop ends at ${top + shown.height!}, the change at 760`);
   assert.ok(shown.height! <= 560 + 280, 'never more than half again as tall');
 });
+
+test('a change near the right edge keeps the full crop width, and the crop still holds the change', async () => {
+  const before = await page(1440, 900, []);
+  const after = await page(1440, 900, [{ x: 1300, y: 20, w: 100, h: 40 }]);
+  const cmp = await compareScreens(before, after, 'desktop', { left: 0, top: 0 });
+  assert.ok(cmp?.changed && cmp.focus, 'a frame');
+  const sharp = (await import('sharp')).default;
+  const shown = await sharp(cmp.after).metadata();
+  assert.deepEqual([shown.width, shown.height], [820, 560]);
+  // The crop ends at the page's right edge (x 620 to 1440); the change sits at its right.
+  const x0 = 1440 - 820;
+  assert.ok(cmp.focus.x <= (1300 - x0) / 820 && cmp.focus.x + cmp.focus.w >= (1400 - x0) / 820 - 0.01, `framed ${JSON.stringify(cmp.focus)}`);
+});
