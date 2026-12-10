@@ -10,7 +10,7 @@ import { renderDeck } from '../../src/deck/render.ts';
 import { readZip } from '../../src/brand/zip.ts';
 import { renderPptx } from '../../src/deck/pptx.ts';
 import { planDeck } from '../../src/deck/plan.ts';
-import { writeOutputs } from '../../src/review/output.ts';
+import { resultOf, writeOutputs } from '../../src/review/output.ts';
 import { sample } from '../helpers.ts';
 
 test('the review exports to an editable PowerPoint with speaker notes', async () => {
@@ -140,4 +140,16 @@ test('the versions released show on the summary slide in the deck, the PowerPoin
   assert.ok(!(await slideTexts(sample())).join('').includes('Released'));
   assert.throws(() => validReview({ ...review, released: [6] }), /released must be a list of versions/);
   assert.deepEqual(validReview(review).released, ['0.6.0']);
+});
+
+test('the result of a run gives checks as the path of checks.md and the number of checks under its own key', async () => {
+  const review = sample();
+  const dir = mkdtempSync(join(tmpdir(), 'sr-result-'));
+  const written = await writeOutputs(review, normalize({}, dir), dir, { pptx: false });
+  const r = resultOf(written, review);
+  assert.equal(r.checks, join(dir, 'checks.md'));
+  assert.equal(r.checkCount, review.checks.length);
+  assert.equal(r.themes, review.themes.length);
+  assert.equal(r.dir, dir);
+  assert.ok(!('pptx' in r), 'no key for a file that was not written');
 });

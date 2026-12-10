@@ -9,7 +9,7 @@ import { readSprint } from './review/sprint.ts';
 import { GitError, type Range } from './git/history.ts';
 import { ModelError } from './ai/model.ts';
 import { clientFor, isLocal } from './ai/providers.ts';
-import { writeOutputs } from './review/output.ts';
+import { resultOf, writeOutputs, writtenFiles } from './review/output.ts';
 import { doctorChecks } from './surfaces/doctor.ts';
 import { startEditor, validReview } from './surfaces/editor.ts';
 import { serveMcp } from './surfaces/mcp.ts';
@@ -175,7 +175,7 @@ async function run(flags: Flags): Promise<number> {
 
   const dir = resolve(config.root, flags.out ?? join(config.output.dir, result.review.until));
   const written = await writeOutputs(result.review, config, dir, { pptx: flags.pptx ? true : undefined });
-  const files = Object.fromEntries(Object.entries({ deck: written.deck, review: written.review, markdown: written.markdown, checks: written.checks, pptx: written.pptx }).filter(([, v]) => v)) as Record<string, string>;
+  const files = writtenFiles(written);
 
   let slack: string | null = null;
   if (flags.slack || config.slack) {
@@ -194,7 +194,7 @@ async function run(flags: Flags): Promise<number> {
   const ledger = recordRun(config, result);
 
   if (flags.json) {
-    out(JSON.stringify({ ...files, dir, themes: result.review.themes.length, checks: result.review.checks.length, usage: result.usage, cost: { ...result.cost, models: result.models, ledger: ledger.file, totalUsd: ledger.usd, runs: ledger.runs }, ...(slack ? { slack } : {}) }, null, 2));
+    out(JSON.stringify({ ...resultOf(written, result.review), usage: result.usage, cost: { ...result.cost, models: result.models, ledger: ledger.file, totalUsd: ledger.usd, runs: ledger.runs }, ...(slack ? { slack } : {}) }, null, 2));
     return 0;
   }
   if (flags.quiet) {

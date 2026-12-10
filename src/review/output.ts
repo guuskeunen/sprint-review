@@ -37,6 +37,17 @@ export async function writeOutputs(review: Review, config: Config, dir: string, 
   return files;
 }
 
+/** The paths of the files that were written, without the folder: for `--quiet` and `--json`. */
+export function writtenFiles(written: Written): Record<string, string> {
+  const { deck, review, markdown, checks, pptx } = written;
+  return Object.fromEntries(Object.entries({ deck, review, markdown, checks, pptx }).filter(([, v]) => v)) as Record<string, string>;
+}
+
+/** What `generate --json` reports about a run's files. `checks` is the path of checks.md, as the GitHub Action reads it; the number of checks is `checkCount`. */
+export function resultOf(written: Written, review: Review): Record<string, string | number> {
+  return { ...writtenFiles(written), dir: written.dir, themes: review.themes.length, checkCount: review.checks.length };
+}
+
 /** The review as a PowerPoint, in the config's brand: for deck.pptx and the editor's download. */
 export function pptxOf(review: Review, config: Config): Promise<Buffer> {
   const brand = resolvedBrand(config);

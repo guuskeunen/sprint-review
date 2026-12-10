@@ -1260,6 +1260,8 @@ The action is a thin wrapper around the CLI. Anywhere with Node 22 and a git his
 npx --yes @guuskeunen/sprint-review generate --json
 ```
 
+It prints JSON with the paths of the files it wrote (`deck`, `review`, `markdown`, `checks`, `pptx`), the folder (`dir`), the number of themes and checks (`themes`, `checkCount`), and the cost.
+
 ### GitLab CI
 
 A ready-to-copy job, with an optional GitLab Pages job, is in [`examples/gitlab-ci.yml`](../examples/gitlab-ci.yml):

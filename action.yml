@@ -135,8 +135,11 @@ runs:
         node -e '
           const r = JSON.parse(process.argv[1]);
           const path = require("node:path");
+          const dir = r.dir || path.dirname(r.deck);
+          // Up to 0.6 the CLI gave the number of checks under "checks", not the path of checks.md.
+          if (typeof r.checks !== "string") r.checks = path.join(dir, "checks.md");
           const lines = ["deck", "review", "markdown", "checks", "pptx"].filter((k) => r[k]).map((k) => `${k}=${r[k]}`);
-          lines.push(`dir=${r.dir || path.dirname(r.deck)}`);
+          lines.push(`dir=${dir}`);
           require("node:fs").appendFileSync(process.env.GITHUB_OUTPUT, lines.join("\n") + "\n");
         ' "$result"
 
@@ -147,4 +150,8 @@ runs:
         SR_MD: ${{ steps.run.outputs.markdown }}
         SR_CHECKS: ${{ steps.run.outputs.checks }}
       run: |
-        { [ -f "$SR_MD" ] && cat "$SR_MD"; echo; echo "## Checks"; echo; cat "$SR_CHECKS"; } >> "$GITHUB_STEP_SUMMARY"
+        # A missing file leaves its part out: the review is written, so the job goes on to upload it.
+        {
+          if [ -f "$SR_MD" ]; then cat "$SR_MD"; echo; fi
+          if [ -f "$SR_CHECKS" ]; then echo "## Checks"; echo; cat "$SR_CHECKS"; fi
+        } >> "$GITHUB_STEP_SUMMARY"
