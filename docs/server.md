@@ -94,6 +94,8 @@ Some tools stop waiting after 30 to 60 seconds. Add `?wait=false`: the answer is
 | 202 | Started (`?wait=false`) |
 | 400 | Something in the request is wrong: the message says what |
 | 401 | No or wrong token |
+| 403 | Without a token: a request to another host name, or from another website |
+| 415 | Without a token: a POST that isn't `Content-Type: application/json` |
 | 404 | No such repository, or a review older than a day |
 | 422 | No commits in the range |
 | 429 | Too many reviews waiting |
@@ -112,6 +114,7 @@ The HTTP Request node waits up to 10 minutes. On n8n Cloud, or with Make or Zapi
 ## Security
 
 - **A token is required** whenever the server listens beyond this computer. It refuses to start on `0.0.0.0` without `SPRINT_REVIEW_TOKEN`. Use a long random one, and https in front of it (a reverse proxy) when it is reachable over a network.
+- **Without a token, only this computer.** The server then answers only requests addressed to `127.0.0.1`, `localhost` or `::1` at its own port, refuses requests that come from another website (an `Origin` that isn't the server itself), and takes a POST only as `Content-Type: application/json` (415 otherwise). So a web page open in your browser can't start a review or read one.
 - **Requests can't change what is called or fetched.** The model, its key, screenshots, the brand website and the output folder are the server's config; a request that sets them gets 400.
 - **Local repositories only from `--repos`**, by folder name: `../`, absolute paths and anything outside that folder are refused. Mount it read-only.
 - **Files are kept a day** in a temporary folder, then removed. Every review's files are readable by anyone with the token: one server per team, or per trust boundary.

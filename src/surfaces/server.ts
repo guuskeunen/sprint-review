@@ -121,6 +121,14 @@ interface Ctx {
 
 async function handle(req: IncomingMessage, res: ServerResponse, ctx: Ctx): Promise<void> {
   const url = new URL(req.url ?? '/', 'http://localhost');
+  if (!ctx.options.token) {
+    // No token: only this computer may ask, and not a website open in its browser (a cross-site
+    // request, or a foreign name pointed at 127.0.0.1). Such a page can't send a JSON content type without CORS, which this server never allows.
+    const port = req.socket.localPort ?? 0;
+    if (!isOwnAddress(req.headers.host ?? '', port)) throw new RequestError(403, 'Wrong host: without SPRINT_REVIEW_TOKEN the server answers only requests to this computer.');
+    if (req.headers.origin !== undefined && !isOwnAddress(req.headers.origin, port)) throw new RequestError(403, 'Requests from other websites are refused.');
+    if ((req.method === 'POST' || req.method === 'PUT') && !/^application\/json\s*(;|$)/i.test(req.headers['content-type'] ?? '')) throw new RequestError(415, 'Send the request as JSON, with Content-Type: application/json.');
+  }
   if (req.method === 'GET' && url.pathname === '/health') return json(res, 200, { ok: true });
   if (!authorized(req, ctx.options.token)) throw new RequestError(401, 'Send the server token as Authorization: Bearer <SPRINT_REVIEW_TOKEN>.');
   if (req.method === 'POST' && url.pathname === '/reviews') return startReview(req, res, url, ctx);
@@ -292,6 +300,16 @@ function authorized(req: IncomingMessage, token: string | null): boolean {
 
 export function isLoopbackHost(host: string): boolean {
   return host === 'localhost' || host === '::1' || /^127\./.test(host);
+}
+
+/** Whether a Host or Origin header names this computer at this port, over http. */
+export function isOwnAddress(value: string, port: number): boolean {
+  try {
+    const url = new URL(value.includes('://') ? value : `http://${value}`);
+    return url.protocol === 'http:' && isLoopbackHost(url.hostname.replace(/^\[|\]$/g, '')) && Number(url.port || 80) === port;
+  } catch {
+    return false;
+  }
 }
 
 function json(res: ServerResponse, status: number, value: unknown): void {

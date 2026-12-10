@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { request } from 'node:http';
 import { basename, dirname } from 'node:path';
 import { startServer, repoOf, requestConfig } from '../../src/surfaces/server.ts';
 import { demoRepo, fakeGitHub, FakeModel } from '../helpers.ts';
@@ -61,6 +62,30 @@ test('every call but /health needs the token, and no token means this computer o
     assert.match(((await res.json()) as { error: string }).error, /SPRINT_REVIEW_TOKEN/);
   });
   await assert.rejects(startServer({ port: 0, host: '0.0.0.0', token: null, configFile: null, reposRoot: null }), /Set SPRINT_REVIEW_TOKEN/);
+});
+
+test('without a token, other websites in the browser can\'t start or read a review', async () => {
+  await withServer(async (call, repo) => {
+    const review = JSON.stringify(body(repo));
+    const { port } = new URL((await call('/health')).url);
+    // DNS rebinding: a foreign name that points at 127.0.0.1. fetch() can't set Host, so ask with node:http.
+    const asHost = (host: string) =>
+      new Promise<number>((ok, fail) => {
+        const req = request({ host: '127.0.0.1', port, path: '/reviews', method: 'POST', headers: { host, 'content-type': 'application/json' } }, (res) => {
+          res.resume();
+          ok(res.statusCode!);
+        });
+        req.on('error', fail);
+        req.end(review);
+      });
+    assert.equal(await asHost(`evil.example:${port}`), 403, 'a foreign Host');
+    assert.equal(await asHost('127.0.0.1:1'), 403, 'another port');
+    assert.equal((await call('/reviews', { method: 'POST', body: review, headers: { origin: 'https://evil.example' } })).status, 403, 'a foreign Origin');
+    assert.equal((await call('/reviews', { method: 'POST', body: review, headers: { 'content-type': 'text/plain' } })).status, 415, 'a simple cross-site form or fetch');
+    assert.equal((await call('/reviews', { method: 'POST', headers: { 'content-type': 'text/plain' } })).status, 415, 'even with no body');
+    assert.equal((await call('/reviews', { method: 'POST', body: review, headers: { origin: `http://127.0.0.1:${port}` } })).status, 200, 'its own origin is fine');
+    assert.equal((await call('/reviews', { method: 'POST', body: review })).status, 200, 'a JSON request from this computer works');
+  }, { token: null });
 });
 
 test('a request names a repository inside the repos folder or on GitHub, never a path elsewhere', () => {

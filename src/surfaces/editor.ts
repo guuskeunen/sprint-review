@@ -14,6 +14,7 @@ import { ICONS } from '../deck/icons-data.ts';
 import { VALUE_KEYS } from '../deck/icons.ts';
 import { labelsFor } from '../deck/i18n.ts';
 import { fileName } from '../deck/plan.ts';
+import { isOwnAddress } from './server.ts';
 import { ALSO_WORDS_MAX, AUDIENCE_WORDS_MAX, EFFECT_WORDS_MAX, NOTES_WORDS_MAX, POINT_WORDS_MAX, TITLE_WORDS_MAX } from '../ai/writer.ts';
 
 const PAGE = readFileSync(fileURLToPath(new URL('../../assets/editor.html', import.meta.url)), 'utf8');
@@ -69,8 +70,7 @@ export async function startEditor(file: string, config: Config, port = 4321): Pr
       res.end(body);
     };
     try {
-      const host = req.headers.host ?? '';
-      if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host)) return send(403, 'text/plain', 'Wrong host.');
+      if (!isOwnAddress(req.headers.host ?? '', req.socket.localPort ?? 0)) return send(403, 'text/plain', 'Wrong host.');
       const url = new URL(req.url ?? '/', 'http://localhost');
       if (url.pathname === '/favicon.ico') {
         res.writeHead(204).end();
