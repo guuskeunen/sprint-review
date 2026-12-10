@@ -9,7 +9,8 @@ import { capture } from '../screens/capture.ts';
 import { takeLocal } from '../screens/local.ts';
 import { write } from '../ai/writer.ts';
 import { Breaker, checkPicks, describeChanges, describePictures, type Looking, type Picture } from '../ai/pictures.ts';
-import { closeUp } from '../screens/close-ups.ts';
+import { alreadyCloseUp, closeUp } from '../screens/close-ups.ts';
+import { bufferSize } from '../deck/images.ts';
 import { NO_MEMORY, pictureMemory } from '../ai/picture-memory.ts';
 import { readSprint, withContext } from './sprint.ts';
 import type { ModelClient, Usage } from '../ai/model.ts';
@@ -145,7 +146,7 @@ export async function generate(config: Config, options: GenerateOptions): Promis
   }
   const stopped = look.breaker!.warning(config);
   if (stopped) lookedChecks.push(stopped);
-  const closeUps = looking && config.screenshots.source !== 'none' && config.screenshots.closeUps ? await closeUpsOf(written.themes, available, shots) : new Map<number, Buffer>();
+  const closeUps = looking && config.screenshots.source !== 'none' && config.screenshots.closeUps ? await closeUpsOf(written.themes, available, shots, config) : new Map<number, Buffer>();
   if (closeUps.size) lookedChecks.push({ kind: 'corrected', text: 'Close-ups', reason: `The slides of ${[...closeUps.keys()].map((i) => written.themes[i]!.title).join(', ')} show the part of their picture where the change is. Set screenshots.closeUps: false for whole pictures.` });
   const unsaved = memory.save();
   if (unsaved) lookedChecks.push({ kind: 'warning', text: 'Picture answers not kept', reason: unsaved });
@@ -295,13 +296,19 @@ async function describeScreens(model: ModelClient, config: Config, available: Ma
 
 /**
  * screenshots.closeUps: a theme whose picture the model found the change on, in one part of a
- * desktop picture, gets that part. Phone pictures are one screen already and stay whole.
+ * desktop picture, gets that part. Phone pictures are one screen already and stay whole, and so does
+ * a picture that is a close-up of one element already: a capture page with a selector, or a picture
+ * clearly narrower than the whole pages.
  */
-async function closeUpsOf(themes: WrittenTheme[], available: Map<string, { key: string; device: 'desktop' | 'phone' }>, shots: Screens): Promise<Map<number, Buffer>> {
+async function closeUpsOf(themes: WrittenTheme[], available: Map<string, { key: string; device: 'desktop' | 'phone' }>, shots: Screens, config: Config): Promise<Map<number, Buffer>> {
   const out = new Map<number, Buffer>();
+  const widthOf = (key: string) => bufferSize(shots.picture(key, 'desktop') ?? Buffer.alloc(0))?.w ?? 0;
+  const pageWidth = Math.max(0, ...[...available.values()].filter((s) => s.device === 'desktop').map((s) => widthOf(s.key)));
+  const selected = (key: string) => config.screenshots.source === 'capture' && !!config.screenshots.capture.pages[key]?.selector;
   for (const [i, th] of themes.entries()) {
     const chosen = th.screen ? available.get(th.screen) : undefined;
     if (!chosen || chosen.device !== 'desktop' || !th.screenArea) continue;
+    if (selected(chosen.key) || alreadyCloseUp(widthOf(chosen.key), pageWidth)) continue;
     const png = shots.picture(chosen.key, chosen.device);
     const part = png ? await closeUp(png, th.screenArea) : null;
     if (part) out.set(i, part);

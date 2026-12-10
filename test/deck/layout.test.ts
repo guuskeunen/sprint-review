@@ -161,3 +161,13 @@ test('a strip is scaled to fit its slide, never cropped', async (t) => {
     await browser.close();
   }
 });
+
+test('a tall desktop picture is shown whole beside the points, not cropped to the frame', async () => {
+  const sharp = (await import('sharp')).default;
+  const r = everyLayout();
+  r.themes[0]!.screen = { name: 'Shortlist', device: 'desktop', image: `data:image/png;base64,${(await sharp({ create: { width: 240, height: 650, channels: 3, background: '#eee' } }).png().toBuffer()).toString('base64')}` };
+  r.themes[0]!.layout = 'auto';
+  const html = renderDeck(r, {});
+  assert.match(html, /<section class="slide theme layout-split[^"]*" data-ref="theme-0">[\s\S]*?<figure class="screen tall rise"/);
+  assert.match(html, /\.theme \.screen\.tall img \{[^}]*object-fit: contain/);
+});

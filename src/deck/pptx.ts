@@ -4,7 +4,7 @@ import sharp from 'sharp';
 // Types only: erased from the build, so pptxgenjs stays an optional peer.
 type PptxClass = (typeof import('pptxgenjs'))['default'];
 type Slide = ReturnType<InstanceType<PptxClass>['addSlide']>;
-import { ALSO_ROOMY, STACK, coverChoice, coverName, coverTitle, groupName, numbers, planDeck, roadmapMoves } from './plan.ts';
+import { ALSO_ROOMY, STACK, coverChoice, coverName, coverTitle, groupName, isTall, numbers, planDeck, roadmapMoves } from './plan.ts';
 import { defaultDeck, type DeckConfig } from '../config.ts';
 import { readableOn } from './colors.ts';
 import { imageSize } from './images.ts';
@@ -176,7 +176,7 @@ export async function renderPptx(review: Review, options: PptxOptions = {}): Pro
           const picW = CW - textW - 0.5;
           const [tx, px] = p.flip ? [X + picW + 0.5, X] : [X, X + textW + 0.5];
           points(s, texts, tx, BODY_Y, textW);
-          s.addImage({ ...place(pic.image, { x: px, y: BODY_Y, w: picW, h: BODY_H }, p.layout === 'phone' ? 'fit' : 'cover'), altText: altOf(pic.name, pic.about) });
+          s.addImage({ ...place(pic.image, { x: px, y: BODY_Y, w: picW, h: BODY_H }, p.layout === 'phone' || isTall(pic.image) ? 'fit' : 'cover'), altText: altOf(pic.name, pic.about) });
         }
         break;
       }

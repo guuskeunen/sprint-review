@@ -6,7 +6,7 @@ import { palette } from './colors.ts';
 import { buttonIcon, themeIcon, valueIcon } from './icons.ts';
 import { imageSize } from './images.ts';
 import { change, trendPoints } from './numbers.ts';
-import { ALSO_ROOMY, STACK, coverChoice, coverName, coverTitle, groupName, fileName, isWide, numbers, planDeck, roadmapMoves } from './plan.ts';
+import { ALSO_ROOMY, STACK, coverChoice, coverName, coverTitle, groupName, fileName, isTall, isWide, numbers, planDeck, roadmapMoves } from './plan.ts';
 import { defaultDeck, type DeckConfig } from '../config.ts';
 import { fontFaceCss, type FontFace } from '../brand/fonts.ts';
 import { script } from './deck-script.ts';
@@ -187,7 +187,7 @@ export function renderDeck(review: Review, options: RenderOptions = {}): string 
           : th.screen.video && VIDEO_DATA_URI.test(th.screen.video)
             ? `<video src="${th.screen.video}" poster="${picture(th.screen.image)}" muted loop playsinline preload="auto" aria-label="${esc(alt)}"></video>`
             : `<img src="${picture(th.screen.image)}" alt="${esc(alt)}">`;
-        const shot = th.screen ? `<figure class="screen ${p.layout === 'phone' ? 'phone ' : ''}rise"${rise(3)}>${media}</figure>` : '';
+        const shot = th.screen ? `<figure class="screen ${p.layout === 'phone' ? 'phone ' : p.layout === 'split' && isTall(th.screen.image) ? 'tall ' : ''}rise"${rise(3)}>${media}</figure>` : '';
         const body =
           p.layout === 'icon' || p.layout === 'text'
             ? // Points that each have an icon take the theme icon's place; text shows no icons at all.

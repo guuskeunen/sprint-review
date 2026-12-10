@@ -45,7 +45,7 @@ The deck picks a layout from what a theme has. You can override it per theme in 
 
 | Layout | When | |
 |---|---|---|
-| `split` | The theme has a desktop screenshot | Points beside the picture. |
+| `split` | The theme has a desktop screenshot | Points beside the picture. A picture taller than wide (one column or panel) is shown whole at the frame's height, not cropped to its top. |
 | `full` | The screenshot is at least 2.4 times as wide as it is tall (a row of cards), or chosen by hand | The screenshot fills the slide's width, with the points in a row below it. Beside the points a strip would shrink to a thin band. |
 | `phone` | The screenshot is a phone screen | Points beside an upright phone. |
 | `icon` | No screenshot | The points side by side across the slide, the icon small above them; one or two points at title size. When every point has its own icon, those show and the theme's icon does not. |

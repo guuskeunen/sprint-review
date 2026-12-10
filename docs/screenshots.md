@@ -244,7 +244,7 @@ Before writing, the model does two things:
 
 After writing, it gets each theme's picture with the slide's text and says whether the picture shows what the slide says. A picture that doesn't is taken off, and so is one of the right screen that shows only empty states, placeholders or test data where the change would be (cards that all say "not rated yet"): the slide shows its icon, and `checks.md` says why. A line you wrote in `descriptions` is used as is.
 
-**A close-up of the change.** When the model checks a theme's desktop picture, it also says where on it the change is. If that is one part of the page (a card, a panel, a field), the slide shows that part with some room around it instead of the whole page, which is too small to read on a slide. `checks.md` lists the slides that got one. Phone pictures are one screen already and stay whole. Set `closeUps: false` for whole pictures.
+**A close-up of the change.** When the model checks a theme's desktop picture, it also says where on it the change is. If that is one part of the page (a card, a panel, a field), the slide shows that part with some room around it instead of the whole page, which is too small to read on a slide. `checks.md` lists the slides that got one. Phone pictures are one screen already and stay whole, and so does a picture that is a close-up of one element already: a `capture` page with a `selector`, or a picture clearly narrower (under 90%) than the widest desktop picture, since whole pages are as wide as the window. Set `closeUps: false` for whole pictures.
 
 The model answers in the deck's `language`. Its lines are also the pictures' alt text, in the deck and the PowerPoint, so a screen reader says what a screenshot shows.
 

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
-import { closeUp, cropBox } from '../../src/screens/close-ups.ts';
+import { alreadyCloseUp, closeUp, cropBox } from '../../src/screens/close-ups.ts';
 
 const png = (width: number, height: number) => sharp({ create: { width, height, channels: 3, background: '#ffffff' } }).png().toBuffer();
 
@@ -22,4 +22,11 @@ test('a box that is most of the picture keeps the whole picture', async () => {
   const part = await closeUp(picture, { x: 0.1, y: 0.1, w: 0.2, h: 0.2 });
   const meta = await sharp(part!).metadata();
   assert.ok(meta.width! < 1280 && meta.height! < 800);
+});
+
+test('a picture clearly narrower than the whole pages beside it is already a close-up of one element', () => {
+  assert.equal(alreadyCloseUp(1136, 1440), true, 'a calculator card beside pages 1440 wide');
+  assert.equal(alreadyCloseUp(1440, 1440), false, 'a whole page');
+  assert.equal(alreadyCloseUp(1400, 1440), false, 'a page a scrollbar narrower');
+  assert.equal(alreadyCloseUp(800, 800), false, 'the only width there is: a page');
 });

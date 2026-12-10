@@ -125,6 +125,9 @@
   .theme.layout-phone.flip .body { grid-template-columns: auto minmax(0, calc(var(--fs-body) * 22)); }
   .theme.layout-phone.flip .body > .screen { order: -1; }
   .theme .screen.phone { justify-content: center; }
+  /* A tall desktop picture (one column or panel): whole, at the frame's height, not cropped to its top. */
+  .theme .screen.tall { justify-content: center; }
+  .theme .screen.tall img { width: auto; max-width: 100%; height: 100%; object-fit: contain; }
   .theme .screen.phone img { width: auto; height: 100%; max-height: 56vh; aspect-ratio: 390 / 844; border: .45rem solid var(--ink); border-radius: 2.2rem; }
   /* No picture: the points carry the slide, side by side across its width under an accent line, the
      icon small above them. The block sits in the middle of the room below the title. */

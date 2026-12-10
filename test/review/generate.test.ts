@@ -381,3 +381,18 @@ test('a theme slide with no picture is named in the check log, with how to give 
   assert.match(check.reason, /close-up/);
   assert.deepEqual(await pictureless({ screenshots: false }), [], 'no screenshots set up: nothing to suggest');
 });
+
+test('a picture that is already a close-up of one element is not cropped again', async () => {
+  const dir = demoRepo();
+  // The customer page's picture becomes one panel, narrower than the planner (a whole page, 1180 wide).
+  const file = join(dir, 'e2e/__screenshots__/customer-page-desktop.png');
+  writeFileSync(file, await sharp(readFileSync(file)).extract({ left: 0, top: 0, width: 700, height: 560 }).png().toBuffer());
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'Demo', GIT_AUTHOR_EMAIL: 'demo@example.test', GIT_COMMITTER_NAME: 'Demo', GIT_COMMITTER_EMAIL: 'demo@example.test', GIT_AUTHOR_DATE: '2026-11-15T10:00:00Z', GIT_COMMITTER_DATE: '2026-11-15T10:00:00Z' };
+  execFileSync('git', ['commit', '-qam', 'test: the customer page picture shows its timeline panel'], { cwd: dir, env });
+  const title = 'Customer profile';
+  const model = new FakeModel({ unchanged: 'Workshop planner', area: { theme: title, box: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 } } });
+  const { review } = await generate(demoConfig(dir), { model, range });
+  const theme = review.themes.find((t) => t.title === title)!;
+  assert.equal((await sharp(Buffer.from(theme.screen!.image.split(',')[1]!, 'base64')).metadata()).width, 700, 'the whole panel');
+  assert.ok(!review.checks.some((c) => c.text === 'Close-ups' && c.reason.includes(title)));
+});

@@ -18,6 +18,14 @@ const MIN_H = 0.25;
 const MIN_RATIO = 1.25;
 
 /** The close-up as a PNG, or null when the box is most of the picture or makes no sense. */
+/**
+ * A picture clearly narrower than the whole pages beside it is a close-up of one element already
+ * (a card, a panel): cropping it again cuts off its own edges. Whole pages are as wide as the window.
+ */
+export function alreadyCloseUp(width: number, pageWidth: number): boolean {
+  return pageWidth > 0 && width < pageWidth * 0.9;
+}
+
 export async function closeUp(png: Buffer, area: Focus): Promise<Buffer | null> {
   if (!(area.w > 0 && area.h > 0) || area.w * area.h > MAX_SHARE) return null;
   const meta = await sharp(png).metadata();

@@ -108,6 +108,12 @@ function themeLayout(th: ReviewTheme): ThemeSlideLayout {
   return isWide(th.screen.image) ? 'full' : 'split';
 }
 
+/** A desktop picture taller than wide, such as one column or panel: shown whole, since filling the frame would crop it to its top. */
+export function isTall(image: string): boolean {
+  const size = imageSize(image);
+  return size !== null && size.h > size.w;
+}
+
 /** A strip: a picture much wider than tall, such as a row of cards. */
 export function isWide(image: string): boolean {
   const size = imageSize(image);
