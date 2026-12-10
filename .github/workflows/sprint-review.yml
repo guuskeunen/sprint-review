@@ -78,8 +78,10 @@ jobs:
           out: sprint-reviews/${{ inputs.tag }}
 
       - uses: actions/upload-artifact@v7
-        if: always() && steps.key.outputs.present == 'true' && steps.review.outputs.deck != ''
+        if: always() && steps.key.outputs.present == 'true' && steps.review.outputs.dir != ''
         with:
           name: sprint-review-${{ inputs.tag }}
-          path: sprint-reviews/${{ inputs.tag }}
+          # Where it was written: out is read from the config's folder, repo/.
+          path: ${{ steps.review.outputs.dir }}
+          if-no-files-found: error
           retention-days: 90
