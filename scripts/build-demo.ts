@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalize } from '../src/config.ts';
-import { generate } from '../src/review/generate.ts';
+import { generate, render } from '../src/review/generate.ts';
+import { pointText } from '../src/types.ts';
 import { renderChecks } from '../src/deck/markdown.ts';
 import type { ModelAnswer, ModelClient, ModelRequest } from '../src/ai/model.ts';
 import { demoRepo, FakeModel } from '../test/helpers.ts';
@@ -145,7 +146,12 @@ const config = normalize(
   },
   repo,
 );
-const { review, html, markdown } = await generate(config, { model: new DemoModel(), range: { kind: 'dates', from: '2026-11-03', until: '2026-11-16' } });
+const made = await generate(config, { model: new DemoModel(), range: { kind: 'dates', from: '2026-11-03', until: '2026-11-16' } });
+// As a presenter would in the editor: an icon above each point of the repair tickets slide.
+const review = made.review;
+const tickets = review.themes.find((t) => t.title === 'Repair tickets');
+if (tickets) tickets.points = tickets.points.map((p, i) => ({ text: pointText(p), icon: ['user-search', 'shield-alert', 'zap'][i] ?? 'other' }));
+const { html, markdown } = render(review, config);
 const demo = join(root, 'docs/demo');
 mkdirSync(demo, { recursive: true });
 writeFileSync(join(demo, 'index.html'), html);

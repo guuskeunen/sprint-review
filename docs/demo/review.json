@@ -44,9 +44,18 @@
       "value": "less_manual_work",
       "effect": "A photo of a handwritten repair ticket becomes a repair, with no retyping.",
       "points": [
-        "Customer and bike are matched from the photo",
-        "Fields that are hard to read are flagged to check",
-        "One click creates the repair, ready for the planner"
+        {
+          "text": "Customer and bike are matched from the photo",
+          "icon": "user-search"
+        },
+        {
+          "text": "Fields that are hard to read are flagged to check",
+          "icon": "shield-alert"
+        },
+        {
+          "text": "One click creates the repair, ready for the planner",
+          "icon": "zap"
+        }
       ],
       "notes": "Take a photo of a paper ticket, then show the repair it became.",
       "milestone": 3,

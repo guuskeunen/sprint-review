@@ -82,7 +82,7 @@ Most AI summary tools hand your history to a model and hope for the best. sprint
 | `checks.md` | What the checks corrected, moved or dropped, and what the second reader flagged. |
 | `deck.pptx` | When `pptxgenjs` is installed: the same deck as an editable PowerPoint, with speaker notes. |
 
-The deck tells the sprint as a story: a cover with your logo and color, the sprint in one sentence, one slide per big theme whose title says what users can do now (with a screenshot when one fits), the smaller themes as cards, before and after slides, what changes for each group of your audience, what else shipped, the roadmap, usage numbers, and questions for your audience. It follows presentation research: four text sizes, nothing under 24 px, one message per slide. See [how the deck is designed](https://github.com/guuskeunen/sprint-review/blob/main/docs/design.md).
+The deck tells the sprint as a story: a cover with your logo and color (and the screenshot, product logo or plain background you pick), the sprint in one sentence, how far what the last review called next has come, one slide per big theme whose title says what users can do now (with a screenshot when one fits), the smaller themes as cards, before and after slides, what changes for each group of your audience, what else shipped, the roadmap, usage numbers, and questions for your audience. It follows presentation research: four text sizes, nothing under 24 px, one message per slide. See [how the deck is designed](https://github.com/guuskeunen/sprint-review/blob/main/docs/design.md).
 
 ## Real decks from real repositories
 
@@ -240,6 +240,8 @@ screenshots:
 - [x] A quality benchmark for every prompt and model change
 - [x] Linked issues (GitHub, Jira, Linear) as extra context
 - [x] A web service and Docker image, for n8n, Make, Zapier and other HTTP tools
+- [x] Pick the cover picture (a screen, your product's logo, or none) and put an icon above a point
+- [x] Before-and-after frames on the change the slide is about; pictures that show nothing new are left out
 - [ ] A published Docker image (GitHub Container Registry), built with every release
 - [ ] Try it on any public repository in one command: `npx @guuskeunen/sprint-review https://github.com/owner/name`
 - [ ] A hosted demo page: paste a GitHub URL, get a deck
