@@ -1,0 +1,80 @@
+name: Sprint review
+
+# The sprint review of a release of sprint-review itself, made by sprint-review: what changed
+# since the previous release (sprint-review.config.yml). The Release workflow runs it after
+# every publish; run it by hand for an earlier release (Actions > Sprint review > Run workflow).
+# A paid call to Anthropic, a few tens of cents, with the key in the secret ANTHROPIC_API_KEY;
+# without it the job says so and stops. The deck lands as an artifact of the run and in its
+# summary, nowhere else.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: The release tag, such as sprint-review-v0.7.0.
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release tag, such as sprint-review-v0.7.0.
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  sprint-review:
+    name: Sprint review
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check for the key
+        id: key
+        env:
+          KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "${KEY}" ]; then
+            echo "::notice title=No sprint review::Set the secret ANTHROPIC_API_KEY to write the sprint review of every release."
+            echo "present=false" >> "${GITHUB_OUTPUT}"
+          else
+            echo "present=true" >> "${GITHUB_OUTPUT}"
+          fi
+
+      # The whole history and the tags: the review reads from the previous release to this one.
+      - uses: actions/checkout@v7
+        if: steps.key.outputs.present == 'true'
+        with:
+          ref: ${{ inputs.tag }}
+          fetch-depth: 0
+
+      - name: Find the previous release
+        id: range
+        if: steps.key.outputs.present == 'true'
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          previous="$(git describe --tags --abbrev=0 --match 'sprint-review-v[0-9]*' "${TAG}^" 2>/dev/null || true)"
+          echo "from=${previous}" >> "${GITHUB_OUTPUT}"
+          echo "version=${TAG##*v}" >> "${GITHUB_OUTPUT}"
+          echo "Sprint review of ${TAG}, since ${previous:-the first commit}." >> "${GITHUB_STEP_SUMMARY}"
+
+      # The action at this tag, running the version this tag published.
+      - uses: ./
+        id: review
+        if: steps.key.outputs.present == 'true'
+        with:
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          version: ${{ steps.range.outputs.version }}
+          from: ${{ steps.range.outputs.from }}
+          to: ${{ inputs.tag }}
+          out: sprint-reviews/${{ inputs.tag }}
+
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.key.outputs.present == 'true' && steps.review.outputs.deck != ''
+        with:
+          name: sprint-review-${{ inputs.tag }}
+          path: sprint-reviews/${{ inputs.tag }}
+          retention-days: 90

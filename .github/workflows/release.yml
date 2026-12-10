@@ -71,3 +71,11 @@ jobs:
           curl -sL https://github.com/modelcontextprotocol/registry/releases/download/v1.8.12/mcp-publisher_linux_amd64.tar.gz | tar xz mcp-publisher
           ./mcp-publisher login github-oidc
           ./mcp-publisher publish
+
+  # The sprint review of this release, made with the version just published.
+  sprint-review:
+    needs: [release-please, publish]
+    uses: ./.github/workflows/sprint-review.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag }}
+    secrets: inherit

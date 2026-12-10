@@ -1,0 +1,32 @@
+# sprint-review configuration for sprint-review itself: every release gets a sprint review
+# deck of what changed since the previous release (.github/workflows/sprint-review.yml).
+# Reference: docs/configuration.md
+#
+# Locally, with ANTHROPIC_API_KEY set:
+#   npx @guuskeunen/sprint-review@0.7 --from sprint-review-v0.6.0 --to sprint-review-v0.7.0 --dry-run
+
+product:
+  name: sprint-review
+  description: >-
+    A command line tool, GitHub Action and MCP server that turns a sprint's git history into a
+    sprint review deck anyone can follow. AI writes the words; code checks every claim, and
+    places every picture and number.
+
+# People who use sprint-review on their own projects: what they can do now.
+audience: customers
+
+language: English
+
+brand:
+  from: https://guuskeunen.github.io/sprint-review/
+
+# The tool itself. Tests, docs and the pipeline can only go under the hood.
+productPaths:
+  - src/
+  - assets/
+  - plugin/
+  - action.yml
+
+ignore:
+  - "^Merge "
+  - "^chore\\(main\\): release"
