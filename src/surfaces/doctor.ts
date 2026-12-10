@@ -6,7 +6,7 @@ import { relative, resolve } from 'node:path';
 import type { Config, TrackerConfig } from '../config.ts';
 import { githubRepo, githubToken } from '../git/github.ts';
 import { jiraAccess } from '../issues/jira.ts';
-import { History, type RepoHistory } from '../git/history.ts';
+import { History, localDay, type RepoHistory } from '../git/history.ts';
 import { findChangelog } from '../git/releases.ts';
 import { bedrockAuth, clientFor, isLocal, keyEnvFor, PRESETS } from '../ai/providers.ts';
 import { ModelError, refusesTools, type ModelClient, type ModelRequest } from '../ai/model.ts';
@@ -248,7 +248,7 @@ async function liveChecks(config: Config, env: NodeJS.ProcessEnv = process.env, 
     const started = Date.now();
     const answer = await client.ask({ system: 'You check that a tool works. Answer through the tool, in as few tokens as you can.', maxTokens: LIVE_TOKENS, ...request });
     const seconds = ((Date.now() - started) / 1000).toFixed(1);
-    const price = free ? null : priceOf(config.model, answer.model, new Date().toISOString().slice(0, 10));
+    const price = free ? null : priceOf(config.model, answer.model, localDay());
     const cost = free ? 'free' : price ? `cost ${dollars((answer.usage.input * price.input + answer.usage.output * price.output) / 1_000_000)}` : 'a fraction of a cent';
     return { answer, how: `${seconds} s, ${cost}` };
   };

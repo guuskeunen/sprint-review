@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import type { ScreenshotConfig } from '../config.ts';
 import type { ChangedScreen, Device } from '../types.ts';
-import type { Range, RepoHistory } from '../git/history.ts';
+import { localDay, type Range, type RepoHistory } from '../git/history.ts';
 import { compareScreens } from './compare.ts';
 
 /** Reading more changed screens than get a slide: a menu change rewrites every picture, and the model picks the ones worth showing. */
@@ -202,7 +202,7 @@ export async function rangeDays(range: Range, history: RepoHistory): Promise<{ f
   if (range.kind === 'dates') return { from: range.from, until: range.until };
   const { start, end } = await history.ends(range);
   const day = async (rev: string | null) => (rev ? (await history.dayOf(rev)).trim() : '');
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDay();
   return { from: (await day(start)) || today, until: (await day(end)) || today };
 }
 

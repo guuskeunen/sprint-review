@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import type { Config } from '../config.ts';
+import { localDay } from '../git/history.ts';
 
 /**
  * What the model said about a picture, kept in the output folder by the picture's own bytes, so a
@@ -37,7 +38,7 @@ export function memoryKey(question: string, config: Config, ...pictures: Buffer[
 }
 
 /** The memory in the config's output folder. A missing or broken file is an empty memory. */
-export function pictureMemory(config: Config, today = new Date().toISOString().slice(0, 10)): PictureMemory {
+export function pictureMemory(config: Config, today = localDay()): PictureMemory {
   const file = resolve(config.root, config.output.dir, MEMORY_FILE);
   const entries = read(file);
   let changed = false;

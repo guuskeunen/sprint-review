@@ -28,6 +28,7 @@ import { runWholeJob, WholeJobEcho } from '../bench/whole-job.ts';
 import { runRejudge } from '../bench/whole-job-saved.ts';
 import { basename, resolve } from 'node:path';
 import { launchOptions, loadPlaywright } from '../src/screens/capture.ts';
+import { localDay } from '../src/git/history.ts';
 import { normalize } from '../src/config.ts';
 import { clientFor } from '../src/ai/providers.ts';
 import type { ModelClient } from '../src/ai/model.ts';
@@ -61,7 +62,7 @@ if (!values.echo) {
   const dir = fileURLToPath(new URL('../bench/results/', import.meta.url));
   mkdirSync(dir, { recursive: true });
   // A second run on the same day gets its own file: an earlier report is never overwritten.
-  const base = `${dir}${new Date().toISOString().slice(0, 10)}-${kind}${label.replace(/[^\w.-]+/g, '-')}`;
+  const base = `${dir}${localDay()}-${kind}${label.replace(/[^\w.-]+/g, '-')}`;
   let file = `${base}.md`;
   for (let n = 2; existsSync(file); n++) file = `${base}-${n}.md`;
   writeFileSync(file, md);

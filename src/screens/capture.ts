@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { CaptureConfig } from '../config.ts';
+import { localDay } from '../git/history.ts';
 
 export class CaptureError extends Error {}
 
@@ -39,7 +40,7 @@ interface Browser {
  * day: `<dir>/2026-11-16/customer-page-desktop.png`. The next sprint compares against them.
  * Masked selectors are painted over before the picture is taken.
  */
-export async function capture(config: CaptureConfig, root: string, day = new Date().toISOString().slice(0, 10), onStep: (m: string) => void = () => {}, elementTimeout = 15_000): Promise<string[]> {
+export async function capture(config: CaptureConfig, root: string, day = localDay(), onStep: (m: string) => void = () => {}, elementTimeout = 15_000): Promise<string[]> {
   // Playwright with its own browser, or playwright-core with the Chrome already installed: no download.
   const found = await loadPlaywright();
   if (!found) throw new CaptureError('Taking screenshots needs Playwright: npm install --save-dev playwright-core (uses your installed Chrome), or playwright && npx playwright install chromium');

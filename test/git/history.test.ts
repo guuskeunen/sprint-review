@@ -59,3 +59,13 @@ test('sprint.branch reads the sprint from origin/<branch>, and a checkout behind
   assert.equal(missedWork(range, onDevelop, history), null);
   assert.equal(missedWork({ ...sprint, at: 'origin/develop' }, plain, history), null, 'a branch passed on purpose is not second-guessed');
 });
+
+test('today is the local day git counts in, not the UTC day', () => {
+  const module = new URL('../../src/git/history.ts', import.meta.url).href;
+  const day = (tz: string, at: string) => execFileSync(process.execPath, ['--input-type=module', '-e',
+    `const { localDay } = await import(${JSON.stringify(module)}); console.log(localDay(new Date(${JSON.stringify(at)})));`,
+  ], { env: { ...process.env, TZ: tz } }).toString().trim();
+  assert.equal(day('Asia/Tokyo', '2026-12-10T19:23:00Z'), '2026-12-11', 'Tokyo at 04:23 is already the next day');
+  assert.equal(day('America/Los_Angeles', '2026-12-11T04:00:00Z'), '2026-12-10', 'a US evening is still the same day');
+  assert.equal(day('UTC', '2026-12-10T19:23:00Z'), '2026-12-10');
+});

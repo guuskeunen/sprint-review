@@ -328,6 +328,15 @@ export function parseRoadmap(text: string): Milestone[] {
   return out;
 }
 
+/**
+ * A moment's day (default now) as YYYY-MM-DD in local time, the clock git's --since and --until
+ * count in. The UTC day is a day off in the evening in the Americas and the morning in Asia.
+ */
+export function localDay(now = new Date()): string {
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+}
+
 /** A week before a day, so a shallow fetch also has the commit the sprint starts from. */
 function earlier(day: string): string {
   return new Date(Date.parse(`${day}T00:00:00Z`) - 7 * 86_400_000).toISOString().slice(0, 10);

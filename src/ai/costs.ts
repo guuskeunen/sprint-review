@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import type { Config, ModelConfig } from '../config.ts';
+import { localDay } from '../git/history.ts';
 import type { ModelAnswer, ModelClient, ModelRequest, Usage } from './model.ts';
 
 /**
@@ -173,7 +174,7 @@ export function pastCosts(config: Config): number[] {
 }
 
 /** Adds a finished run to the ledger. */
-export function recordRun(config: Config, result: Run, date = new Date().toISOString().slice(0, 10)) {
+export function recordRun(config: Config, result: Run, date = localDay()) {
   return recordCost(config, { date, from: result.review.from, until: result.review.until, provider: config.model.provider, models: result.models, input: result.usage.input, output: result.usage.output, usd: result.cost.usd });
 }
 

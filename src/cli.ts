@@ -7,7 +7,7 @@ import { ConfigError, configTemplate, findConfigFile, loadConfig, normalize, typ
 import { generate, NothingToReview, rangeFor } from './review/generate.ts';
 import { readSprint, withContext } from './review/sprint.ts';
 import { githubToken } from './git/github.ts';
-import { GitError, type Range } from './git/history.ts';
+import { GitError, localDay, type Range } from './git/history.ts';
 import { ModelError } from './ai/model.ts';
 import { clientFor, isLocal } from './ai/providers.ts';
 import { resultOf, writeOutputs, writtenFiles } from './review/output.ts';
@@ -241,7 +241,7 @@ async function dryRun(config: Config, asked: Range): Promise<number> {
   out(`${bold('Commits')}   ${commits.length} (${commits.filter((x) => x.product).length} touch product code)`);
   out(`${bold('Model')}     ${config.model.name} ${dim(`via ${config.model.provider}`)}${config.model.fallback ? dim(` (fallback ${config.model.fallback})`) : ''}`);
   out(`${bold('Estimate')}  about ${tokens.toLocaleString('en-US')} input tokens for the writer and the reader`);
-  const price = priceOf(config.model, config.model.name, new Date().toISOString().slice(0, 10));
+  const price = priceOf(config.model, config.model.name, localDay());
   // The writer and the reader both read the commits (and a revision reads the draft again), so the
   // input counts about twice. Output grows with the sprint: about 600 tokens a product commit, at
   // most 30,000 (a sprint of 42 product commits wrote 25,000), and a third of that at least.

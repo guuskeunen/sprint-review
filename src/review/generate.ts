@@ -3,7 +3,7 @@ import { extname, resolve } from 'node:path';
 import type { Config } from '../config.ts';
 import { coverScreens } from '../deck/plan.ts';
 import type { ChangedScreen, Milestone, Review, ReviewScreen, ReviewTheme, UsageMetric, WrittenTheme } from '../types.ts';
-import type { Range, RepoHistory } from '../git/history.ts';
+import { localDay, type Range, type RepoHistory } from '../git/history.ts';
 import { rangeDays, screens as openScreens, type Screens } from '../screens/screenshots.ts';
 import { capture } from '../screens/capture.ts';
 import { write } from '../ai/writer.ts';
@@ -442,8 +442,9 @@ export async function captureToday(config: Config, history: RepoHistory, range: 
   }
 }
 
+/** Today in local time, as git reads --since and --until. */
 function today(): string {
-  return iso(new Date());
+  return localDay();
 }
 
 function iso(d: Date): string {
