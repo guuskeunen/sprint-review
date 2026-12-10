@@ -40,6 +40,19 @@ test('no access to the GitHub API leaves the commits as they were and stops aski
   assert.deepEqual(commits, input);
 });
 
+test('a commit GitHub does not know (422, not pushed yet) is skipped and the next ones are still looked up', async () => {
+  const fake = (async (url: string) => {
+    if (String(url).includes('/aaaaaaa/')) return response(422, { message: 'No commit found for SHA: aaaaaaa' });
+    const n = String(url).includes('/bbbbbbb/') ? 7 : 8;
+    return response(200, [{ number: n, title: `PR ${n}`, body: '', merged_at: '2026-11-10T10:00:00Z' }]);
+  }) as unknown as typeof fetch;
+  const { commits, found } = await withPullRequests([commit('aaaaaaa'), commit('bbbbbbb'), commit('ccccccc')], 'acme/spoke', 'token', fake);
+  assert.equal(found, 2);
+  assert.equal(commits[0]!.pullRequest, undefined);
+  assert.equal(commits[1]!.pullRequest?.number, 7);
+  assert.equal(commits[2]!.pullRequest?.number, 8);
+});
+
 test('the GitHub repository comes from the config, GITHUB_REPOSITORY or the origin remote', () => {
   const dir = demoRepo();
   const history = new History(dir);

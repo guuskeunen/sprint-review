@@ -130,7 +130,8 @@ export async function withPullRequests(
       const res = await fetchImpl(`${GITHUB_API}/repos/${repo}/commits/${c.hash}/pulls`, { headers, signal: AbortSignal.timeout(15_000) });
       if (!res.ok) {
         // 401/403/404 mean no access or no such repo: stop asking. Rate limits too.
-        if ([401, 403, 404, 422, 429].includes(res.status)) failed = true;
+        // 422 is one commit GitHub doesn't know (not pushed yet): go on with the next one.
+        if ([401, 403, 404, 429].includes(res.status)) failed = true;
         out.push(c);
         continue;
       }
