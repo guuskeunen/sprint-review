@@ -97,8 +97,8 @@ export interface HoodItem {
   kind: HoodKind;
 }
 
-/** How a theme slide is laid out. auto picks from the content: a screenshot gets split, none gets icon. */
-export const THEME_LAYOUTS = ['auto', 'split', 'full', 'icon', 'card'] as const;
+/** How a theme slide is laid out. auto picks from the content: a screenshot gets split, none gets icon. text: the points alone, no icons. */
+export const THEME_LAYOUTS = ['auto', 'split', 'full', 'icon', 'text', 'card'] as const;
 export type ThemeLayout = (typeof THEME_LAYOUTS)[number];
 
 export interface WrittenTheme {

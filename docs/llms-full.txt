@@ -1418,7 +1418,7 @@ What you can change:
 | Change the cover's picture | `cover`: `{ "picture": "none" }`, `"logo"`, `"auto"` or a screen's name, and `"title"` for the word under the logo. It overrides [`deck.cover`](configuration.md) for this deck; the editor's *Cover* card has the same menu. |
 | Change what a theme brings | `value`: `faster`, `quality`, `less_manual_work`, `less_risk`, `insight`, or `null`. |
 | Remove a theme's picture | Set `screen` to `null`. |
-| Change a slide's layout | `layout`: `auto`, `split`, `full`, `icon` or `card` (see [design](design.md#theme-layouts)). |
+| Change a slide's layout | `layout`: `auto`, `split`, `full`, `icon`, `text` or `card` (see [design](design.md#theme-layouts)). |
 | Label a line under the hood | `kind`: `security`, `reliability`, `speed` or `maintenance`. |
 | Fix a number | `usage`. |
 
@@ -1523,7 +1523,8 @@ The deck picks a layout from what a theme has. You can override it per theme in 
 | `split` | The theme has a desktop screenshot | Points beside the picture. |
 | `full` | The screenshot is at least 2.4 times as wide as it is tall (a row of cards), or chosen by hand | The screenshot fills the slide's width, with the points in a row below it. Beside the points a strip would shrink to a thin band. |
 | `phone` | The screenshot is a phone screen | Points beside an upright phone. |
-| `icon` | No screenshot | The points side by side across the slide, the icon small above them; one or two points at title size. |
+| `icon` | No screenshot | The points side by side across the slide, the icon small above them; one or two points at title size. When every point has its own icon, those show and the theme's icon does not. |
+| `text` | Chosen by hand | Like `icon`, with no icons at all: for a slide where they add nothing. |
 | `card` | Chosen by hand | The theme goes on the shared *More changes* slide. |
 | `auto` | The default | The deck decides. |
 

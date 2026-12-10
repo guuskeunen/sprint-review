@@ -49,3 +49,26 @@ test('review.json takes a point as text or as { text, icon, tone }, and refuses 
   const v = validReview({ ...r, themes: [{ ...r.themes[0]!, points: ['', { text: ' ', icon: 'clipboard-check' }, { text: 'kept', icon: 'clipboard-check', tone: 'accent' }] }] });
   assert.deepEqual(v.themes[0]!.points, [{ text: 'kept', icon: 'clipboard-check', tone: 'accent' }]);
 });
+
+/** The theme slide of the sample's first theme, with no screenshot: the icon layout. */
+const themeSlide = (html: string) => /<section class="[^"]*" data-ref="theme-0">[\s\S]*?<\/section>/.exec(html)![0];
+const iconSlide = (points: unknown[], layout?: string) => {
+  const r = sample();
+  r.themes[0] = { ...r.themes[0]!, screen: null, points: points as never, ...(layout ? { layout: layout as never } : {}) };
+  return themeSlide(renderDeck(validReview(r)));
+};
+
+test('on a slide without a picture, points that each have an icon take the place of the theme icon', () => {
+  const all = iconSlide([{ text: 'One', icon: 'clipboard-check' }, { text: 'Two', icon: 'sparkles' }]);
+  assert.doesNotMatch(all, /class="tile/, 'one icon per point, not a big one above the first');
+  assert.equal(all.match(/class="point-icon"/g)?.length, 2);
+  assert.match(iconSlide(['One', 'Two']), /class="tile/, 'plain points keep the theme icon');
+  assert.match(iconSlide(['One', { text: 'Two', icon: 'sparkles' }]), /class="tile/, 'some points with an icon: the theme icon stays');
+});
+
+test('layout text shows the points across the slide with no icons at all', () => {
+  const slide = iconSlide(['One', { text: 'Two', icon: 'sparkles' }], 'text');
+  assert.match(slide, /class="slide theme layout-text"/);
+  assert.doesNotMatch(slide, /class="tile|point-icon/);
+  assert.match(slide, /<li class="rise"[^>]*>Two<\/li>/);
+});

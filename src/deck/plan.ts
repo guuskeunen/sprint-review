@@ -3,7 +3,7 @@ import type { Milestone, Review, ReviewTheme } from '../types.ts';
 import { imageSize } from './images.ts';
 
 /** How a theme slide is drawn: beside a screenshot, a large screenshot, a phone, or the icon. */
-export type ThemeSlideLayout = 'split' | 'full' | 'phone' | 'icon';
+export type ThemeSlideLayout = 'split' | 'full' | 'phone' | 'icon' | 'text';
 
 export type PlannedSlide =
   | { kind: 'cover' }
@@ -99,6 +99,7 @@ export function numbers(review: Review) {
 
 /** The layout a theme asked for, or the one its content suits. A layout that needs a picture falls back to the icon. */
 function themeLayout(th: ReviewTheme): ThemeSlideLayout {
+  if (th.layout === 'text') return 'text';
   if (!th.screen) return 'icon';
   if (th.screen.device === 'phone') return 'phone';
   if (th.layout === 'full') return 'full';

@@ -154,7 +154,7 @@ export async function renderPptx(review: Review, options: PptxOptions = {}): Pro
         const pic = th.screen;
         // The PowerPoint shows the words of each point; an icon on a point is for the HTML deck.
         const texts = th.points.map(pointText);
-        if (!pic || p.layout === 'icon') {
+        if (!pic || p.layout === 'icon' || p.layout === 'text') {
           // No picture: the points side by side across the slide's width, each under an accent line, in the middle of the room.
           const n = Math.max(1, texts.length);
           const w = (CW - 0.45 * (n - 1)) / n;

@@ -123,7 +123,7 @@ export function renderDeck(review: Review, options: RenderOptions = {}): string 
     const style = [tone ? `--tone: ${tone}` : '', i ? `--i: ${i}` : ''].filter(Boolean).join('; ');
     return `<li class="rise with-icon"${style ? ` style="${style}"` : ''}><span class="point-icon">${themeIcon(p.icon)}</span>${esc(p.text)}</li>`;
   };
-  const points = (items: Point[], from: number, extra = '') => `<ul class="points${extra}">${items.map((p, j) => `\n      ${point(p, j + from)}`).join('')}
+  const points = (items: Point[], from: number, extra = '', icons = true) => `<ul class="points${extra}">${items.map((p, j) => `\n      ${point(icons ? p : pointText(p), j + from)}`).join('')}
     </ul>`;
   const logoImg = logo ? `<img class="brand-logo plate" src="${logo}" alt="${esc(org)}">` : '';
 
@@ -189,8 +189,9 @@ export function renderDeck(review: Review, options: RenderOptions = {}): string 
             : `<img src="${picture(th.screen.image)}" alt="${esc(alt)}">`;
         const shot = th.screen ? `<figure class="screen ${p.layout === 'phone' ? 'phone ' : ''}rise"${rise(3)}>${media}</figure>` : '';
         const body =
-          p.layout === 'icon'
-            ? `<div class="tile rise"${rise(2)}>${themeIcon(th.icon)}</div>\n    ${points(th.points, 3, th.points.length <= FEW_POINTS ? ' few' : '')}`
+          p.layout === 'icon' || p.layout === 'text'
+            ? // Points that each have an icon take the theme icon's place; text shows no icons at all.
+              `${p.layout === 'icon' && !th.points.every((x) => typeof x !== 'string') ? `<div class="tile rise"${rise(2)}>${themeIcon(th.icon)}</div>\n    ` : ''}${points(th.points, 3, th.points.length <= FEW_POINTS ? ' few' : '', p.layout === 'icon')}`
             : p.layout === 'full'
               ? `${shot}\n    ${points(th.points, 4)}`
               : `${points(th.points, 2)}\n    ${shot}`;

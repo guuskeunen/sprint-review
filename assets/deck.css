@@ -127,12 +127,12 @@
   .theme .screen.phone img { width: auto; height: 100%; max-height: 56vh; aspect-ratio: 390 / 844; border: .45rem solid var(--ink); border-radius: 2.2rem; }
   /* No picture: the points carry the slide, side by side across its width under an accent line, the
      icon small above them. The block sits in the middle of the room below the title. */
-  .theme.layout-icon .body { grid-template-columns: minmax(0, 1fr); align-content: center; gap: 5vh; padding-bottom: 6vh; }
+  .theme.layout-icon .body, .theme.layout-text .body { grid-template-columns: minmax(0, 1fr); align-content: center; gap: 5vh; padding-bottom: 6vh; }
   .theme.layout-icon .tile { width: clamp(3.6rem, 11vh, 7.5rem); border-radius: 26%; }
-  .theme.layout-icon .points { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3.2vw; max-width: none; }
-  .theme.layout-icon .points li, .theme.layout-icon .points li:first-child { border-top: 3px solid var(--accent); padding: 3vh 0 0; color: var(--ink); max-width: 30ch; }
+  .theme.layout-icon .points, .theme.layout-text .points { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3.2vw; max-width: none; }
+  .theme.layout-icon .points li, .theme.layout-text .points li, .theme.layout-icon .points li:first-child, .theme.layout-text .points li:first-child { border-top: 3px solid var(--accent); padding: 3vh 0 0; color: var(--ink); max-width: 30ch; }
   /* One or two points have the room to be read from the back of the room: title size, lighter than the title. */
-  .theme.layout-icon .points.few li { font-size: var(--fs-title); line-height: 1.18; letter-spacing: -0.02em; font-weight: 400; color: var(--ink-soft); max-width: 22ch; }
+  .theme.layout-icon .points.few li, .theme.layout-text .points.few li { font-size: var(--fs-title); line-height: 1.18; letter-spacing: -0.02em; font-weight: 400; color: var(--ink-soft); max-width: 22ch; }
   .tile { width: clamp(7rem, 26vh, 16rem); aspect-ratio: 1; border-radius: 28%; display: grid; place-items: center; color: var(--accent); background: linear-gradient(145deg, var(--accent-soft), #fff); border: 1px solid color-mix(in srgb, var(--accent) 18%, #fff); box-shadow: 0 20px 50px -20px color-mix(in srgb, var(--accent) 45%, transparent); }
   .tile .icon { width: 52%; height: 52%; }
   .slide.active .tile.rise { animation: pop .4s cubic-bezier(.3, 1.3, .5, 1) both; }
@@ -306,7 +306,7 @@
     .theme .body, .theme.flip .body { grid-template-columns: 1fr !important; gap: 3vh; }
     .theme .body > .screen { order: 0 !important; height: auto; }
     .theme .screen.phone img { height: 46vh; }
-    .theme.layout-full .points, .theme.layout-icon .points { grid-auto-flow: row; gap: 2vh; }
+    .theme.layout-full .points, .theme.layout-icon .points, .theme.layout-text .points { grid-auto-flow: row; gap: 2vh; }
     .tile { width: 6rem; }
     .cards, .cards.two, .also-list, .also-list.dense, .audience, .audience.two { grid-template-columns: 1fr; max-width: none; }
     .compare:not(.phone) .pair { --gap: 3vh; --w: min(100cqw, calc((100cqh - 2 * var(--cap) - var(--gap)) / 2 * var(--r, 1.6))); grid-template-columns: var(--w); }

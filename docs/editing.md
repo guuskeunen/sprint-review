@@ -70,7 +70,7 @@ What you can change:
 | Change the cover's picture | `cover`: `{ "picture": "none" }`, `"logo"`, `"auto"` or a screen's name, and `"title"` for the word under the logo. It overrides [`deck.cover`](configuration.md) for this deck; the editor's *Cover* card has the same menu. |
 | Change what a theme brings | `value`: `faster`, `quality`, `less_manual_work`, `less_risk`, `insight`, or `null`. |
 | Remove a theme's picture | Set `screen` to `null`. |
-| Change a slide's layout | `layout`: `auto`, `split`, `full`, `icon` or `card` (see [design](design.md#theme-layouts)). |
+| Change a slide's layout | `layout`: `auto`, `split`, `full`, `icon`, `text` or `card` (see [design](design.md#theme-layouts)). |
 | Label a line under the hood | `kind`: `security`, `reliability`, `speed` or `maintenance`. |
 | Fix a number | `usage`. |
 

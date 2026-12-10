@@ -36,7 +36,7 @@ export interface EditorServer {
  * edit and the slide being edited reach it as they happen, before anything is saved.
  */
 /** The layouts as the editor offers them. */
-const LAYOUT_NAMES: Record<ThemeLayout, string> = { auto: 'Automatic', split: 'Text beside the picture', full: 'Large picture', icon: 'Icon, no picture', card: 'A card on the shared slide' };
+const LAYOUT_NAMES: Record<ThemeLayout, string> = { auto: 'Automatic', split: 'Text beside the picture', full: 'Large picture', icon: 'Icon, no picture', text: 'Text only, no icons', card: 'A card on the shared slide' };
 
 export async function startEditor(file: string, config: Config, port = 4321): Promise<EditorServer> {
   const token = randomBytes(18).toString('base64url');
