@@ -8,7 +8,7 @@
 import { readSlides } from '../src/ai/writer.ts';
 import type { Config } from '../src/config.ts';
 import type { ModelClient } from '../src/ai/model.ts';
-import type { Review, WrittenReview } from '../src/types.ts';
+import { pointText, type Review, type WrittenReview } from '../src/types.ts';
 import { isFatal } from './bench.ts';
 
 export interface Read {
@@ -23,7 +23,7 @@ export function writtenOf(review: Review): WrittenReview {
   return {
     headline: review.headline,
     summaryNotes: null,
-    themes: review.themes.map((t) => ({ title: t.title, icon: t.icon, screen: null, device: t.device, value: t.value, effect: t.effect, points: t.points, notes: null })),
+    themes: review.themes.map((t) => ({ title: t.title, icon: t.icon, screen: null, device: t.device, value: t.value, effect: t.effect, points: t.points.map(pointText), notes: null })),
     underTheHood: review.underTheHood,
     alsoShipped: review.alsoShipped ?? [],
     questions: review.questions,

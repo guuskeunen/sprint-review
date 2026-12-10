@@ -151,12 +151,37 @@ export interface StoredPicture {
   about?: string;
 }
 
-export interface ReviewTheme extends Omit<WrittenTheme, 'screen'> {
+export interface ReviewTheme extends Omit<WrittenTheme, 'screen' | 'points'> {
   screen: StoredPicture | null;
   /** The screen the theme is about, kept so the picture can be switched between devices later. */
   screenKey: string | null;
   /** Set in the editor or review.json to override the layout the deck picks. */
   layout?: ThemeLayout;
+  /** The writer's points as text; the editor or review.json can give a point an icon. */
+  points: Point[];
+}
+
+/** The deck's own colors a point's icon can take, besides a hex color. */
+export const TONES = ['accent', 'good', 'bad'] as const;
+
+/** A point with a small icon above it on the slide: a name from `sprint-review icons`, and a tone (the accent color by default). */
+export interface IconPoint {
+  text: string;
+  icon: string;
+  tone?: string;
+}
+
+/** A theme's point in a review: text, or text with an icon. */
+export type Point = string | IconPoint;
+
+/** A tone is one of the deck's colors or a hex color: nothing else, since it goes into the deck's CSS. */
+export function isTone(tone: unknown): tone is string {
+  return typeof tone === 'string' && ((TONES as readonly string[]).includes(tone) || /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(tone));
+}
+
+/** The words of a point, whether it has an icon or not. */
+export function pointText(p: Point): string {
+  return typeof p === 'string' ? p : p.text;
 }
 
 export interface ReviewScreen {

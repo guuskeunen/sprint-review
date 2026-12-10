@@ -5,7 +5,7 @@
  */
 import { clean } from '../src/ai/writer.ts';
 import type { Written } from '../src/review/output.ts';
-import type { Review } from '../src/types.ts';
+import { pointText, type Review } from '../src/types.ts';
 import { covers, type BenchCase, type Comparison, type DirectWay } from './bench.ts';
 
 /** One answer of the model during a run: which tool it filled in, and with what. */
@@ -80,14 +80,14 @@ function tiedBy(review: Review, recorded: Recorded[], hashes: string[], replace:
  */
 export function tracedPoints(review: Review, recorded: Recorded[], hashes: string[], replace: Record<string, string> = {}): { tied: number; points: number } {
   const tied = tiedBy(review, recorded, hashes, replace);
-  const points = review.themes.flatMap((t) => t.points);
+  const points = review.themes.flatMap((t) => t.points.map(pointText));
   return { tied: points.filter(tied).length, points: points.length };
 }
 
 /** The same for every text line of the deck: the headline, the theme points, also shipped and under the hood. */
 export function verifiedLines(review: Review, recorded: Recorded[], hashes: string[], replace: Record<string, string> = {}): { tied: number; lines: number } {
   const tied = tiedBy(review, recorded, hashes, replace);
-  const lines = [review.headline ?? '', ...review.themes.flatMap((t) => t.points), ...(review.alsoShipped ?? []), ...review.underTheHood.map((h) => h.text)].filter(Boolean);
+  const lines = [review.headline ?? '', ...review.themes.flatMap((t) => t.points.map(pointText)), ...(review.alsoShipped ?? []), ...review.underTheHood.map((h) => h.text)].filter(Boolean);
   return { tied: lines.filter(tied).length, lines: lines.length };
 }
 
@@ -102,7 +102,7 @@ export function pipelineGot(c: BenchCase, review: Review, run: PipelineRun): Wha
   const hasScreens = !!c.config.screenshots;
   const pictured = review.themes.filter((t) => t.screen && t.screenKey);
   const wrong = pictured
-    .filter((t) => !c.expect.themes.some((e) => covers([t.title, t.effect ?? '', ...t.points].join('\n'), e) && e.screens?.includes(t.screenKey!)))
+    .filter((t) => !c.expect.themes.some((e) => covers([t.title, t.effect ?? '', ...t.points.map(pointText)].join('\n'), e) && e.screens?.includes(t.screenKey!)))
     .map((t) => `${t.title}: ${t.screenKey}`);
   const expected = c.expect.beforeAfter ?? [];
   return {
@@ -136,7 +136,7 @@ function brandIn(c: BenchCase, html: string): WhatYouGet['brand'] {
  * from a chat answer. The steps are an estimate of what a person does by hand.
  */
 export function directGot(c: BenchCase, review: Review, hashes: string[], way: DirectWay): WhatYouGet {
-  const points = review.themes.flatMap((t) => t.points);
+  const points = review.themes.flatMap((t) => t.points.map(pointText));
   const tied = points.filter((p) => holdsHash(p, hashes)).length;
   const steps = directSteps(c, way);
   return {

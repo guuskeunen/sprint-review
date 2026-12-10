@@ -1,3 +1,4 @@
+import { pointText } from '../types.ts';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -161,7 +162,7 @@ async function runJob(job: Job, base: Config, range: ReturnType<typeof rangeFor>
       from: r.from,
       until: r.until,
       headline: r.headline,
-      themes: r.themes.map((t) => ({ title: t.title, effect: t.effect, points: t.points })),
+      themes: r.themes.map((t) => ({ title: t.title, effect: t.effect, points: t.points.map(pointText) })),
       alsoShipped: r.alsoShipped ?? [],
       underTheHood: r.underTheHood.map((h) => h.text),
       questions: r.questions,

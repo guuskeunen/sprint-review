@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { normalize } from '../../src/config.ts';
 import { startEditor, validReview } from '../../src/surfaces/editor.ts';
-import type { Review } from '../../src/types.ts';
+import { pointText, type Review } from '../../src/types.ts';
 import { sample } from '../helpers.ts';
 
 test('the editor serves the form, previews, saves and rebuilds, and refuses requests without its token', async () => {
@@ -79,7 +79,7 @@ test('validReview drops empty lines and refuses a broken review', () => {
   r.themes[0]!.points.push('  ');
   r.underTheHood.push({ text: '', kind: 'speed' });
   const v = validReview(r);
-  assert.ok(v.themes[0]!.points.every((p) => p.trim()));
+  assert.ok(v.themes[0]!.points.every((p) => pointText(p).trim()));
   assert.ok(v.underTheHood.every((p) => p.text.trim()));
   assert.throws(() => validReview({ ...r, themes: [{ title: 1 }] }), /theme/);
 });
@@ -104,6 +104,28 @@ test('the editor downloads the saved review as a PDF page, a PowerPoint and an H
     assert.match(await html.text(), /<section class="slide/);
     const pdf = await (await fetch(`${editor.url}download/pdf?token=${token}`)).text();
     assert.match(pdf, /window\.print\(\)/);
+  } finally {
+    await editor.close();
+  }
+});
+
+test('the editor saves a point with an icon, offers the icons per point, and refuses an icon it does not know', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'edit-icons-'));
+  const file = join(dir, 'review.json');
+  writeFileSync(file, JSON.stringify(sample()));
+  const editor = await startEditor(file, normalize({}, dir), 0);
+  try {
+    const page = await (await fetch(editor.url)).text();
+    assert.match(page, /pointList\('Points', t\.points/);
+    const token = /"token":"([^"]+)"/.exec(page)![1]!;
+    const headers = { 'x-sprint-review-token': token, 'content-type': 'application/json' };
+    const review = sample();
+    review.themes[0]!.points[0] = { text: 'Bookings arrive as tasks', icon: 'clipboard-check' };
+    assert.equal((await fetch(`${editor.url}api/review`, { method: 'PUT', headers, body: JSON.stringify(review) })).status, 200);
+    assert.deepEqual((JSON.parse(readFileSync(file, 'utf8')) as Review).themes[0]!.points[0], { text: 'Bookings arrive as tasks', icon: 'clipboard-check' });
+    assert.match(readFileSync(join(dir, 'deck.html'), 'utf8'), /<span class="point-icon">[\s\S]*?<\/span>Bookings arrive as tasks/);
+    review.themes[0]!.points[0] = { text: 'x', icon: 'rocket' };
+    assert.equal((await fetch(`${editor.url}api/review`, { method: 'PUT', headers, body: JSON.stringify(review) })).status, 400);
   } finally {
     await editor.close();
   }

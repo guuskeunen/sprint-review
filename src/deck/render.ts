@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import type { Review } from '../types.ts';
+import { isTone, pointText, TONES, type Point, type Review } from '../types.ts';
 import { fill, labelsFor, localeOf, releasedText, type Labels } from './i18n.ts';
 import { palette } from './colors.ts';
 import { buttonIcon, themeIcon, valueIcon } from './icons.ts';
@@ -112,7 +112,14 @@ export function renderDeck(review: Review, options: RenderOptions = {}): string 
     <p class="eyebrow rise">${eyebrow}${extra}</p>
     <h2 class="rise"${rise(1)}>${esc(title)}</h2>
   </header>`;
-  const points = (items: string[], from: number, extra = '') => `<ul class="points${extra}">${items.map((p, j) => `\n      <li class="rise"${rise(j + from)}>${esc(p)}</li>`).join('')}
+  // A point with an icon shows it above its words, in its tone (a deck color or a hex color) or the accent.
+  const point = (p: Point, i: number) => {
+    if (typeof p === 'string') return `<li class="rise"${rise(i)}>${esc(p)}</li>`;
+    const tone = p.tone && isTone(p.tone) ? ((TONES as readonly string[]).includes(p.tone) ? `var(--${p.tone})` : p.tone) : null;
+    const style = [tone ? `--tone: ${tone}` : '', i ? `--i: ${i}` : ''].filter(Boolean).join('; ');
+    return `<li class="rise with-icon"${style ? ` style="${style}"` : ''}><span class="point-icon">${themeIcon(p.icon)}</span>${esc(p.text)}</li>`;
+  };
+  const points = (items: Point[], from: number, extra = '') => `<ul class="points${extra}">${items.map((p, j) => `\n      ${point(p, j + from)}`).join('')}
     </ul>`;
   const logoImg = logo ? `<img class="brand-logo plate" src="${logo}" alt="${esc(org)}">` : '';
 
@@ -185,7 +192,7 @@ export function renderDeck(review: Review, options: RenderOptions = {}): string 
       case 'cards': {
         const themes = p.indexes.map((i) => review.themes[i]!);
         // The points of a theme on a card go to the notes: the card has room for its message only.
-        const notes = themes.map((th) => [th.title, ...th.points].join(': ')).join('\n');
+        const notes = themes.map((th) => [th.title, ...th.points.map(pointText)].join(': ')).join('\n');
         return `<section class="slide" data-ref="cards">
   ${head(esc(t.moreLabel), t.moreTitle)}
   <div class="cards${themes.length === 2 ? ' two' : ''}">${themes

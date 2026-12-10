@@ -1,4 +1,4 @@
-import type { Review } from '../types.ts';
+import { pointText, type Review } from '../types.ts';
 import { fill, labelsFor, localeOf, releasedText, type Labels } from './i18n.ts';
 import sharp from 'sharp';
 // Types only: erased from the build, so pptxgenjs stays an optional peer.
@@ -141,12 +141,14 @@ export async function renderPptx(review: Review, options: PptxOptions = {}): Pro
         const chip = th.value ? `   ·   ${t[`value_${th.value}` as keyof Labels] ?? th.value}` : '';
         head(s, `${th.title}${chip}`, th.effect ?? th.title);
         const pic = th.screen;
+        // The PowerPoint shows the words of each point; an icon on a point is for the HTML deck.
+        const texts = th.points.map(pointText);
         if (!pic || p.layout === 'icon') {
           // No picture: the points side by side across the slide's width, each under an accent line, in the middle of the room.
-          const n = Math.max(1, th.points.length);
+          const n = Math.max(1, texts.length);
           const w = (CW - 0.45 * (n - 1)) / n;
           const y = BODY_Y + 0.9;
-          th.points.forEach((text, i) => {
+          texts.forEach((text, i) => {
             const x = X + i * (w + 0.45);
             s.addShape('line', { x, y, w: Math.min(w, 5.5), h: 0, line: { color: pal.accent, width: 2.25 } });
             // One or two points have room for title size, lighter than the title.
@@ -155,21 +157,21 @@ export async function renderPptx(review: Review, options: PptxOptions = {}): Pro
         }
         else if (p.layout === 'full') {
           s.addImage({ ...place(pic.image, { x: X, y: BODY_Y, w: CW, h: BODY_H - 0.9 }, 'cover'), altText: altOf(pic.name, pic.about) });
-          const n = th.points.length;
+          const n = texts.length;
           const w = (CW - 0.3 * (n - 1)) / Math.max(1, n);
-          th.points.forEach((text, i) => s.addText(text, { x: X + i * (w + 0.3), y: 7.5 - 0.8 - 0.75, w, h: 0.75, fontFace: body, fontSize: SIZE.small, color: pal.soft, valign: 'top', margin: 0 }));
+          texts.forEach((text, i) => s.addText(text, { x: X + i * (w + 0.3), y: 7.5 - 0.8 - 0.75, w, h: 0.75, fontFace: body, fontSize: SIZE.small, color: pal.soft, valign: 'top', margin: 0 }));
         } else {
           const textW = p.layout === 'phone' ? 6.6 : 4.5;
           const picW = CW - textW - 0.5;
           const [tx, px] = p.flip ? [X + picW + 0.5, X] : [X, X + textW + 0.5];
-          points(s, th.points, tx, BODY_Y, textW);
+          points(s, texts, tx, BODY_Y, textW);
           s.addImage({ ...place(pic.image, { x: px, y: BODY_Y, w: picW, h: BODY_H }, p.layout === 'phone' ? 'fit' : 'cover'), altText: altOf(pic.name, pic.about) });
         }
         break;
       }
       case 'cards': {
         const themes = p.indexes.map((i) => review.themes[i]!);
-        const s = newSlide(themes.map((th) => [th.title, ...th.points].join(': ')).join('\n'));
+        const s = newSlide(themes.map((th) => [th.title, ...th.points.map(pointText)].join(': ')).join('\n'));
         head(s, t.moreLabel, t.moreTitle);
         const perRow = Math.min(3, themes.length);
         const rows = Math.ceil(themes.length / perRow);

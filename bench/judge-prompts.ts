@@ -15,7 +15,7 @@
 import { DENSITY, type Config } from '../src/config.ts';
 import { HOOD_POINTS, POINT_WORDS_MAX, TITLE_WORDS_MAX } from '../src/ai/writer.ts';
 import type { ToolSpec } from '../src/ai/model.ts';
-import type { Review } from '../src/types.ts';
+import { pointText, type Review } from '../src/types.ts';
 import { BASELINE_TOOL, baselineReview, strings, type BenchCase, type DirectAsk } from './bench.ts';
 import type { RealCase } from './judge.ts';
 
@@ -27,7 +27,7 @@ export function deckText(review: Review): string {
   const lines = [`Headline: ${one(review.headline ?? '')}`, '', 'Main changes:'];
   review.themes.forEach((t, i) => {
     lines.push(`${i + 1}. ${one(t.title)}`);
-    for (const p of t.points) lines.push(`   - ${one(p)}`);
+    for (const p of t.points) lines.push(`   - ${one(pointText(p))}`);
   });
   lines.push('', 'Technical and maintenance work:', ...review.underTheHood.map((h) => `- ${one(h.text)}`));
   const also = (review.alsoShipped ?? []).map(one).filter(Boolean);
