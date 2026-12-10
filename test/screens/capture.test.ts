@@ -40,6 +40,22 @@ test('captures taken only after the sprint ended are left out, and the run says 
 });
 
 
+test('pictures from before the sprint are never its after picture, and the run says none were taken during it', async () => {
+  const dir = demoRepo();
+  const fixtures = new URL('../fixtures/screens/', import.meta.url).pathname;
+  const store = join(dir, '.sprint-review/screenshots');
+  for (const [day, kind] of [['2026-10-01', 'after'], ['2026-10-20', 'before']] as const) {
+    mkdirSync(join(store, day), { recursive: true });
+    writeFileSync(join(store, day, 'planner-desktop.png'), readFileSync(join(fixtures, `planner-desktop.${kind}.png`)));
+  }
+  const c = normalize({ screenshots: { source: 'capture', pages: { planner: '/planner' }, baseUrl: 'http://localhost:3000' } }, dir);
+  const shots = await screens(c.screenshots, dir, new History(dir), range, { phone: 'phone', desktop: 'desktop' });
+  assert.equal((await shots.changed()).length, 0, 'no before-and-after from two days before the sprint');
+  assert.equal(shots.available().size, 0, 'no stale pictures on theme slides');
+  assert.match(shots.note ?? '', /No screenshots were taken during the sprint \(2026-11-03 to 2026-11-16\).*2026-10-20/);
+});
+
+
 test('a page entry with a selector photographs just that element; one that is missing is skipped', async (t) => {
   const { capture } = await import('../../src/screens/capture.ts');
   const { mkdtempSync } = await import('node:fs');

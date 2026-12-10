@@ -106,10 +106,12 @@ export async function screens(config: ScreenshotConfig, root: string, history: R
     const { from, until } = await rangeDays(range, history);
     const days = existsSync(base) ? readdirSync(base).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort() : [];
     const beforeDay = [...days].reverse().find((d) => d < from) ?? null;
-    const afterDay = [...days].reverse().find((d) => d <= until && d !== beforeDay) ?? null;
+    // The after picture is taken during the sprint: an older one would swap before and after.
+    const afterDay = [...days].reverse().find((d) => d >= from && d <= until) ?? null;
     const later = afterDay ? undefined : days.find((d) => d > until);
     // A picture taken after the sprint can show work from after it, so it isn't used; say so instead of "0 pictures".
     if (later) note = `Screenshots from ${later} are left out: they were taken after the sprint's end (${until}). Take them by its last day, or end the review on ${later} or later.`;
+    else if (!afterDay && beforeDay) note = `No screenshots were taken during the sprint (${from} to ${until}): the newest are from ${beforeDay}, before it started. Run capture by the sprint's last day.`;
     startPics = beforeDay ? folderPics(join(base, beforeDay)) : new Map();
     endPics = afterDay ? folderPics(join(base, afterDay)) : new Map();
     changedIds = lightIds(endPics).filter((id) => startPics.has(id) || startPics.has(`${id}|dark`));
