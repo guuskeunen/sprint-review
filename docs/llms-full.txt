@@ -1089,7 +1089,7 @@ Run sprint-review on a schedule, so the draft is ready before the meeting.
 
 ## Setup
 
-1. Add your Anthropic API key as a repository secret named `ANTHROPIC_API_KEY` (Settings → Secrets and variables → Actions).
+1. Add the API key of your model provider as a repository secret (Settings → Secrets and variables → Actions). You need one key, for one provider: Anthropic by default, so a secret named `ANTHROPIC_API_KEY`. For another provider, see [Another model provider](#another-model-provider).
 2. Optionally commit a `sprint-review.config.yml` to the repository root.
 3. Add a workflow, such as `.github/workflows/sprint-review.yml`.
 
@@ -1209,9 +1209,9 @@ Turn on Pages first: Settings → Pages → Source: **GitHub Actions**. Pages on
 
 | Input | Default | Description |
 |---|---|---|
-| `anthropic-api-key` | | Your Anthropic API key, from a secret. Required unless you use OpenAI. |
-| `openai-api-key` | | Your OpenAI API key, for `model.provider: openai`. |
-| `github-token` | `github.token` | Reads pull request titles and descriptions, and the issues they close, as context, and repositories given as a GitHub URL in the config. `''` turns it off. |
+| `anthropic-api-key` | | Your Anthropic API key, from a secret. Only for Anthropic, the default provider. |
+| `openai-api-key` | | Your OpenAI API key. Only with `model.provider: openai`. |
+| `github-token` | `github.token` | Reads pull request titles and descriptions, and the issues they close, as context, and repositories given as a GitHub URL in the config. A `GITHUB_TOKEN` or `GH_TOKEN` set in the workflow's `env` is used instead of the default. `''` turns it off. |
 | `config` | auto | Path to the config file. |
 | `since` | | First day of the sprint, `YYYY-MM-DD`. |
 | `until` | today | Last day of the sprint. |
@@ -1234,6 +1234,18 @@ Turn on Pages first: Settings → Pages → Source: **GitHub Actions**. Pages on
 | `markdown` | Path of `review.md`. |
 | `checks` | Path of `checks.md`. |
 | `pptx` | Path of `deck.pptx`, when `pptx` is on. |
+
+## Another model provider
+
+The action needs one model key: the key of the provider in your config's [`model.provider`](configuration.md#model). The `anthropic-api-key` and `openai-api-key` inputs are shortcuts for the two most common ones. Any provider's key can instead go in the step's `env`, under the name from [Models](models.md), for example Gemini:
+
+```yaml
+      - uses: guuskeunen/sprint-review@v0
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+```
+
+The same goes for Anthropic (`ANTHROPIC_API_KEY`) and OpenAI (`OPENAI_API_KEY`), if you'd rather set those in `env` too. Keys for issue trackers, such as `LINEAR_API_KEY`, also go in `env`.
 
 ## Reviews per release instead of per sprint
 

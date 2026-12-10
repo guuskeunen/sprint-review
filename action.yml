@@ -7,15 +7,15 @@ branding:
 
 inputs:
   anthropic-api-key:
-    description: Your Anthropic API key. Store it as a repository secret. Required unless you use openai-api-key with model.provider openai.
+    description: Your Anthropic API key, from a repository secret. Only for Anthropic, the default provider. One model key is needed, for the provider in your config; any provider's key can also be set in the step's env instead.
     required: false
     default: ''
   openai-api-key:
-    description: Your OpenAI API key, for model.provider openai in the config.
+    description: Your OpenAI API key. Only with model.provider openai in the config.
     required: false
     default: ''
   github-token:
-    description: Token to read pull request titles and descriptions, and the issues they close, as context, and repositories given as a GitHub URL in the config. Empty string turns it off.
+    description: Token to read pull request titles and descriptions, and the issues they close, as context, and repositories given as a GitHub URL in the config. Default the workflow's token, unless GITHUB_TOKEN or GH_TOKEN is set in the workflow's env. Empty string turns it off.
     required: false
     default: ${{ github.token }}
   config:
@@ -103,9 +103,11 @@ runs:
       id: run
       shell: bash
       env:
-        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
-        OPENAI_API_KEY: ${{ inputs.openai-api-key }}
-        GITHUB_TOKEN: ${{ inputs.github-token }}
+        # The keys go in only when their input is set: a key in the workflow's own env must not be emptied.
+        SR_ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        SR_OPENAI_API_KEY: ${{ inputs.openai-api-key }}
+        SR_GITHUB_TOKEN: ${{ inputs.github-token }}
+        SR_DEFAULT_TOKEN: ${{ github.token }}
         SR_PPTX: ${{ inputs.pptx }}
         SR_SLACK: ${{ inputs.slack }}
         SR_DECK_URL: ${{ inputs.deck-url }}
@@ -117,6 +119,17 @@ runs:
         SR_OUT: ${{ inputs.out }}
         SR_VERSION: ${{ inputs.version }}
       run: |
+        [ -n "$SR_ANTHROPIC_API_KEY" ] && export ANTHROPIC_API_KEY="$SR_ANTHROPIC_API_KEY"
+        [ -n "$SR_OPENAI_API_KEY" ] && export OPENAI_API_KEY="$SR_OPENAI_API_KEY"
+        # github-token: given as an input it wins, and '' turns it off. Left at its default, a token
+        # the workflow set in env (GITHUB_TOKEN or GH_TOKEN, say a PAT for private repos) is kept.
+        if [ "$SR_GITHUB_TOKEN" != "$SR_DEFAULT_TOKEN" ]; then
+          unset GH_TOKEN
+          export GITHUB_TOKEN="$SR_GITHUB_TOKEN"
+        elif [ -z "${GITHUB_TOKEN:-}" ] && [ -z "${GH_TOKEN:-}" ]; then
+          export GITHUB_TOKEN="$SR_GITHUB_TOKEN"
+        fi
+        unset SR_ANTHROPIC_API_KEY SR_OPENAI_API_KEY SR_GITHUB_TOKEN SR_DEFAULT_TOKEN
         args=(generate --json)
         [ -n "$SR_CONFIG" ] && args+=(--config "$SR_CONFIG")
         [ -n "$SR_SINCE" ] && args+=(--since "$SR_SINCE")
