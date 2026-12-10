@@ -44,15 +44,19 @@ jobs:
           fi
 
       # The whole history and the tags: the review reads from the previous release to this one.
+      # In a folder of its own: in the package's own folder npx would look for sprint-review in
+      # this checkout, unbuilt, instead of installing the published version.
       - uses: actions/checkout@v7
         if: steps.key.outputs.present == 'true'
         with:
           ref: ${{ inputs.tag }}
           fetch-depth: 0
+          path: repo
 
       - name: Find the previous release
         id: range
         if: steps.key.outputs.present == 'true'
+        working-directory: repo
         env:
           TAG: ${{ inputs.tag }}
         run: |
@@ -62,12 +66,13 @@ jobs:
           echo "Sprint review of ${TAG}, since ${previous:-the first commit}." >> "${GITHUB_STEP_SUMMARY}"
 
       # The action at this tag, running the version this tag published.
-      - uses: ./
+      - uses: ./repo
         id: review
         if: steps.key.outputs.present == 'true'
         with:
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
           version: ${{ steps.range.outputs.version }}
+          config: repo/sprint-review.config.yml
           from: ${{ steps.range.outputs.from }}
           to: ${{ inputs.tag }}
           out: sprint-reviews/${{ inputs.tag }}
