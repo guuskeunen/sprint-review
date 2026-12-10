@@ -1069,7 +1069,7 @@ What it costs and sends:
 ## Tips
 
 - **Use made-up data in your test fixtures.** Then the pictures are safe to show anywhere.
-- **Photograph each new feature up close.** A whole page shows a card or a dialog only if it is open, and too small to read. A visual test that opens the feature and photographs that element (Playwright `locator.toHaveScreenshot`) gives its theme slide a picture. When a theme slide has none, `checks.md` names it under *Theme slides without a picture*, with how to add one.
+- **Photograph each new feature up close.** A whole page shows a card or a dialog only if it is open, and too small to read. A script that opens the feature and photographs that element, kept on your machine with `screenshots.local`, gives its theme slide a picture. When a theme slide has none, `checks.md` names it under *Theme slides without a picture*, with how to add one.
 - **Set `ignore` to your layout's menu and top bar sizes**, in pixels at the screenshot's resolution.
 - **Connect areas to screens** so a theme about an area shows its screen:
 

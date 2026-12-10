@@ -228,11 +228,9 @@ function pictureChecks(review: Review, config: Config): Review['checks'] {
   const titles = planDeck(review, config.deck).flatMap((s) => (s.kind === 'theme' && !review.themes[s.index]!.screen ? [review.themes[s.index]!.title] : []));
   if (!titles.length) return [];
   const how =
-    source === 'git'
-      ? 'Add a close-up of each change to your visual tests: open the card or dialog and photograph that element (in Playwright, locator.toHaveScreenshot) into screenshots.dir.'
-      : source === 'capture'
-        ? 'Add a close-up of each change to screenshots.pages: its URL with a selector for the card or panel.'
-        : 'Put a close-up of each change, the card or panel itself, in the after folder.';
+    source === 'capture'
+      ? 'Add a close-up of each change to screenshots.pages: its URL with a selector for the card or panel.'
+      : 'Add a close-up of each change: a script that opens it on test data and photographs that element (in Playwright, locator.screenshot), kept on this machine with screenshots.local, not in your tests or git.';
   return [{ kind: 'warning', text: 'Theme slides without a picture', reason: `${titles.join(', ')} show no picture: no screenshot shows the change. ${how} Then make the review again. See docs/screenshots.md.` }];
 }
 
