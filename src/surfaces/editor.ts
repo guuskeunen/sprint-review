@@ -101,7 +101,9 @@ export async function startEditor(file: string, config: Config, port = 4321): Pr
           return;
         }
         // PDF: the deck on its own, which opens the print dialog with every slide as a page.
-        return send(200, 'text/html; charset=utf-8', html.replace('</body>', '<script>window.addEventListener("load", function () { setTimeout(function () { window.print(); }, 400); });</script>\n</body>'));
+        // The script goes before the last </body>: the deck's own script holds one in a string, for the presenter window.
+        const end = html.lastIndexOf('</body>');
+        return send(200, 'text/html; charset=utf-8', `${html.slice(0, end)}<script>window.addEventListener("load", function () { setTimeout(function () { window.print(); }, 400); });</script>\n${html.slice(end)}`);
       }
       if (url.pathname === '/api/events' && req.method === 'GET') {
         if (!queryToken) return send(403, 'text/plain', 'Missing token.');

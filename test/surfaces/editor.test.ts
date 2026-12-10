@@ -101,9 +101,15 @@ test('the editor downloads the saved review as a PDF page, a PowerPoint and an H
     assert.equal(Buffer.from(await pptx.arrayBuffer()).subarray(0, 2).toString(), 'PK', 'a PowerPoint is a zip');
     const html = await fetch(`${editor.url}download/html?token=${token}`);
     assert.match(html.headers.get('content-disposition') ?? '', /attachment; filename=".*\.html"/);
-    assert.match(await html.text(), /<section class="slide/);
+    const deck = await html.text();
+    assert.match(deck, /<section class="slide/);
     const pdf = await (await fetch(`${editor.url}download/pdf?token=${token}`)).text();
     assert.match(pdf, /window\.print\(\)/);
+    // The print script goes before the page's own </body>, not the one inside the deck's presenter-window script.
+    const print = /<script>window\.addEventListener\("load"[^]*?<\/script>\n/.exec(pdf)![0];
+    assert.ok(pdf.indexOf(print) > deck.lastIndexOf('</script>'), 'the print script comes after the deck\'s last script');
+    assert.ok(pdf.endsWith(`${print}</body>${deck.slice(deck.lastIndexOf('</body>') + '</body>'.length)}`), 'the print script sits right before the final </body>');
+    assert.equal(pdf.replace(print, ''), deck, 'the deck itself is left intact');
   } finally {
     await editor.close();
   }
