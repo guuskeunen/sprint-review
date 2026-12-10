@@ -14,6 +14,7 @@ export function validReview(v: unknown): Review {
   if (typeof r.title !== 'string' || typeof r.period !== 'string') throw new Error('The review needs a title and a period.');
   if (r.headline !== null && typeof r.headline !== 'string') throw new Error('The headline must be text.');
   if (r.lastTime !== undefined && !(typeof r.lastTime?.until === 'string' && Array.isArray(r.lastTime.items) && r.lastTime.items.every(lastTimeItem))) throw new Error('lastTime needs until and a list of items with text, done and, optionally, moved: a list of theme titles.');
+  if (r.cover !== undefined && !(r.cover && typeof r.cover === 'object' && (r.cover.picture === undefined || r.cover.picture === null || typeof r.cover.picture === 'string') && (r.cover.title === undefined || r.cover.title === null || typeof r.cover.title === 'string'))) throw new Error('cover must be { picture, title }: picture is auto, none, logo or the name of a screen.');
   if (r.answered !== undefined && !(Array.isArray(r.answered) && r.answered.every((a) => typeof a?.ask === 'string' && typeof a.did === 'string'))) throw new Error('answered must be a list of { ask, did }.');
   if (r.released !== undefined && !strings(r.released)) throw new Error('released must be a list of versions.');
   if (!strings(r.questions)) throw new Error('Questions must be a list of lines.');

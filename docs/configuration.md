@@ -358,6 +358,9 @@ What goes on the slides and in which order. See [How the deck is designed](desig
 |---|---|---|
 | `density` | by [audience](#audience) | `brief`: two points per theme and two theme slides. `standard`: three and three. `detailed`: four and four. Themes past that share a slide of cards. A slide with more words than the audience reads at a glance (30, 40 or 50) gets a warning in `checks.md`. |
 | `order` | `story` | `story` puts the numbers near the end. `numbers-first` puts them right after the headline, and is the default for `audience: executives`. |
+| `cover.picture` | `auto` | What the cover shows beside the title. `auto`: the first desktop screenshot. `none`: no picture, just the background rings. `logo`: the logo, large, with `cover.title` under it. Or the name of a screen, such as `Workshop planner`, for that screen's picture. A name the review has no screen for falls back to `auto`, and `checks.md` says so. `review.json` can override it per deck (`cover.picture`), and the editor has a menu for it. |
+| `cover.logo` | the brand logo | The logo for `cover.picture: logo`: an image file relative to the config, such as `apps/web/public/logo.svg`. |
+| `cover.title` | none | A word under the logo, such as the product's name. |
 | `sections` | all on | Turn optional slides off: `headline`, `lastTime` (what the last review said was next), `answered` (you asked, we did), `screens` (before and after), `audience` (what changes for each group of the audience), `alsoShipped` (every other change a user notices), `hood` (also shipped behind the scenes), `roadmap`, `usage`, `questions`. Executives get `hood: false` by default. |
 
 ```yaml

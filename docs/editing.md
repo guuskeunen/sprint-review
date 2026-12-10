@@ -67,6 +67,7 @@ What you can change:
 | Add a change users notice | A line in `alsoShipped` (the *Also changed* slide; a review without the list has no such slide). |
 | Change an icon | `icon`, see `sprint-review icons`. |
 | Put an icon above a point | Write the point as `{ "text": "…", "icon": "clipboard-check" }` instead of a line of text. `icon` takes a name from `sprint-review icons`; an optional `tone` colors it: `accent` (the default), `good`, `bad` or a hex color such as `#7c3aed`. The HTML deck shows the icon; the PowerPoint and `review.md` show the words. |
+| Change the cover's picture | `cover`: `{ "picture": "none" }`, `"logo"`, `"auto"` or a screen's name, and `"title"` for the word under the logo. It overrides [`deck.cover`](configuration.md) for this deck; the editor's *Cover* card has the same menu. |
 | Change what a theme brings | `value`: `faster`, `quality`, `less_manual_work`, `less_risk`, `insight`, or `null`. |
 | Remove a theme's picture | Set `screen` to `null`. |
 | Change a slide's layout | `layout`: `auto`, `split`, `full`, `icon` or `card` (see [design](design.md#theme-layouts)). |

@@ -6,8 +6,8 @@ import { palette } from './colors.ts';
 import { buttonIcon, themeIcon, valueIcon } from './icons.ts';
 import { imageSize } from './images.ts';
 import { change, trendPoints } from './numbers.ts';
-import { ALSO_ROOMY, STACK, coverName, groupName, coverPicture, fileName, isWide, numbers, planDeck, roadmapMoves } from './plan.ts';
-import type { DeckConfig } from '../config.ts';
+import { ALSO_ROOMY, STACK, coverChoice, coverName, coverTitle, groupName, fileName, isWide, numbers, planDeck, roadmapMoves } from './plan.ts';
+import { defaultDeck, type DeckConfig } from '../config.ts';
 import { fontFaceCss, type FontFace } from '../brand/fonts.ts';
 import { script } from './deck-script.ts';
 type PlannedSlide = ReturnType<typeof planDeck>[number];
@@ -20,6 +20,8 @@ export interface RenderOptions {
   color?: string | null;
   /** A data URI. */
   logo?: string | null;
+  /** A data URI: the logo for deck.cover.picture logo (the brand logo when not given). */
+  coverLogo?: string | null;
   labels?: Record<string, string>;
   goal?: string | null;
   /** light (default) or dark. */
@@ -104,7 +106,9 @@ export function renderDeck(review: Review, options: RenderOptions = {}): string 
   const t = labelsFor(review.language, options.labels);
   const org = coverName(review);
   const color = options.color && /^#[0-9a-fA-F]{6}$/.test(options.color) ? options.color : null;
-  const logo = options.logo && /^data:image\/(png|jpeg|svg\+xml|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(options.logo) ? options.logo : null;
+  const dataImage = (uri: string | null | undefined) => (uri && /^data:image\/(png|jpeg|svg\+xml|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(uri) ? uri : null);
+  const logo = dataImage(options.logo);
+  const deckConfig = options.deck ?? defaultDeck();
   const goal = options.goal ?? null;
   const rise = (i: number) => (i ? ` style="--i: ${i}"` : '');
   const nf = new Intl.NumberFormat(localeOf(review.language));
@@ -126,10 +130,15 @@ export function renderDeck(review: Review, options: RenderOptions = {}): string 
   const slide = (p: PlannedSlide): string => {
     switch (p.kind) {
       case 'cover': {
-        // The product on the cover: the sprint's first desktop screenshot, large, bleeding off the edge.
-        const heroImage = coverPicture(review);
-        return `<section class="slide cover${heroImage ? ' with-product' : ''}" data-ref="cover">
-  ${heroImage ? `<img class="product rise" style="--i: 2" src="${picture(heroImage)}" alt="">` : '<div class="rings" aria-hidden="true"></div>'}
+        // The product on the cover: a screenshot, large, bleeding off the edge; or the logo, large, on the rings; or the rings alone.
+        const choice = coverChoice(review, deckConfig.cover.picture, dataImage(options.coverLogo) ?? logo);
+        const word = coverTitle(review, deckConfig.cover.title);
+        const art =
+          choice.kind === 'picture'
+            ? `<img class="product rise" style="--i: 2" src="${picture(choice.image)}" alt="">`
+            : `<div class="rings" aria-hidden="true"></div>${choice.kind === 'logo' ? `\n  <div class="cover-logo rise" style="--i: 2"><img src="${choice.image}" alt="${esc(word ?? org)}">${word ? `<span>${esc(word)}</span>` : ''}</div>` : ''}`;
+        return `<section class="slide cover${choice.kind === 'none' ? '' : ' with-product'}" data-ref="cover">
+  ${art}
   ${logoImg}
   ${org ? `<p class="eyebrow rise">${esc(org)}</p>` : ''}
   <h1 class="rise"${rise(1)}>${esc(review.title)}</h1>
@@ -344,7 +353,7 @@ export function renderDeck(review: Review, options: RenderOptions = {}): string 
 </section>`;
     }
   };
-  const slides = planDeck(review, options.deck).map(slide);
+  const slides = planDeck(review, deckConfig).map(slide);
   slides[0] = slides[0]!.replace(/class="slide cover/, 'class="slide active cover');
 
   const hasNotes = slides.some((x) => x.includes('<aside class="notes">'));

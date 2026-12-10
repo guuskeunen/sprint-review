@@ -4,8 +4,8 @@ import sharp from 'sharp';
 // Types only: erased from the build, so pptxgenjs stays an optional peer.
 type PptxClass = (typeof import('pptxgenjs'))['default'];
 type Slide = ReturnType<InstanceType<PptxClass>['addSlide']>;
-import { ALSO_ROOMY, STACK, coverName, groupName, coverPicture, numbers, planDeck, roadmapMoves } from './plan.ts';
-import type { DeckConfig } from '../config.ts';
+import { ALSO_ROOMY, STACK, coverChoice, coverName, coverTitle, groupName, numbers, planDeck, roadmapMoves } from './plan.ts';
+import { defaultDeck, type DeckConfig } from '../config.ts';
 import { readableOn } from './colors.ts';
 import { imageSize } from './images.ts';
 import { change } from './numbers.ts';
@@ -15,6 +15,8 @@ export class PptxError extends Error {}
 export interface PptxOptions {
   color?: string | null;
   logo?: string | null;
+  /** The logo for deck.cover.picture logo; the brand logo when not given. */
+  coverLogo?: string | null;
   labels?: Record<string, string>;
   goal?: string | null;
   theme?: 'dark' | 'light';
@@ -96,8 +98,16 @@ export async function renderPptx(review: Review, options: PptxOptions = {}): Pro
     switch (p.kind) {
       case 'cover': {
         const s = newSlide();
-        const hero = coverPicture(review);
-        if (hero) s.addImage(place(hero, { x: 7.0, y: 1.2, w: 6.33, h: 5.0 }, 'cover'));
+        const deck = options.deck ?? defaultDeck();
+        const choice = coverChoice(review, deck.cover.picture, options.coverLogo ?? options.logo ?? null);
+        const hero = choice.kind === 'none' ? null : choice.image;
+        if (choice.kind === 'picture') s.addImage(place(choice.image, { x: 7.0, y: 1.2, w: 6.33, h: 5.0 }, 'cover'));
+        if (choice.kind === 'logo') {
+          // The logo, large and whole, with the word under it.
+          const word = coverTitle(review, deck.cover.title);
+          s.addImage(place(choice.image, { x: 7.6, y: 1.6, w: 5.1, h: word ? 3.4 : 4.2 }, 'fit'));
+          if (word) s.addText(word, { x: 7.0, y: 5.2, w: 6.33, h: 0.7, fontFace: heading, fontSize: SIZE.title, bold: true, color: pal.ink, align: 'center', margin: 0 });
+        }
         await logoAt(s);
         if (coverName(review)) eyebrow(s, coverName(review), 2.2);
         s.addText(review.title, { x: X, y: 2.6, w: hero ? 5.6 : CW, h: 2.6, fontFace: heading, fontSize: hero ? SIZE.title + 12 : SIZE.display, bold: true, color: pal.ink, valign: 'top', margin: 0 });

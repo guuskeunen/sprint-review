@@ -230,6 +230,8 @@ export interface Review {
   released?: string[];
   /** What the previous review said was next: whether it is done now, and which themes of this sprint moved it. */
   lastTime?: { until: string; items: LastTimeItem[] };
+  /** The cover's picture and the word under its logo, for this deck: overrides deck.cover in the config. */
+  cover?: { picture?: string | null; title?: string | null };
   screens: ReviewScreen[];
   milestones: Milestone[];
   usage: UsageMetric[];

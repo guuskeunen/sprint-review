@@ -360,3 +360,13 @@ test('a before-and-after slide frames the change its caption is about: the model
   const { review } = await generate(demoConfig(demoRepo()), { model: new FakeModel({ unchanged: 'Workshop planner', changeArea: { screen: 'Customer page', box } }), range });
   assert.deepEqual(review.screens.find((s) => s.name === 'Customer page')!.focus, box);
 });
+
+test('a cover set to a screen the review lacks, or to a logo there is none of, says so in the check log', async () => {
+  const dir = demoRepo();
+  const checks = async (cover: Record<string, unknown>) => (await generate(demoConfig(dir, { deck: { cover } }), { model: new FakeModel(), range })).review.checks.filter((c) => c.text === 'Cover picture');
+  const missing = await checks({ picture: 'Invoices' });
+  assert.equal(missing.length, 1);
+  assert.match(missing[0]!.reason, /No screen called "Invoices".*Customer page/);
+  assert.match((await checks({ picture: 'logo' }))[0]!.reason, /no logo/i);
+  assert.deepEqual(await checks({ picture: 'customer page' }), [], 'a screen it has, in any case');
+});
