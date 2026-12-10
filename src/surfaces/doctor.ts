@@ -4,7 +4,7 @@ import { missedWork, sourcesOf } from '../review/sprint.ts';
 import { existsSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import type { Config, TrackerConfig } from '../config.ts';
-import { githubToken } from '../git/github.ts';
+import { githubRepo, githubToken } from '../git/github.ts';
 import { jiraAccess } from '../issues/jira.ts';
 import { History, type RepoHistory } from '../git/history.ts';
 import { findChangelog } from '../git/releases.ts';
@@ -17,6 +17,8 @@ import { brandFromWebsite, isWebsite } from '../brand/website.ts';
 
 export interface DoctorLine {
   ok: boolean;
+  /** Fine to run, but worth knowing: shown with its fix, and does not fail doctor. */
+  warning?: boolean;
   text: string;
   fix?: string;
 }
@@ -113,11 +115,23 @@ export async function doctorChecks(config: Config, cwd = process.cwd(), env = pr
   }
   if (options.live) lines.push(...(await liveChecks(config, env, fetchImpl)));
   if (config.slack) add(!!env.SLACK_WEBHOOK_URL, 'SLACK_WEBHOOK_URL is set', 'Create an incoming webhook in Slack and export SLACK_WEBHOOK_URL=...');
-  if (config.github.pullRequests === 'on') add(!!token, 'GITHUB_TOKEN is set for pull requests', 'Export GITHUB_TOKEN, or set github.pullRequests: auto.');
+  const prs = pullRequestLine(config, sources[0]?.history ?? null, env);
+  if (prs) lines.push(prs);
   lines.push(...issueChecks(config, env));
   const major = Number(process.versions.node.split('.')[0]);
   add(major >= 22, `Node ${process.versions.node}`, 'sprint-review needs Node 22 or newer.');
   return lines;
+}
+
+/** Whether pull requests are read, as generate would: auto without a token skips them, which is worth a warning. */
+function pullRequestLine(config: Config, history: RepoHistory | null, env: NodeJS.ProcessEnv): DoctorLine | null {
+  const setting = config.github.pullRequests;
+  const token = githubToken(env);
+  if (setting === 'on' && !token) return { ok: false, text: 'GITHUB_TOKEN is set for pull requests', fix: 'Export GITHUB_TOKEN or GH_TOKEN (gh auth token prints one), or set github.pullRequests: auto.' };
+  const repo = setting === 'off' || !history ? null : githubRepo(history, config.github.repo, env);
+  if (!repo) return null;
+  if (token) return { ok: true, text: `Pull requests: read from ${repo}` };
+  return { ok: true, warning: true, text: 'Pull requests: skipped, no GITHUB_TOKEN or GH_TOKEN, so the writer sees commit messages only', fix: 'export GH_TOKEN=$(gh auth token), or any token that can read the repository. Set github.pullRequests: false to leave them out on purpose.' };
 }
 
 /** Where release notes come from: the changelog file found, and whether GitHub releases are read. */

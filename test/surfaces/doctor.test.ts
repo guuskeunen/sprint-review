@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { normalize } from '../../src/config.ts';
 import { doctorChecks, issueChecks, type DoctorLine } from '../../src/surfaces/doctor.ts';
 import { demoRepo } from '../helpers.ts';
@@ -125,4 +126,19 @@ test('doctor says which trackers issues come from and whether their tokens are s
   assert.deepEqual(check({ max: 0, linear: true }, {}), [], 'max 0 turns issues off');
   const all = await doctorChecks(normalize({ issues: { linear: true } }, dir), dir, {});
   assert.ok(all.some((l) => !l.ok && l.text === 'LINEAR_API_KEY is set for Linear issues'), 'doctor includes the issue lines');
+});
+
+test('doctor warns when pull requests on auto will be skipped for want of a token, without failing', async () => {
+  const dir = demoRepo();
+  const prLine = async (env: Record<string, string>, extra: Record<string, unknown> = {}) => (await doctorChecks(normalize(extra, dir), dir, env)).find((l) => /pull requests/i.test(l.text));
+  assert.equal(await prLine({}), undefined, 'nothing for a repository that is not on GitHub');
+  execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', 'https://github.com/acme/spoke.git']);
+  const skipped = await prLine({});
+  assert.equal(skipped?.text, 'Pull requests: skipped, no GITHUB_TOKEN or GH_TOKEN, so the writer sees commit messages only');
+  assert.equal(skipped.ok, true, 'a warning, not a failure');
+  assert.equal(skipped.warning, true);
+  assert.match(skipped.fix!, /gh auth token/);
+  assert.deepEqual(await prLine({ GH_TOKEN: 'x' }), { ok: true, text: 'Pull requests: read from acme/spoke' });
+  assert.equal(await prLine({}, { github: { pullRequests: false } }), undefined, 'nothing when they are off');
+  assert.deepEqual(await prLine({}, { github: { pullRequests: true } }), { ok: false, text: 'GITHUB_TOKEN is set for pull requests', fix: 'Export GITHUB_TOKEN or GH_TOKEN (gh auth token prints one), or set github.pullRequests: auto.' });
 });

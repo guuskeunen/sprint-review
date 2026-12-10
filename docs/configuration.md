@@ -267,7 +267,7 @@ Pull request titles and descriptions as extra context: teams often write *why* i
 
 | Key | Default | Description |
 |---|---|---|
-| `pullRequests` | `auto` | `auto`: when `GITHUB_TOKEN` or `GH_TOKEN` is set (always true in GitHub Actions). `true`: always try. `false`: never. |
+| `pullRequests` | `auto` | `auto`: when `GITHUB_TOKEN` or `GH_TOKEN` is set (always true in GitHub Actions); without one, `doctor`, `--dry-run` and the run say they are skipped. `true`: always try. `false`: never. |
 | `releases` | `auto` | The same for GitHub releases: their tag and notes, for the releases published inside the sprint. Drafts are skipped. |
 | `repo` | from the environment | `owner/name`. Default: `GITHUB_REPOSITORY`, or the `origin` remote when it points at github.com. Not needed when [`repo`](#repo) is a GitHub URL: that repository is used. |
 

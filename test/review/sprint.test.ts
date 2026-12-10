@@ -113,3 +113,24 @@ test('an n8n-only review: onlyPaths leaves out other work, and each workflow cha
   assert.deepEqual(perRepo.commits.filter((c) => c.repo === 'Flows').length, 3, "a repository's own onlyPaths");
   assert.deepEqual(perRepo.commits.filter((c) => c.repo === 'Api').length, 0, 'the top-level one for the others');
 });
+
+test('pull requests on auto without a token are skipped out loud, and only for a repository on GitHub', async () => {
+  const dir = demoRepo();
+  const config = normalize({ issues: { max: 0 } }, dir);
+  const sprint = await readSprint(config, range);
+  const asked: string[] = [];
+  const fake = (async (url: string) => (asked.push(String(url)), Response.json([]))) as unknown as typeof fetch;
+  const steps = async (env: Record<string, string>, c = config) => {
+    const said: string[] = [];
+    await withContext(sprint, c, fake, (m) => said.push(m), env);
+    return said;
+  };
+  const skipped = 'Pull requests skipped: no GITHUB_TOKEN or GH_TOKEN, so the writer sees commit messages only';
+  assert.deepEqual(await steps({}), [], 'nothing to say for a repository that is not on GitHub');
+  assert.deepEqual(await steps({ GITHUB_REPOSITORY: 'acme/spoke' }), [skipped], 'GITHUB_REPOSITORY puts it on GitHub');
+  execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', 'https://github.com/acme/spoke.git']);
+  assert.deepEqual(await steps({}), [skipped]);
+  assert.deepEqual(asked, [], 'and GitHub is not asked');
+  assert.equal((await steps({ GH_TOKEN: 'x' }))[0], 'Reading pull requests from acme/spoke');
+  assert.deepEqual(await steps({}, normalize({ issues: { max: 0 }, github: { pullRequests: false } }, dir)), [], 'nothing when they are off');
+});

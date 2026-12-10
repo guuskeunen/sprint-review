@@ -169,17 +169,22 @@ export async function uniqueHashes(commits: Commit[], fullOf: (c: Commit) => str
   return commits.map((c) => (longer.has(c) ? { ...c, hash: longer.get(c)! } : c));
 }
 
+/** Said when github.pullRequests is auto, the repository is on GitHub and there is no token. */
+export const PRS_SKIPPED = 'Pull requests skipped: no GITHUB_TOKEN or GH_TOKEN, so the writer sees commit messages only';
+
 /**
  * The commits with the pull requests and issues they came with, when those are on, per
  * repository: a GitHub URL names its own repository; a checkout takes github.repo or
  * GITHUB_REPOSITORY when it is the only (or the first) one, else its origin remote. A bare #12
  * is an issue of the commit's own repository. Never fails a run.
  */
-export async function withContext(sprint: Sprint, config: Config, fetchImpl: typeof fetch, step: (m: string) => void): Promise<Commit[]> {
-  const token = githubToken();
+export async function withContext(sprint: Sprint, config: Config, fetchImpl: typeof fetch, step: (m: string) => void, env = process.env): Promise<Commit[]> {
+  const token = githubToken(env);
   const wantPrs = wantsGithub(config.github.pullRequests, token);
   const wantIssues = wantsGithub(config.issues.github, token);
-  const repos = sprint.sources.map((s, i) => (wantPrs || wantIssues ? githubRepo(s.history, i === 0 ? config.github.repo : null, i === 0 ? process.env : {}) : null));
+  const repos = sprint.sources.map((s, i) => (config.github.pullRequests !== 'off' || wantIssues ? githubRepo(s.history, i === 0 ? config.github.repo : null, i === 0 ? env : {}) : null));
+  // Skipped without a word, a sprint whose reasons live in the PR descriptions makes a weak deck.
+  if (config.github.pullRequests === 'auto' && !token && repos.some(Boolean)) step(PRS_SKIPPED);
   let commits = sprint.commits;
   for (const [i, s] of sprint.sources.entries()) {
     const repo = repos[i];
@@ -193,7 +198,7 @@ export async function withContext(sprint: Sprint, config: Config, fetchImpl: typ
   }
   if (config.issues.max === 0) return commits;
   const repoOf = (c: Commit) => (wantIssues ? (repos[sprint.sources.findIndex((s) => s.name === (c.repo ?? null))] ?? null) : null);
-  const read = await withIssues(commits, config.issues, { githubRepo: wantIssues ? (repos.find(Boolean) ?? null) : null, githubRepoOf: repoOf, githubToken: token, env: process.env, fetch: fetchImpl });
+  const read = await withIssues(commits, config.issues, { githubRepo: wantIssues ? (repos.find(Boolean) ?? null) : null, githubRepoOf: repoOf, githubToken: token, env, fetch: fetchImpl });
   for (const note of read.notes) step(note);
   if (read.found) step(`${read.found} issue${read.found === 1 ? '' : 's'} found`);
   return read.commits;

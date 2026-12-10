@@ -5,7 +5,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ConfigError, configTemplate, findConfigFile, loadConfig, normalize, type Config } from './config.ts';
 import { generate, NothingToReview, rangeFor } from './review/generate.ts';
-import { readSprint } from './review/sprint.ts';
+import { readSprint, withContext } from './review/sprint.ts';
+import { githubToken } from './git/github.ts';
 import { GitError, type Range } from './git/history.ts';
 import { ModelError } from './ai/model.ts';
 import { clientFor, isLocal } from './ai/providers.ts';
@@ -225,11 +226,15 @@ async function run(flags: Flags): Promise<number> {
 
 async function dryRun(config: Config, asked: Range): Promise<number> {
   // Through the GitHub API for a repository URL: reading commits sends nothing to a model.
-  const { range, missed, commits, sources } = await readSprint(config, asked, { token: process.env.GITHUB_TOKEN || process.env.GH_TOKEN || null });
+  out(`${bold('Dry run')} ${dim('no model is called')}\n`);
+  const sprint = await readSprint(config, asked, { token: githubToken() });
+  const { range, missed, sources } = sprint;
+  // Pull requests and issues too, as generate reads them: free, and they count toward the estimate.
+  const commits = await withContext(sprint, config, fetch, (m) => out(`  ${dim('›')} ${m}`));
   const prompt = writerSystem(config);
   const log = fitLog(commits, config.model.maxInputChars).log;
   const tokens = Math.round((prompt.length + log.length) / 3.5) + 3000;
-  out(`${bold('Dry run')} ${dim('nothing is sent')}\n`);
+  out('');
   out(`${bold('Range')}     ${range.kind === 'dates' ? `${range.from} to ${range.until} on ${range.at ?? (sources[0]!.history.remote ? 'the default branch' : 'HEAD')}` : `${range.from}..${range.to}`}`);
   if (sources.length > 1 || sources[0]!.history.remote) out(`${bold('Repos')}     ${sources.map((s) => (s.name ? `${s.name} (${s.history.label})` : s.history.label)).join(', ')}`);
   if (missed) out(`${orange('Warning')}   ${missed}`);
@@ -329,7 +334,7 @@ function openBrowser(url: string): void {
 
 async function doctor(configPath: string | undefined, live = false): Promise<number> {
   out(`${bold('sprint-review doctor')}\n`);
-  const show = (good: boolean, text: string, fix?: string) => out(`${good ? green('✓') : red('✗')} ${text}${!good && fix ? `\n    ${dim(fix)}` : ''}`);
+  const show = (good: boolean, text: string, fix?: string, warning = false) => out(`${warning ? yellow('!') : good ? green('✓') : red('✗')} ${text}${(!good || warning) && fix ? `\n    ${dim(fix)}` : ''}`);
   let config: Config;
   try {
     config = configOrDefaults(configPath);
@@ -340,7 +345,7 @@ async function doctor(configPath: string | undefined, live = false): Promise<num
   }
   if (live) out(dim(`--live: one or two tiny calls to ${config.model.name}${isLocal(config.model.provider) ? '' : ', a fraction of a cent'}.`));
   const lines = await doctorChecks(config, process.cwd(), process.env, fetch, { live });
-  for (const l of lines) show(l.ok, l.text, l.fix);
+  for (const l of lines) show(l.ok, l.text, l.fix, l.warning);
   const ok = lines.every((l) => l.ok);
   const next = live ? '' : ` ${dim('To try the model too, run sprint-review doctor --live (a fraction of a cent).')}`;
   out(ok ? `\n${green('All set.')} Run ${bold('sprint-review generate')}.${next}` : `\n${yellow('Fix the items above, then run doctor again.')}`);

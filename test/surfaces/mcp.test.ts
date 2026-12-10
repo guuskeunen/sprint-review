@@ -88,3 +88,15 @@ test('the key typed into the Claude Code plugin goes to the configured provider 
   assert.equal(withPluginKey({ ANTHROPIC_API_KEY: 'shell', SPRINT_REVIEW_API_KEY: '${user_config.api_key}' }, 'anthropic').ANTHROPIC_API_KEY, 'shell');
   assert.deepEqual(withPluginKey({ SPRINT_REVIEW_API_KEY: 'k' }, 'ollama'), { SPRINT_REVIEW_API_KEY: 'k' }, 'a local model needs no key');
 });
+
+test('preview_sprint_commits says when pull requests are skipped for want of a token', async (t) => {
+  const saved = Object.fromEntries(['GITHUB_TOKEN', 'GH_TOKEN', 'GITHUB_REPOSITORY'].map((k) => [k, process.env[k]]));
+  for (const k of Object.keys(saved)) delete process.env[k];
+  t.after(() => {
+    for (const [k, v] of Object.entries(saved)) if (v !== undefined) process.env[k] = v;
+  });
+  const repo = demoRepo();
+  execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', 'https://github.com/acme/spoke.git']);
+  const said = await callTool('preview_sprint_commits', { since: '2026-11-03', until: '2026-11-16' }, repo);
+  assert.match(said, /^\d+ commits on HEAD .*\nPull requests skipped: no GITHUB_TOKEN or GH_TOKEN/);
+});

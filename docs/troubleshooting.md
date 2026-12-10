@@ -34,6 +34,9 @@ The sprint is longer than the model reads at once (`model.maxInputChars`). Every
 ### "Only the newest … commits were read"
 The sprint has more commits than `limits.commits` (3,000), so its first days are missing. Raise the limit, or leave noise out with `ignore`.
 
+### "Pull requests skipped: no GITHUB_TOKEN or GH_TOKEN"
+The repository is on GitHub, but there is no token, so the writer sees only the commit messages and none of the pull request descriptions. Being logged in to `gh` is not enough: its token is in the keychain, not in the environment. Run `export GH_TOKEN=$(gh auth token)`, then `--dry-run` to see how many pull requests are found. An MCP server only gets the environment its config passes to it, so put the token in the server's `env` too. To leave pull requests out on purpose, set `github: { pullRequests: false }`.
+
 ### "ANTHROPIC_API_KEY is not set"
 Create a key at [console.anthropic.com](https://console.anthropic.com), then `export ANTHROPIC_API_KEY=sk-ant-...` in your shell or add it as a repository secret in CI.
 

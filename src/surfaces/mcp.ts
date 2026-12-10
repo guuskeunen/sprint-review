@@ -7,7 +7,8 @@ import { configText } from './setup.ts';
 import { withBrand } from '../brand/google-fonts.ts';
 import { costLine, recordRun } from '../ai/costs.ts';
 import { generate, rangeFor } from '../review/generate.ts';
-import { readSprint } from '../review/sprint.ts';
+import { readSprint, withContext } from '../review/sprint.ts';
+import { githubToken } from '../git/github.ts';
 import type { Range } from '../git/history.ts';
 import { clientFor, keyEnvFor, type ProviderName } from '../ai/providers.ts';
 import { commitLog } from '../ai/prompt.ts';
@@ -156,13 +157,18 @@ export async function callTool(name: string, a: Args, cwd = process.cwd()): Prom
   if (name === 'check_sprint_review_setup') {
     const config = configIn(dir);
     const lines = await doctorChecks(config, dir, withPluginKey(process.env, config.model.provider), fetch, { live: a.live === true });
-    return lines.map((l) => `${l.ok ? '✓' : '✗'} ${l.text}${l.fix ? `\n  fix: ${l.fix}` : ''}`).join('\n');
+    return lines.map((l) => `${l.warning ? '!' : l.ok ? '✓' : '✗'} ${l.text}${l.fix ? `\n  fix: ${l.fix}` : ''}`).join('\n');
   }
   if (name === 'preview_sprint_commits') {
     const config = await withBrand(configIn(dir));
-    const { range, commits, missed, history } = await readSprint(config, rangeOf(a, config), { token: process.env.GITHUB_TOKEN || process.env.GH_TOKEN || null });
+    const sprint = await readSprint(config, rangeOf(a, config), { token: githubToken() });
+    const { range, missed, history } = sprint;
+    // The pull requests and issues generate would read: free, and the log shows what the writer gets.
+    const notes: string[] = [];
+    const commits = await withContext(sprint, config, fetch, (m) => notes.push(m));
     const read = range.kind === 'dates' ? ` on ${range.at ?? (history.remote ? 'the default branch' : 'HEAD')}` : '';
-    return `${commits.length} commits${read} (${commits.filter((c) => c.product).length} touch product code)${missed ? `\n\nWarning: ${missed}` : ''}\n\n${commitLog(commits).slice(0, 20000)}`;
+    const context = notes.filter((n) => !n.startsWith('Reading '));
+    return `${commits.length} commits${read} (${commits.filter((c) => c.product).length} touch product code)${context.length ? `\n${context.join('\n')}` : ''}${missed ? `\n\nWarning: ${missed}` : ''}\n\n${commitLog(commits).slice(0, 20000)}`;
   }
   if (name === 'render_sprint_review') {
     if (typeof a.file !== 'string') throw new Error('file is required.');
