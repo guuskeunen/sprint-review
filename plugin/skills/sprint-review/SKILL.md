@@ -33,7 +33,14 @@ or newer) and continue once they have it.
    Use `--since`/`--until` for dates or `--from`/`--to` for tags, when the user names a sprint.
 4. Read `checks.md` in the output folder and tell the user, briefly, what was corrected, moved or
    dropped, and every warning. Warnings are lines the second reader got stuck on.
-5. If the user wants changes, edit `review.json` (keep its shape) and run
+5. If `checks.md` names *Theme slides without a picture*, offer to add close-up shots. Usually
+   the change lives in a card or dialog that no screenshot opens. With `screenshots.source: git`
+   (visual tests, such as Playwright `toHaveScreenshot`): add a test per change that opens it on the
+   test data and photographs that element into `screenshots.dir`. Map its file name in
+   `screenshots.names`, write the baselines the way the project does (often in Docker, so the fonts
+   match CI), commit them on a branch and generate again with `--to <branch>`. That run costs as
+   much as the first, so ask first. Edits made to the old `review.json` must be made again.
+6. If the user wants changes, edit `review.json` (keep its shape) and run
    `sprint-review render <folder>/review.json`, or start the editor with
    `sprint-review edit <folder>/review.json`.
 

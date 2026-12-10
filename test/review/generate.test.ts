@@ -370,3 +370,14 @@ test('a cover set to a screen the review lacks, or to a logo there is none of, s
   assert.match((await checks({ picture: 'logo' }))[0]!.reason, /no logo/i);
   assert.deepEqual(await checks({ picture: 'customer page' }), [], 'a screen it has, in any case');
 });
+
+test('a theme slide with no picture is named in the check log, with how to give it one, when screenshots are set up', async () => {
+  const dir = demoRepo();
+  const pictureless = async (extra: Record<string, unknown> = {}) => (await generate(demoConfig(dir, extra), { model: new FakeModel(), range })).review.checks.filter((c) => c.text === 'Theme slides without a picture');
+  const [check] = await pictureless();
+  assert.ok(check, 'a check');
+  assert.match(check.reason, /Repair ticket scanning/);
+  assert.doesNotMatch(check.reason, /Customer profile/, 'a theme with a picture is not named');
+  assert.match(check.reason, /close-up/);
+  assert.deepEqual(await pictureless({ screenshots: false }), [], 'no screenshots set up: nothing to suggest');
+});

@@ -1,7 +1,7 @@
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
 import type { Config } from '../config.ts';
-import { coverScreens } from '../deck/plan.ts';
+import { coverScreens, planDeck } from '../deck/plan.ts';
 import type { ChangedScreen, Milestone, Review, ReviewScreen, ReviewTheme, UsageMetric, WrittenTheme } from '../types.ts';
 import { localDay, type Range, type RepoHistory } from '../git/history.ts';
 import { rangeDays, screens as openScreens, type Screens } from '../screens/screenshots.ts';
@@ -189,7 +189,7 @@ export async function generate(config: Config, options: GenerateOptions): Promis
     ...(said ? { lastTime: said } : {}),
     ...(written.answered.length ? { answered: written.answered.map((a) => ({ ask: requests[a.item]!, did: a.text })) } : {}),
   };
-  review.checks.push(...coverChecks(review, config));
+  review.checks.push(...coverChecks(review, config), ...pictureChecks(review, config));
   step('Building the deck');
   return { review, ...render(review, config), usage, cost, models };
 }
@@ -216,6 +216,24 @@ export function render(review: Review, config: Config, options: { pptxBeside?: b
     html: renderDeck(review, { color: brand.color, logo: brand.logo, coverLogo: coverLogo(config), labels: config.labels, goal: config.goal, theme: config.brand.theme, fonts: brand.fonts, deck: config.deck, fontFaces: [...fontFaces(config.brand.fontFiles, config.root, (m) => console.error(m)), ...(config.brand.fontFaces ?? [])], pptxBeside: options.pptxBeside }),
     markdown: renderMarkdown(review, config.labels),
   };
+}
+
+/**
+ * Theme slides that show no picture, while the project has screenshots: usually the change lives in
+ * a card or a dialog that no screenshot opens. A close-up of it gives the next run a picture.
+ */
+function pictureChecks(review: Review, config: Config): Review['checks'] {
+  const source = config.screenshots.source;
+  if (source === 'none') return [];
+  const titles = planDeck(review, config.deck).flatMap((s) => (s.kind === 'theme' && !review.themes[s.index]!.screen ? [review.themes[s.index]!.title] : []));
+  if (!titles.length) return [];
+  const how =
+    source === 'git'
+      ? 'Add a close-up of each change to your visual tests: open the card or dialog and photograph that element (in Playwright, locator.toHaveScreenshot) into screenshots.dir.'
+      : source === 'capture'
+        ? 'Add a close-up of each change to screenshots.pages: its URL with a selector for the card or panel.'
+        : 'Put a close-up of each change, the card or panel itself, in the after folder.';
+  return [{ kind: 'warning', text: 'Theme slides without a picture', reason: `${titles.join(', ')} show no picture: no screenshot shows the change. ${how} Then make the review again. See docs/screenshots.md.` }];
 }
 
 /** deck.cover.picture asks for what this review can't show: the cover falls back, and the check log says why. */
