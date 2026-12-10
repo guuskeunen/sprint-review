@@ -7,7 +7,7 @@
  * count its own rules twice (see docs/benchmark.md).
  */
 import { EFFECT_WORDS_MAX, POINT_WORDS_MAX, TITLE_WORDS_MAX } from '../src/ai/writer.ts';
-import type { Review } from '../src/types.ts';
+import { pointText, type Review } from '../src/types.ts';
 import type { Comparison } from './bench.ts';
 
 export interface SlideFit {
@@ -83,7 +83,7 @@ export function linesOver(lines: string[]): string[] {
 
 /** The fit of a review's front slides: the headline, the theme titles and the points. */
 export function slideFit(review: Review): SlideFit {
-  const points = review.themes.flatMap((t) => t.points);
+  const points = review.themes.flatMap((t) => t.points.map(pointText));
   const titles = review.themes.map((t) => t.title).filter(Boolean);
   const front = [review.headline ?? '', ...titles, ...points].filter(Boolean);
   return {

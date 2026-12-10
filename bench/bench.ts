@@ -12,7 +12,7 @@ import { normalize } from '../src/config.ts';
 import { generate } from '../src/review/generate.ts';
 import { writeOutputs } from '../src/review/output.ts';
 import type { ModelAnswer, ModelClient, ModelRequest } from '../src/ai/model.ts';
-import type { Review } from '../src/types.ts';
+import { pointText, type Review } from '../src/types.ts';
 import { inventedClaims } from './claims.ts';
 import { fakeGithub } from './github.ts';
 import { withNoise } from './noise.ts';
@@ -179,7 +179,7 @@ export const covers = (text: string, e: Expected) => e.any.some((w) => new RegEx
 export function score(c: BenchCase, review: Review, read: Read = { stumbles: [] }): Score {
   const front = [
     review.headline ?? '',
-    ...review.themes.flatMap((t) => [t.title, t.effect ?? '', ...t.points]),
+    ...review.themes.flatMap((t) => [t.title, t.effect ?? '', ...t.points.map(pointText)]),
     // Also shipped is on a slide before the hood, for the audience: it counts as front.
     ...(review.alsoShipped ?? []),
     ...review.screens.map((s) => s.caption ?? ''),
@@ -196,7 +196,7 @@ export function score(c: BenchCase, review: Review, read: Read = { stumbles: [] 
   const forbidden = c.expect.never.filter((p) => everything.toLowerCase().includes(p.toLowerCase()));
   const invented = inventedClaims(front, sourceTexts(c));
   const count = (k: string) => review.checks.filter((x) => x.kind === k).length;
-  const points = review.themes.flatMap((t) => t.points);
+  const points = review.themes.flatMap((t) => t.points.map(pointText));
   const wordsPerPoint = points.length ? points.reduce((n, p) => n + p.split(/\s+/).filter(Boolean).length, 0) / points.length : 0;
 
   const coverage = c.expect.themes.length ? found.length / c.expect.themes.length : 1;

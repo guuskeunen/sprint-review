@@ -49,6 +49,7 @@
   input.title { font: 500 17px var(--serif); }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .list-item { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin-bottom: 6px; align-items: center; }
+  .list-item.with-icon { grid-template-columns: 1fr 9.5em auto; }
   .add { width: 100%; border-style: dashed; background: transparent; color: var(--faint); }
   .add:hover { color: var(--gold); }
   .shot { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 8px; border-radius: 10px; background: #0c0c10; border: 1px solid var(--line); }
@@ -150,6 +151,35 @@
     draw();
     return box;
   }
+  // The points of a theme: each a line, with an optional icon above it on the slide. A point with an
+  // icon is { text, icon, tone }; without one it is plain text again (a tone needs an icon).
+  function pointList(labelText, arr, limit, onfocus) {
+    var box = el('div');
+    function draw() {
+      box.innerHTML = '';
+      box.appendChild(el('label', { text: labelText }));
+      arr.forEach(function (p, i) {
+        var holder = { v: typeof p === 'string' ? p : p.text };
+        var f = field('', holder, 'v', { limit: limit, onfocus: onfocus });
+        f.querySelector('input').addEventListener('input', function () { if (typeof arr[i] === 'string') arr[i] = holder.v; else arr[i].text = holder.v; });
+        f.querySelector('label').style.margin = '0';
+        var icon = el('select', { title: 'Icon above this point' });
+        icon.appendChild(el('option', { value: '', text: '(no icon)' }));
+        ICONS.forEach(function (o) { var opt = el('option', { value: o[0], text: o[1] }); if (typeof arr[i] !== 'string' && arr[i].icon === o[0]) opt.selected = true; icon.appendChild(opt); });
+        icon.addEventListener('change', function () {
+          var text = typeof arr[i] === 'string' ? arr[i] : arr[i].text;
+          if (!icon.value) arr[i] = text;
+          else arr[i] = typeof arr[i] === 'string' ? { text: text, icon: icon.value } : Object.assign({}, arr[i], { icon: icon.value });
+          changed();
+        });
+        if (onfocus) icon.addEventListener('focus', onfocus);
+        box.appendChild(el('div', { class: 'list-item with-icon' }, [f, icon, el('button', { class: 'ghost', title: 'Remove', text: '✕', onclick: function () { arr.splice(i, 1); draw(); changed(); } })]));
+      });
+      box.appendChild(el('button', { class: 'add', text: '+ Add a line', onclick: function () { arr.push(''); draw(); changed(); } }));
+    }
+    draw();
+    return box;
+  }
   function group(title, kids) { return el('section', { class: 'group' }, [el('h2', { text: title })].concat(kids)); }
 
   // Every slide carries a data-ref (cover, headline, theme-2, screen-0, hood...): the deck finds it, so the order lives in one place.
@@ -191,7 +221,7 @@
         ]),
         field('Title', t, 'title', { cls: 'title', limit: LIMITS.title, onfocus: focus }),
         field('Slide title: what a user can do or notices now', t, 'effect', { multi: true, nullable: true, limit: LIMITS.effect, onfocus: focus }),
-        list('Points', t.points, LIMITS.point, focus),
+        pointList('Points', t.points, LIMITS.point, focus),
         el('div', { class: 'row' }, [select('Value', t, 'value', VALUES, true, focus), select('Icon', t, 'icon', ICONS, false, focus), select('Layout', t, 'layout', LAYOUTS, false, function () { focus(); })]),
         field('How to tell it (speaker notes)', t, 'notes', { multi: true, nullable: true, limit: LIMITS.notes, onfocus: focus }),
       ];

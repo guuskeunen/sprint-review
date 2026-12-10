@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { normalize, type Config } from '../src/config.ts';
 import type { ModelClient, ToolSpec } from '../src/ai/model.ts';
-import type { Review } from '../src/types.ts';
+import { pointText, type Review } from '../src/types.ts';
 import { pastedPullRequests } from './github.ts';
 import { readFinal, type Read } from './reader.ts';
 import { fitTable } from './slide-fit.ts';
@@ -150,7 +150,7 @@ const stems = (text: string) => new Set((text.toLowerCase().match(/[\p{L}\p{N}]+
  */
 export function untraceable(c: BenchCase, review: Review): string[] {
   const commits = caseCommits(c).filter((x) => !x.merge && x.date >= c.range.from && x.date <= c.range.until).map((x) => stems(x.message));
-  return review.themes.flatMap((t) => t.points).filter((p) => {
+  return review.themes.flatMap((t) => t.points.map(pointText)).filter((p) => {
     const words = stems(p);
     const need = Math.min(2, words.size);
     return !commits.some((commit) => [...words].filter((w) => commit.has(w)).length >= need);
@@ -237,7 +237,7 @@ export interface Comparison {
 export function compareReport(rows: Comparison[], label: string): string {
   const avg = (xs: number[]) => (xs.length ? Math.round(xs.reduce((n, x) => n + x, 0) / xs.length) : 0);
   const themes = (s: Score) => `${s.themes.found.length}/${s.themes.found.length + s.themes.missed.length}`;
-  const pointCount = (r: BaselineResult) => (r.review ? r.review.themes.flatMap((t) => t.points).length : 0);
+  const pointCount = (r: BaselineResult) => (r.review ? r.review.themes.flatMap((t) => t.points.map(pointText)).length : 0);
   const direct = (r: BaselineResult) => `| | ${r.way} | **${r.score.total}** | ${themes(r.score)} | ${r.score.leaked.length} | ${r.score.forbidden.length} | ${r.score.invented.length} | ${stumbles(r.score)} | ${r.untraceable.length}/${pointCount(r)} |`;
   const pasted = rows.flatMap((r) => (r.pasted ? [r.pasted] : []));
   const lines = [

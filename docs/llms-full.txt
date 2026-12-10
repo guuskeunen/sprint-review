@@ -1346,7 +1346,7 @@ Making a review in a terminal opens the deck in your browser right away, with **
 npx @guuskeunen/sprint-review edit sprint-reviews/2026-11-16/review.json
 ```
 
-`--no-edit` opens nothing and starts no editor; neither happens in CI or without a terminal. The editor is a local page in your browser: the content on the left, the live deck on the right. Every change shows in the deck as you type, before you save. Click into a theme and the preview jumps to its slide. *What changes for you* has the lines per group of the audience, when the review has them. *Also changed* is a list of lines: add, change or remove the changes users notice that didn't become a theme. Word counts show the same limits the checks use. **Save and rebuild** (or Ctrl/⌘ + S) writes `review.json` and rebuilds `deck.html` next to it (and `deck.pptx`, see [PowerPoint](#powerpoint)). Ctrl+C in the terminal stops the editor.
+`--no-edit` opens nothing and starts no editor; neither happens in CI or without a terminal. The editor is a local page in your browser: the content on the left, the live deck on the right. Every change shows in the deck as you type, before you save. Click into a theme and the preview jumps to its slide. *What changes for you* has the lines per group of the audience, when the review has them. Each point of a theme has an icon menu: pick one to show it above the point on the slide, or *(no icon)* to take it off. *Also changed* is a list of lines: add, change or remove the changes users notice that didn't become a theme. Word counts show the same limits the checks use. **Save and rebuild** (or Ctrl/⌘ + S) writes `review.json` and rebuilds `deck.html` next to it (and `deck.pptx`, see [PowerPoint](#powerpoint)). Ctrl+C in the terminal stops the editor.
 
 **Open live view** shows the deck on its own in a new window, for a second screen or a call: it follows every edit as you type and the slide you're working on.
 
@@ -1398,6 +1398,7 @@ What you can change:
 | Change what a group of the audience hears | `forAudience`: a `group` and its `lines` (the *What changes for you* slide; empty it to drop the slide). |
 | Add a change users notice | A line in `alsoShipped` (the *Also changed* slide; a review without the list has no such slide). |
 | Change an icon | `icon`, see `sprint-review icons`. |
+| Put an icon above a point | Write the point as `{ "text": "…", "icon": "clipboard-check" }` instead of a line of text. `icon` takes a name from `sprint-review icons`; an optional `tone` colors it: `accent` (the default), `good`, `bad` or a hex color such as `#7c3aed`. The HTML deck shows the icon; the PowerPoint and `review.md` show the words. |
 | Change the cover's picture | `cover`: `{ "picture": "none" }`, `"logo"`, `"auto"` or a screen's name, and `"title"` for the word under the logo. It overrides [`deck.cover`](configuration.md) for this deck; the editor's *Cover* card has the same menu. |
 | Change what a theme brings | `value`: `faster`, `quality`, `less_manual_work`, `less_risk`, `insight`, or `null`. |
 | Remove a theme's picture | Set `screen` to `null`. |

@@ -89,9 +89,13 @@
   .brand-logo.plate { background: #fff; padding: 1.2vh 1.2vw; border-radius: 12px; filter: none; max-height: 9vh; }
   .rings { position: absolute; right: -12vw; bottom: -18vh; width: 70vh; height: 70vh; border-radius: 50%; border: 1px solid rgb(255 255 255 / .12); box-shadow: 0 0 0 9vh rgb(255 255 255 / .03), 0 0 0 18vh rgb(255 255 255 / .025); pointer-events: none; }
   /* The cover with the product: the title on the left, a screenshot large on the right, running off the slide */
-  .cover.with-product > :not(.product):not(.brand-logo) { max-width: 46%; }
+  .cover.with-product > :not(.product):not(.brand-logo):not(.rings):not(.cover-logo) { max-width: 46%; }
+  /* The logo on the cover instead of a screenshot (deck.cover.picture: logo): large, on the right, a word under it. */
+  .cover .cover-logo { position: absolute; left: 54%; right: 6vw; top: 0; bottom: 0; display: grid; align-content: center; justify-items: center; gap: 3vh; }
+  .cover .cover-logo img { height: 34vh; max-width: 100%; object-fit: contain; filter: drop-shadow(0 24px 48px rgb(0 0 0 / .35)); }
+  .cover .cover-logo span { font-size: var(--fs-title); font-weight: 700; letter-spacing: -0.02em; color: #fff; }
   .cover .product { position: absolute; left: 54%; top: 16vh; width: 62vw; border-radius: 14px; box-shadow: 0 40px 90px -30px rgb(0 0 0 / .55); border: 1px solid rgb(255 255 255 / .18); }
-  @media (max-width: 700px) { .cover .product { display: none; } .cover.with-product > * { max-width: none; } }
+  @media (max-width: 700px) { .cover .product, .cover .cover-logo { display: none; } .cover.with-product > * { max-width: none; } }
   /* Closing: the questions for the audience, numbered */
   .questions { list-style: none; padding: 0; display: grid; gap: 2.6vh; counter-reset: q; font-size: var(--fs-body); max-width: 40ch; }
   .questions li { display: grid; grid-template-columns: 1.6em 1fr; gap: .4em; color: #fff; counter-increment: q; }
@@ -110,6 +114,9 @@
   .points { list-style: none; padding: 0; display: grid; align-content: start; font-size: var(--fs-body); max-width: 44ch; }
   .points li { padding: 2vh 0; border-top: 1px solid var(--line); color: var(--ink); }
   .points li:first-child { border-top: 0; padding-top: 0; }
+  /* A point can carry a small icon above its words, in its tone or the accent color. */
+  .points .point-icon { display: block; width: 1.6em; height: 1.6em; margin-bottom: .5em; color: var(--tone, var(--accent)); }
+  .points .point-icon .icon { width: 100%; height: 100%; }
 
   /* Theme slides. split: points beside the screenshot. full: the screenshot large, points below.
      phone: points beside an upright phone. icon: no picture, the icon carries the slide. flip mirrors. */

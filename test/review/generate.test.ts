@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { pointText } from '../../src/types.ts';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -40,8 +41,8 @@ test('generates a full review from a real git history', async () => {
 
   // The checks did their work.
   assert.equal(review.themes.length, 5, 'the theme without real commits is dropped');
-  assert.ok(!review.themes[1]!.points.some((p) => p.includes('#42')), 'PR numbers are stripped');
-  assert.ok(!review.themes[1]!.points.some((p) => p.includes('!')), 'exclamation marks are dropped');
+  assert.ok(!review.themes[1]!.points.some((p) => pointText(p).includes('#42')), 'PR numbers are stripped');
+  assert.ok(!review.themes[1]!.points.some((p) => pointText(p).includes('!')), 'exclamation marks are dropped');
   assert.ok(review.underTheHood.some((x) => x.text === 'Caches playwright browsers in CI'), 'a tooling point moves under the hood');
   assert.equal(review.headline, 'The front desk sees a whole customer on one page');
   assert.deepEqual(review.questions, ['Which repairs would you still type in by hand?', 'What is missing on the customer page?'], 'a question with an exclamation mark is dropped');

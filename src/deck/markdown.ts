@@ -1,4 +1,4 @@
-import type { Review } from '../types.ts';
+import { pointText, type Review } from '../types.ts';
 import { fill, labelsFor, releasedText } from './i18n.ts';
 import { coverName, groupName, lastTimeShown, roadmapMoves } from './plan.ts';
 
@@ -22,7 +22,7 @@ export function renderMarkdown(review: Review, labels: Record<string, string> = 
   for (const th of review.themes) {
     out.push(`## ${md(th.title)}`, '');
     if (th.effect) out.push(md(th.effect), '');
-    out.push(...th.points.map((p) => `- ${md(p)}`), '');
+    out.push(...th.points.map((p) => `- ${md(pointText(p))}`), '');
   }
   if (review.screens.length) {
     out.push(`## ${t.screensLabel}`, '', ...review.screens.map((s) => `- **${md(s.name)}**${s.caption ? `: ${md(s.caption)}` : ''}`), '');
