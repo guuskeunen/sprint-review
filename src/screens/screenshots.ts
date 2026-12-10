@@ -101,20 +101,11 @@ export async function screens(config: ScreenshotConfig, root: string, history: R
     }
     firstInRange = (id) => (pathOf.has(id) ? history.oldestInRange(range, pathOf.get(id)!) : null);
   } else if (config.source === 'capture') {
-    // One folder per day of pictures: the last one before the sprint started, and the last one by its end.
-    const base = resolve(root, config.capture.dir);
-    const { from, until } = await rangeDays(range, history);
-    const days = existsSync(base) ? readdirSync(base).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort() : [];
-    const beforeDay = [...days].reverse().find((d) => d < from) ?? null;
-    // The after picture is taken during the sprint: an older one would swap before and after.
-    const afterDay = [...days].reverse().find((d) => d >= from && d <= until) ?? null;
-    const later = afterDay ? undefined : days.find((d) => d > until);
-    // A picture taken after the sprint can show work from after it, so it isn't used; say so instead of "0 pictures".
-    if (later) note = `Screenshots from ${later} are left out: they were taken after the sprint's end (${until}). Take them by its last day, or end the review on ${later} or later.`;
-    else if (!afterDay && beforeDay) note = `No screenshots were taken during the sprint (${from} to ${until}): the newest are from ${beforeDay}, before it started. Run capture by the sprint's last day.`;
-    startPics = beforeDay ? folderPics(join(base, beforeDay)) : new Map();
-    endPics = afterDay ? folderPics(join(base, afterDay)) : new Map();
-    changedIds = lightIds(endPics).filter((id) => startPics.has(id) || startPics.has(`${id}|dark`));
+    ({ startPics, endPics, changedIds, note } = await storedDays(resolve(root, config.capture.dir), range, history, 'Run capture'));
+  } else if (config.source === 'local') {
+    startPics = new Map();
+    endPics = new Map();
+    changedIds = [];
   } else {
     const folder = (dir: string) => {
       const abs = resolve(root, dir);
@@ -129,6 +120,17 @@ export async function screens(config: ScreenshotConfig, root: string, history: R
     startPics = folder(config.before);
     endPics = folder(config.after);
     changedIds = lightIds(endPics).filter((id) => startPics.has(id) || startPics.has(`${id}|dark`));
+  }
+
+  // The project's own pictures, kept on this machine: beside the source's, which win for a screen both have.
+  if (config.local) {
+    const kept = await storedDays(resolve(root, config.local.dir), range, history, 'Take the local screenshots');
+    const ownIds = new Set(lightIds(endPics));
+    const mine = (id: string) => !ownIds.has(id.replace(/\|dark$/, ''));
+    for (const [id, load] of kept.startPics) if (mine(id)) startPics.set(id, load);
+    for (const [id, load] of kept.endPics) if (mine(id)) endPics.set(id, load);
+    changedIds = [...changedIds, ...kept.changedIds.filter(mine)];
+    if (kept.note) note = note ? `${note} ${kept.note}` : kept.note;
   }
 
   const endLoaded = new Map<string, Buffer | null>();
@@ -182,6 +184,26 @@ export async function screens(config: ScreenshotConfig, root: string, history: R
       return pictureOf(`${key}|${device}`) ?? null;
     },
   };
+}
+
+/**
+ * Pictures kept one folder per day (capture, local): the last day before the sprint started is
+ * "before", the last one by its end is "after". A picture of a later day can show work from after
+ * the sprint, so it isn't used; the note says so instead of "0 pictures".
+ */
+async function storedDays(base: string, range: Range, history: RepoHistory, takeThem: string): Promise<{ startPics: Map<string, Load>; endPics: Map<string, Load>; changedIds: string[]; note: string | undefined }> {
+  const { from, until } = await rangeDays(range, history);
+  const days = existsSync(base) ? readdirSync(base).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort() : [];
+  const beforeDay = [...days].reverse().find((d) => d < from) ?? null;
+  // The after picture is taken during the sprint: an older one would swap before and after.
+  const afterDay = [...days].reverse().find((d) => d >= from && d <= until) ?? null;
+  const later = afterDay ? undefined : days.find((d) => d > until);
+  let note: string | undefined;
+  if (later) note = `Screenshots from ${later} are left out: they were taken after the sprint's end (${until}). Take them by its last day, or end the review on ${later} or later.`;
+  else if (!afterDay && beforeDay) note = `No screenshots were taken during the sprint (${from} to ${until}): the newest are from ${beforeDay}, before it started. ${takeThem} by the sprint's last day.`;
+  const startPics = beforeDay ? folderPics(join(base, beforeDay)) : new Map<string, Load>();
+  const endPics = afterDay ? folderPics(join(base, afterDay)) : new Map<string, Load>();
+  return { startPics, endPics, changedIds: lightIds(endPics).filter((id) => startPics.has(id) || startPics.has(`${id}|dark`)), note };
 }
 
 function folderPics(abs: string): Map<string, Load> {

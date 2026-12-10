@@ -696,10 +696,11 @@ Before and after slides, and pictures on theme slides. See the [screenshots guid
 
 | Key | Description |
 |---|---|
-| `source` | `none` (default), `git`, `folder` or `capture`. |
+| `source` | `none` (default), `git`, `folder`, `capture` or `local`. |
 | `dir` | `git`: the folder in the repository with the pictures, from the repository root. |
 | `before`, `after` | `folder`: two folders with the pictures at the start and end of the sprint. |
 | `pages`, `baseUrl`, `devices`, `mask`, `storageState`, `login`, `wait`, `storage`, `onReview` | `capture`: the tool takes the pictures itself. See [taking screenshots](screenshots.md#option-3-the-tool-takes-them-capture). |
+| `local` | Pictures your own script takes, kept on this machine and never in git: `command` (run from the repository root), `output` (the folder it writes its PNG files to), `storage` (where they are kept, one folder per day; default `.sprint-review/local-screenshots`) and `onReview` (default `true`). Works beside any `source`, or alone with `source: local`. See [your own script](screenshots.md#option-4-your-own-script-local). |
 | `names` | Readable names per screen key. Also sets the order. |
 | `descriptions` | What each picture shows, in a line per screen key: `three-ws: Why to contact this company now`. The model never sees the pictures and chooses one by its name, so a name like "The 3 Ws" can land on the wrong theme; a description lets it choose by content, and leave a slide without a picture when none fits. |
 | `check` | The model looks at the pictures: it describes each one before writing (a line in `descriptions` wins) and checks the picture each theme chose after, so a picture that doesn't show the slide's change makes way for the icon. It also compares each changed screen's before and after picture, so the slide says what visibly changed and a screen whose data alone changed gets no slide. Its answers are the pictures' alt text and are kept in `picture-memory.json` in the output folder, so a second run pays only for new pictures. Sends the screenshots to your model provider, with `mask` applied; needs a model that reads images. Default `true`; `false` keeps the screenshots on your machine and lets the writer choose by name (and `descriptions`) only. See [letting the model look](screenshots.md#letting-the-model-look-at-the-pictures). |
@@ -875,7 +876,7 @@ Before and after pictures are what make a sprint review land. sprint-review can 
 - **Before and after slides** for screens that changed during the sprint, with one line on what to look at.
 - **A screenshot on a theme slide**, when one shows what the theme is about.
 
-There are three ways to get them: from your visual tests, from two folders, or taken by the tool from URLs you choose (best on staging with demo data, so no customer data ends up on a slide). Screenshots are always optional: without them, theme slides show an icon instead and the deck still looks complete.
+There are four ways to get them: from your visual tests, from two folders, taken by the tool from URLs you choose, or taken by a script of your own and kept on your machine (best on staging with demo data, so no customer data ends up on a slide). Screenshots are always optional: without them, theme slides show an icon instead and the deck still looks complete.
 
 Which to pick:
 
@@ -884,6 +885,7 @@ Which to pick:
 | `git` | You have visual tests | Only the screens your tests photograph |
 | `folder` | You'd rather pick the pictures yourself, or the app is hard to reach from a script | Somebody must remember a *before* picture at the start of the sprint, with the same crop |
 | `capture` | The app can be opened from your machine | It needs a login: a saved session, or a test account |
+| `local` | You can script the pictures yourself, such as close-ups of new features with Playwright on test data | The pictures live on one machine; a review made elsewhere (CI) doesn't have them |
 
 ## Option 1: pictures from your visual tests (`git`)
 
@@ -991,6 +993,68 @@ When a page sends capture to a login page (`/login`, `/signin`, `/auth`), it sto
 - **Components make the best slides.** A selector crops the picture to one card or panel, which reads far better on a slide than a whole page, whose text ends up a few pixels tall. The writer prefers them, and they are taken at twice the sharpness (whole pages at normal sharpness, to keep the deck small) (any Playwright selector works: CSS, `text=`, `:has()`, `xpath=`). A selector that finds nothing is skipped and named in the output.
 - **Point it at staging with demo data**, never production. `mask` is a safety net, not a plan.
 - **No Playwright browser download?** Set `SPRINT_REVIEW_CHROME` to a Chrome or Chromium binary.
+
+## Option 4: your own script (`local`)
+
+Some pictures don't belong in your visual tests: a close-up of each new feature is useful for one review, and as a test it would fail the build at every small change and make a pull request of every update. Let your own script take them, and sprint-review keep them on this machine, never in git or CI:
+
+```yaml
+screenshots:
+  source: git                          # your visual tests, as before (or folder, capture, or none)
+  dir: web/e2e/__screenshots__
+  local:
+    command: npm --prefix web run review-shots   # run from the repository root
+    output: web/review-shots                     # where it writes its PNG files
+    # storage: .sprint-review/local-screenshots  # default; keep it out of git
+  names:
+    rates: Cost price and margin
+```
+
+Making a review whose sprint ends today runs the command first, unless today's pictures are there already, and copies the PNG files it wrote (`rates-desktop.png`; older files in `output` are left alone) into a folder per day. `sprint-review capture` takes them on demand. A review uses the newest pictures by the sprint's last day, and compares them with the last ones before it started, so a close-up that changed gets a before-and-after slide and a new one is there for its theme slide. A screen the main source also has keeps the main source's picture. `onReview: false` turns the automatic run off. `source: local` uses these pictures only.
+
+If the command fails, the review says so and goes on with the pictures there are.
+
+## Close-ups with Playwright
+
+A whole page shows a card or a dialog only when it is open, and too small to read on a slide. A close-up opens the feature on test data and photographs that element alone. With Playwright, a project of its own keeps them out of your test runs:
+
+```ts
+// e2e/review-shots/close-ups.spec.ts: run with `playwright test --project=review-shots`
+import { test, expect } from '@playwright/test'
+
+const CLOSE_UPS = [
+  {
+    name: 'rates', // the file is rates-desktop.png; screenshots.names gives it a readable name
+    async open(page) {
+      await page.goto('/rates')
+      await page.getByLabel('Monthly salary').fill('3400')
+      await page.getByLabel('Sale rate per hour').fill('75')
+      await expect(page.getByTestId('margin-verdict')).toBeVisible()
+    },
+    element: (page) => page.getByTestId('cost-price-card'),
+  },
+]
+
+test.use({ viewport: { width: 1440, height: 900 } })
+for (const shot of CLOSE_UPS) {
+  test(shot.name, async ({ page }) => {
+    await shot.open(page)
+    await shot.element(page).screenshot({
+      path: `review-shots/${shot.name}-desktop.png`,
+      animations: 'disabled',
+      // Floating widgets (a chat button, a cookie bar) are not part of the feature.
+      style: '[aria-label="Chat"] { visibility: hidden !important }',
+    })
+  })
+}
+```
+
+Point `local.command` at that project, `local.output` at `review-shots`, and add the folder to `.gitignore`.
+
+- **Use the test data your other tests use** (a mocked API, fixtures), so no customer data ends up on a slide.
+- **Photograph the element, not the page.** sprint-review leaves a picture that is clearly narrower than the whole pages as it is, instead of cropping it again. Prefer elements wider than tall: a tall one (one column) is shown whole but small. A board of columns reads better than one column.
+- **Hide floating widgets with `style`** (or `stylePath` on `toHaveScreenshot`). A `<style>` tag added with `page.addStyleTag` can be blocked by the page's Content Security Policy, and the widget stays in the picture without an error.
+- **Keeping close-ups in your visual tests instead?** `--update-snapshots` rewrites only pictures that fail the comparison, so a change under the suite's tolerance (a small widget in a large picture) keeps the old picture. Delete the file to write it fresh.
 
 ## File names
 

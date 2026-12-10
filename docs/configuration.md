@@ -248,10 +248,11 @@ Before and after slides, and pictures on theme slides. See the [screenshots guid
 
 | Key | Description |
 |---|---|
-| `source` | `none` (default), `git`, `folder` or `capture`. |
+| `source` | `none` (default), `git`, `folder`, `capture` or `local`. |
 | `dir` | `git`: the folder in the repository with the pictures, from the repository root. |
 | `before`, `after` | `folder`: two folders with the pictures at the start and end of the sprint. |
 | `pages`, `baseUrl`, `devices`, `mask`, `storageState`, `login`, `wait`, `storage`, `onReview` | `capture`: the tool takes the pictures itself. See [taking screenshots](screenshots.md#option-3-the-tool-takes-them-capture). |
+| `local` | Pictures your own script takes, kept on this machine and never in git: `command` (run from the repository root), `output` (the folder it writes its PNG files to), `storage` (where they are kept, one folder per day; default `.sprint-review/local-screenshots`) and `onReview` (default `true`). Works beside any `source`, or alone with `source: local`. See [your own script](screenshots.md#option-4-your-own-script-local). |
 | `names` | Readable names per screen key. Also sets the order. |
 | `descriptions` | What each picture shows, in a line per screen key: `three-ws: Why to contact this company now`. The model never sees the pictures and chooses one by its name, so a name like "The 3 Ws" can land on the wrong theme; a description lets it choose by content, and leave a slide without a picture when none fits. |
 | `check` | The model looks at the pictures: it describes each one before writing (a line in `descriptions` wins) and checks the picture each theme chose after, so a picture that doesn't show the slide's change makes way for the icon. It also compares each changed screen's before and after picture, so the slide says what visibly changed and a screen whose data alone changed gets no slide. Its answers are the pictures' alt text and are kept in `picture-memory.json` in the output folder, so a second run pays only for new pictures. Sends the screenshots to your model provider, with `mask` applied; needs a model that reads images. Default `true`; `false` keeps the screenshots on your machine and lets the writer choose by name (and `descriptions`) only. See [letting the model look](screenshots.md#letting-the-model-look-at-the-pictures). |

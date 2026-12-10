@@ -6,6 +6,7 @@ import type { ChangedScreen, Milestone, Review, ReviewScreen, ReviewTheme, Usage
 import { localDay, type Range, type RepoHistory } from '../git/history.ts';
 import { rangeDays, screens as openScreens, type Screens } from '../screens/screenshots.ts';
 import { capture } from '../screens/capture.ts';
+import { takeLocal } from '../screens/local.ts';
 import { write } from '../ai/writer.ts';
 import { Breaker, checkPicks, describeChanges, describePictures, type Looking, type Picture } from '../ai/pictures.ts';
 import { closeUp } from '../screens/close-ups.ts';
@@ -106,6 +107,7 @@ export async function generate(config: Config, options: GenerateOptions): Promis
   commits = await withContext({ ...sprint, commits }, config, options.fetch ?? fetch, step);
 
   await captureToday(config, history, range, step);
+  await localToday(config, history, range, step);
   const t = labelsFor(config.language, config.labels);
   const shots = await openScreens(config.screenshots, config.root, history, range, { phone: t.phone, desktop: t.desktop }, config.brand.theme);
   if (config.screenshots.source !== 'none') step('Comparing screenshots');
@@ -439,6 +441,27 @@ export async function captureToday(config: Config, history: RepoHistory, range: 
     step(`${files.length} screenshot${files.length === 1 ? '' : 's'} taken`);
   } catch (e) {
     step(`Screenshots not taken: ${(e as Error).message.split('\n')[0]}`);
+  }
+}
+
+/**
+ * The same for screenshots.local: runs the project's command for a sprint that ends today, unless
+ * today's pictures are there already. A failure is reported and the review goes on.
+ */
+export async function localToday(config: Config, history: RepoHistory, range: Range, step: (m: string) => void, take = takeLocal): Promise<void> {
+  const s = config.screenshots;
+  const local = s.source === 'none' ? null : s.local;
+  if (!local || !local.onReview) return;
+  const day = today();
+  if ((await rangeDays(range, history)).until < day) return;
+  const folder = resolve(config.root, local.dir, day);
+  if (existsSync(folder) && readdirSync(folder).some((f) => f.endsWith('.png'))) return;
+  step('Taking the local screenshots');
+  try {
+    const files = await take(local, config.root, day, step);
+    step(`${files.length} local screenshot${files.length === 1 ? '' : 's'} taken`);
+  } catch (e) {
+    step(`Local screenshots not taken: ${(e as Error).message.split('\n')[0]}`);
   }
 }
 

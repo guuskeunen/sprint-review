@@ -6,7 +6,8 @@ export type ScreenshotConfig =
   | { source: 'none' }
   | ({ source: 'git'; dir: string } & ScreenCommon)
   | ({ source: 'folder'; before: string; after: string } & ScreenCommon)
-  | ({ source: 'capture'; capture: CaptureConfig } & ScreenCommon);
+  | ({ source: 'capture'; capture: CaptureConfig } & ScreenCommon)
+  | ({ source: 'local' } & ScreenCommon);
 
 interface ScreenCommon {
   names: Record<string, string>;
@@ -19,6 +20,24 @@ interface ScreenCommon {
   ignore: { left: number; top: number };
   /** A short clip per screen key (an .mp4 or .webm of a few seconds), shown looping instead of its picture. */
   videos: Record<string, string>;
+  /** Pictures the project's own script takes, kept on this machine: beside the source's, or the only ones (source local). */
+  local: LocalShots | null;
+}
+
+/**
+ * Pictures a command of the project takes (Playwright on test data, say), such as close-ups of new
+ * features: kept on this machine one folder per day, never in git or CI. The newest by the sprint's
+ * end are its pictures; those of the last day before it are "before".
+ */
+export interface LocalShots {
+  /** The command that writes the pictures, run from the repository root: `npm --prefix web run review-shots`. */
+  command: string;
+  /** Where the command writes its PNG files (`rates-desktop.png`), from the repository root. */
+  output: string;
+  /** Where the pictures are kept, one folder per day. Default .sprint-review/local-screenshots; keep it out of git. */
+  dir: string;
+  /** Take today's pictures when a review is made, unless there are some already. Default true. */
+  onReview: boolean;
 }
 
 export interface CaptureConfig {
@@ -51,7 +70,8 @@ export interface CaptureConfig {
 export function screenshots(value: unknown): ScreenshotConfig {
   if (value === undefined || value === null || value === false) return { source: 'none' };
   const s = obj(value, 'screenshots');
-  const source = str(s.source, 'screenshots.source') ?? (s.dir ? 'git' : s.before ? 'folder' : 'none');
+  const source = str(s.source, 'screenshots.source') ?? (s.dir ? 'git' : s.before ? 'folder' : s.local ? 'local' : 'none');
+  const local = s.local === undefined || s.local === null ? null : localShots(s.local);
   const names = strMap(s.names, 'screenshots.names');
   const descriptions = strMap(s.descriptions, 'screenshots.descriptions');
   const check = s.check === undefined ? true : bool(s.check, 'screenshots.check');
@@ -61,16 +81,20 @@ export function screenshots(value: unknown): ScreenshotConfig {
   const videos = strMap(s.videos, 'screenshots.videos');
   for (const [k, v] of Object.entries(videos)) if (!/\.(mp4|webm)$/i.test(v)) throw new ConfigError(`screenshots.videos.${k} must be an .mp4 or .webm file.`);
   if (source === 'none') return { source: 'none' };
+  if (source === 'local') {
+    if (!local) throw new ConfigError('screenshots.local is required when screenshots.source is local: the command that takes the pictures and the folder it writes them to.');
+    return { source: 'local', names, descriptions, check, closeUps, ignore, videos, local };
+  }
   if (source === 'git') {
     const dir = str(s.dir, 'screenshots.dir');
     if (!dir) throw new ConfigError('screenshots.dir is required when screenshots.source is git.');
-    return { source: 'git', dir: dir.replace(/\/+$/, ''), names, descriptions, check, closeUps, ignore, videos };
+    return { source: 'git', dir: dir.replace(/\/+$/, ''), names, descriptions, check, closeUps, ignore, videos, local };
   }
   if (source === 'folder') {
     const before = str(s.before, 'screenshots.before');
     const after = str(s.after, 'screenshots.after');
     if (!before || !after) throw new ConfigError('screenshots.before and screenshots.after are required when screenshots.source is folder.');
-    return { source: 'folder', before, after, names, descriptions, check, closeUps, ignore, videos };
+    return { source: 'folder', before, after, names, descriptions, check, closeUps, ignore, videos, local };
   }
   if (source === 'capture') {
     const pages: CaptureConfig['pages'] = {};
@@ -94,6 +118,7 @@ export function screenshots(value: unknown): ScreenshotConfig {
       closeUps,
       ignore,
       videos,
+      local,
       capture: {
         pages,
         baseUrl: str(s.baseUrl, 'screenshots.baseUrl'),
@@ -108,7 +133,15 @@ export function screenshots(value: unknown): ScreenshotConfig {
       },
     };
   }
-  throw new ConfigError(`screenshots.source must be none, git, folder or capture, not "${source}".`);
+  throw new ConfigError(`screenshots.source must be none, git, folder, capture or local, not "${source}".`);
+}
+
+function localShots(value: unknown): LocalShots {
+  const l = obj(value, 'screenshots.local');
+  const command = str(l.command, 'screenshots.local.command');
+  const output = str(l.output, 'screenshots.local.output');
+  if (!command || !output) throw new ConfigError('screenshots.local needs command (what takes the pictures) and output (the folder it writes them to).');
+  return { command, output, dir: str(l.storage, 'screenshots.local.storage') ?? '.sprint-review/local-screenshots', onReview: l.onReview === undefined ? true : bool(l.onReview, 'screenshots.local.onReview') };
 }
 
 function login(value: unknown): CaptureConfig['login'] {

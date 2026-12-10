@@ -16,6 +16,7 @@ import { startEditor, validReview } from './surfaces/editor.ts';
 import { serveMcp } from './surfaces/mcp.ts';
 import { startServer } from './surfaces/server.ts';
 import { capture, CaptureError } from './screens/capture.ts';
+import { takeLocal } from './screens/local.ts';
 import { postToSlack } from './surfaces/slack.ts';
 import { PptxError } from './deck/pptx.ts';
 import { withBrand } from './brand/google-fonts.ts';
@@ -48,7 +49,7 @@ ${bold('Commands')}
   init            Create sprint-review.config.yml in this folder: asks for your product and website
   render <file>   Rebuild the deck from an edited review.json
   edit <file>     Edit a review.json in your browser, with the deck beside it
-  capture         Take today's screenshots of the pages in the config
+  capture         Take today's screenshots: the pages in the config, and screenshots.local
   doctor          Check that everything is set up (--live: also try the model)
   mcp             Run as an MCP server (for Claude Code, Cursor and others)
   serve           Run as a web service: POST /reviews (for n8n, Make, Zapier, cron)
@@ -312,12 +313,21 @@ async function edit(file: string | undefined, configPath: string | undefined, po
 
 async function shoot(configPath: string | undefined): Promise<number> {
   const config = configOrDefaults(configPath);
-  if (config.screenshots.source !== 'capture') {
-    err('capture needs screenshots.source: capture in the config, with the pages to photograph. See docs/screenshots.md.');
+  const s = config.screenshots;
+  const local = s.source === 'none' ? null : s.local;
+  if (s.source !== 'capture' && !local) {
+    err('capture needs screenshots.source: capture with the pages to photograph, or screenshots.local with the command that takes them. See docs/screenshots.md.');
     return 2;
   }
-  const files = await capture(config.screenshots.capture, config.root, undefined, (m) => out(`  ${dim('›')} ${m}`));
-  out(`${green('✓')} ${files.length} screenshot${files.length === 1 ? '' : 's'} in ${shown(dirname(files[0] ?? config.screenshots.capture.dir)) || '.'}`);
+  const step = (m: string) => out(`  ${dim('›')} ${m}`);
+  if (s.source === 'capture') {
+    const files = await capture(s.capture, config.root, undefined, step);
+    out(`${green('✓')} ${files.length} screenshot${files.length === 1 ? '' : 's'} in ${shown(dirname(files[0] ?? s.capture.dir)) || '.'}`);
+  }
+  if (local) {
+    const files = await takeLocal(local, config.root, undefined, step);
+    out(`${green('✓')} ${files.length} local screenshot${files.length === 1 ? '' : 's'} in ${shown(dirname(files[0] ?? local.dir)) || '.'}`);
+  }
   return 0;
 }
 
