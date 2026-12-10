@@ -50,6 +50,8 @@ export async function startEditor(file: string, config: Config, port = 4321): Pr
     limits: { point: POINT_WORDS_MAX, effect: EFFECT_WORDS_MAX, notes: NOTES_WORDS_MAX, title: TITLE_WORDS_MAX, also: ALSO_WORDS_MAX, audience: AUDIENCE_WORDS_MAX },
     kinds: HOOD_KINDS.map((k) => [k, t[`kind_${k}` as keyof typeof t]]),
     layouts: THEME_LAYOUTS.map((k) => [k, LAYOUT_NAMES[k]]),
+    // The cover as the config sets it: the editor's cover menu starts from it.
+    cover: { picture: config.deck.cover.picture, title: config.deck.cover.title },
   };
   const page = PAGE.replace('__BOOT__', JSON.stringify(boot).replace(/</g, '\\u003c'));
   const livePage = LIVE.replace('__TOKEN__', JSON.stringify(token).replace(/</g, '\\u003c'));

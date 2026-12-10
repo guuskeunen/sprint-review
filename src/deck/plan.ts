@@ -128,6 +128,39 @@ export function fileName(review: Review): string {
   return [coverName(review), review.title, `${review.from}-to-${review.until}`].map(slug).filter(Boolean).join('-') || 'sprint-review';
 }
 
+/** What the cover shows beside the title: a picture, the logo, or nothing (the rings). */
+export type CoverChoice = { kind: 'picture'; image: string } | { kind: 'logo'; image: string } | { kind: 'none' };
+
+/**
+ * The cover's picture as asked: review.json's cover, else deck.cover.picture. auto is the first
+ * desktop screenshot; a screen's name (any case) is that screen's picture, or auto when the review
+ * has no such screen; logo needs a logo, else the cover has none.
+ */
+export function coverChoice(review: Review, setting: string, logo: string | null): CoverChoice {
+  const asked = (review.cover?.picture?.trim() || setting).trim();
+  const key = asked.toLowerCase();
+  if (key === 'none') return { kind: 'none' };
+  if (key === 'logo') return logo ? { kind: 'logo', image: logo } : { kind: 'none' };
+  if (key !== 'auto') {
+    const named = coverScreens(review)
+      .filter((s) => s.name.trim().toLowerCase() === key)
+      .sort((a, b) => (a.device === b.device ? 0 : a.device === 'desktop' ? -1 : 1))[0];
+    if (named) return { kind: 'picture', image: named.image };
+  }
+  const image = coverPicture(review);
+  return image ? { kind: 'picture', image } : { kind: 'none' };
+}
+
+/** The pictures the cover can show by name: each before-and-after screen's after picture, and each theme's picture. */
+export function coverScreens(review: Review): { name: string; image: string; device: 'desktop' | 'phone' }[] {
+  return [...review.screens.map((s) => ({ name: s.name, image: s.after, device: s.device })), ...review.themes.flatMap((th) => (th.screen ? [{ name: th.screen.name, image: th.screen.image, device: th.screen.device }] : []))];
+}
+
+/** The word under the cover's logo: review.json's, else (when empty) the config's. */
+export function coverTitle(review: Review, setting: string | null): string | null {
+  return review.cover?.title?.trim() || setting;
+}
+
 export function coverPicture(review: Review): string | null {
   const shots = [...review.themes.flatMap((th) => (th.screen?.device === 'desktop' ? [th.screen.image] : [])), ...review.screens.filter((x) => x.device === 'desktop').map((x) => x.after)];
   return shots.find((image) => !isWide(image)) ?? null;

@@ -1,6 +1,7 @@
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
 import type { Config } from '../config.ts';
+import { coverScreens } from '../deck/plan.ts';
 import type { ChangedScreen, Milestone, Review, ReviewScreen, ReviewTheme, UsageMetric, WrittenTheme } from '../types.ts';
 import type { Range, RepoHistory } from '../git/history.ts';
 import { rangeDays, screens as openScreens, type Screens } from '../screens/screenshots.ts';
@@ -188,6 +189,7 @@ export async function generate(config: Config, options: GenerateOptions): Promis
     ...(said ? { lastTime: said } : {}),
     ...(written.answered.length ? { answered: written.answered.map((a) => ({ ask: requests[a.item]!, did: a.text })) } : {}),
   };
+  review.checks.push(...coverChecks(review, config));
   step('Building the deck');
   return { review, ...render(review, config), usage, cost, models };
 }
@@ -211,9 +213,28 @@ export function render(review: Review, config: Config, options: { pptxBeside?: b
   review = validReview(review);
   const brand = resolvedBrand(config);
   return {
-    html: renderDeck(review, { color: brand.color, logo: brand.logo, labels: config.labels, goal: config.goal, theme: config.brand.theme, fonts: brand.fonts, deck: config.deck, fontFaces: [...fontFaces(config.brand.fontFiles, config.root, (m) => console.error(m)), ...(config.brand.fontFaces ?? [])], pptxBeside: options.pptxBeside }),
+    html: renderDeck(review, { color: brand.color, logo: brand.logo, coverLogo: coverLogo(config), labels: config.labels, goal: config.goal, theme: config.brand.theme, fonts: brand.fonts, deck: config.deck, fontFaces: [...fontFaces(config.brand.fontFiles, config.root, (m) => console.error(m)), ...(config.brand.fontFaces ?? [])], pptxBeside: options.pptxBeside }),
     markdown: renderMarkdown(review, config.labels),
   };
+}
+
+/** deck.cover.picture asks for what this review can't show: the cover falls back, and the check log says why. */
+function coverChecks(review: Review, config: Config): Review['checks'] {
+  const asked = config.deck.cover.picture;
+  const key = asked.toLowerCase();
+  if (key === 'auto' || key === 'none') return [];
+  if (key === 'logo') {
+    if (coverLogo(config) || resolvedBrand(config).logo) return [];
+    return [{ kind: 'warning', text: 'Cover picture', reason: 'deck.cover.picture is logo, but there is no logo: set deck.cover.logo or brand.logo. The cover shows no picture.' }];
+  }
+  const names = [...new Set(coverScreens(review).map((s) => s.name))];
+  if (names.some((n) => n.trim().toLowerCase() === key)) return [];
+  return [{ kind: 'warning', text: 'Cover picture', reason: `No screen called "${asked}" is in this review, so the cover shows the first screenshot.${names.length ? ` Screens: ${names.join(', ')}.` : ''}` }];
+}
+
+/** The logo for a cover set to show one: deck.cover.logo, else the brand logo (see render). */
+export function coverLogo(config: Config): string | null {
+  return imageDataUri(config, config.deck.cover.logo);
 }
 
 /**
@@ -221,7 +242,7 @@ export function render(review: Review, config: Config, options: { pptxBeside?: b
  * in brand.from is read before this, by withBrand, because reading it takes a request.
  */
 export function resolvedBrand(config: Config): Brand {
-  const own = { color: config.brand.color, logo: logoDataUri(config), fonts: config.brand.fonts };
+  const own = { color: config.brand.color, logo: imageDataUri(config, config.brand.logo), fonts: config.brand.fonts };
   if (!config.brand.from) return own;
   if (isWebsite(config.brand.from)) throw new Error('brand.from is a website: read it first with withBrand(config).');
   const file = resolve(config.root, config.brand.from);
@@ -380,10 +401,11 @@ function readUsage(config: Config): UsageMetric[] {
 
 const MIME: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.gif': 'image/gif' };
 
-function logoDataUri(config: Config): string | null {
-  if (!config.brand.logo) return null;
-  if (config.brand.logo.startsWith('data:image/')) return config.brand.logo;
-  const file = resolve(config.root, config.brand.logo);
+/** A logo from the config as a data URI: a data URI as it is, or an image file relative to the config. */
+function imageDataUri(config: Config, logo: string | null): string | null {
+  if (!logo) return null;
+  if (logo.startsWith('data:image/')) return logo;
+  const file = resolve(config.root, logo);
   const mime = MIME[extname(file).toLowerCase()];
   if (!mime || !existsSync(file)) return null;
   return `data:${mime};base64,${readFileSync(file).toString('base64')}`;

@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Config } from '../config.ts';
 import type { Review } from '../types.ts';
-import { render, resolvedBrand } from './generate.ts';
+import { coverLogo, render, resolvedBrand } from './generate.ts';
 import { renderChecks } from '../deck/markdown.ts';
 import { pptxAvailable, renderPptx } from '../deck/pptx.ts';
 
@@ -51,5 +51,5 @@ export function resultOf(written: Written, review: Review): Record<string, strin
 /** The review as a PowerPoint, in the config's brand: for deck.pptx and the editor's download. */
 export function pptxOf(review: Review, config: Config): Promise<Buffer> {
   const brand = resolvedBrand(config);
-  return renderPptx(review, { color: brand.color, logo: brand.logo, fonts: brand.fonts, labels: config.labels, goal: config.goal, theme: config.brand.theme, deck: config.deck });
+  return renderPptx(review, { color: brand.color, logo: brand.logo, coverLogo: coverLogo(config), fonts: brand.fonts, labels: config.labels, goal: config.goal, theme: config.brand.theme, deck: config.deck });
 }

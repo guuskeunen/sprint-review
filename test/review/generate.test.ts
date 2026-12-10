@@ -353,3 +353,13 @@ test('a theme whose change is in one part of its desktop picture shows a close-u
   const off = await generate({ ...demoConfig(demoRepo()), screenshots: { ...base.screenshots, closeUps: false } } as typeof base, { model: new FakeModel({ unchanged: 'Workshop planner', area: { theme: title, box: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 } } }), range });
   assert.equal(await size(off.review.themes.find((t) => t.title === title)!.screen!.image), await size(first.review.themes[pictured]!.screen!.image), 'screenshots.closeUps: false keeps the whole picture');
 });
+
+test('a cover set to a screen the review lacks, or to a logo there is none of, says so in the check log', async () => {
+  const dir = demoRepo();
+  const checks = async (cover: Record<string, unknown>) => (await generate(demoConfig(dir, { deck: { cover } }), { model: new FakeModel(), range })).review.checks.filter((c) => c.text === 'Cover picture');
+  const missing = await checks({ picture: 'Invoices' });
+  assert.equal(missing.length, 1);
+  assert.match(missing[0]!.reason, /No screen called "Invoices".*Customer page/);
+  assert.match((await checks({ picture: 'logo' }))[0]!.reason, /no logo/i);
+  assert.deepEqual(await checks({ picture: 'customer page' }), [], 'a screen it has, in any case');
+});

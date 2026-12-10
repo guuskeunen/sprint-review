@@ -94,7 +94,7 @@
 <script>
 (function () {
   var BOOT = __BOOT__;
-  var TOKEN = BOOT.token, ICONS = BOOT.icons, VALUES = BOOT.values, LIMITS = BOOT.limits, KINDS = BOOT.kinds, LAYOUTS = BOOT.layouts;
+  var TOKEN = BOOT.token, ICONS = BOOT.icons, VALUES = BOOT.values, LIMITS = BOOT.limits, KINDS = BOOT.kinds, LAYOUTS = BOOT.layouts, COVER = BOOT.cover;
   var review = null, dirty = false, slide = 1, total = 0, timer = null;
   var form = document.getElementById('form'), statusEl = document.getElementById('status'), deck = document.getElementById('deck');
   document.getElementById('file').textContent = BOOT.file;
@@ -159,7 +159,19 @@
   function draw() {
     form.innerHTML = '';
     var r = review;
-    form.appendChild(group('Cover', [el('div', { class: 'card' }, [field('Title', r, 'title', { cls: 'title', onfocus: function () { goto('cover'); } }), field('Period', r, 'period', { onfocus: function () { goto('cover'); } })])]));
+    // The cover's picture: as the config says, or for this deck the first screenshot, none, the logo or a screen by name.
+    var coverFocus = function () { goto('cover'); };
+    r.cover = r.cover || {};
+    var screenNames = [];
+    r.screens.concat(r.themes.map(function (t) { return t.screen; })).forEach(function (s) { if (s && screenNames.indexOf(s.name) === -1) screenNames.push(s.name); });
+    var coverPictures = [['auto', 'The first screenshot'], ['none', 'No picture'], ['logo', 'The logo']].concat(screenNames.map(function (n) { return [n, 'Screen: ' + n]; }));
+    var coverSelect = select('Picture', r.cover, 'picture', coverPictures, true, coverFocus);
+    coverSelect.querySelector('option[value=""]').textContent = '(as in the config: ' + COVER.picture + ')';
+    form.appendChild(group('Cover', [el('div', { class: 'card' }, [
+      field('Title', r, 'title', { cls: 'title', onfocus: coverFocus }),
+      field('Period', r, 'period', { onfocus: coverFocus }),
+      el('div', { class: 'row' }, [coverSelect, field('Word under the logo (empty: as in the config)', r.cover, 'title', { nullable: true, onfocus: coverFocus })]),
+    ])]));
 
     form.appendChild(group('This sprint', [
       el('div', { class: 'card' }, [
