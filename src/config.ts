@@ -78,7 +78,7 @@ export interface DeckConfig {
 
 /** What the cover shows beside the title. review.json's cover overrides picture and title for one deck. */
 export interface CoverConfig {
-  /** auto: the first desktop screenshot; none: no picture; logo: the logo, large; else the name of a screen. */
+  /** auto: the first desktop screenshot; none: no picture; logo: the logo, large; else the name of a screen. Default none: the small logo at the top already shows. */
   picture: string;
   /** The logo for picture: logo, a file relative to the config; the brand logo when not set. */
   logo: string | null;
@@ -340,7 +340,7 @@ function deckConfig(value: unknown, audience: Audience | null): DeckConfig {
   for (const k of Object.keys(given)) if (!(SECTIONS as readonly string[]).includes(k)) throw new ConfigError(`deck.sections.${k} is not a section: use ${SECTIONS.join(', ')}.`);
   const sections = Object.fromEntries(SECTIONS.map((k) => [k, given[k] === undefined ? !(executives && k === 'hood') : bool(given[k], `deck.sections.${k}`)])) as Record<Section, boolean>;
   const c = obj(d.cover ?? {}, 'deck.cover');
-  const cover = { picture: str(c.picture, 'deck.cover.picture') ?? 'auto', logo: str(c.logo, 'deck.cover.logo'), title: str(c.title, 'deck.cover.title') };
+  const cover = { picture: str(c.picture, 'deck.cover.picture') ?? 'none', logo: str(c.logo, 'deck.cover.logo'), title: str(c.title, 'deck.cover.title') };
   return { density: density as Density, sections, order, cover };
 }
 

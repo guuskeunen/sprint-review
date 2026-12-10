@@ -16,11 +16,18 @@ const LOGO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
 const deckWith = (cover: Record<string, unknown>) => normalize({ deck: { cover } }, '/tmp').deck;
 const cover = (html: string) => /<section class="[^"]*" data-ref="cover">[\s\S]*?<\/section>/.exec(html)![0];
 
-test('the cover picture is the first desktop screenshot by default, as before', () => {
+test('the cover shows no picture by default: the small logo at the top already shows', () => {
   const r = sample();
-  assert.equal(normalize({}, '/tmp').deck.cover.picture, 'auto');
+  assert.equal(normalize({}, '/tmp').deck.cover.picture, 'none');
+  const html = cover(renderDeck(r, { coverLogo: LOGO }));
+  assert.match(html, /<div class="rings"/);
+  assert.doesNotMatch(html, /with-product|class="product|cover-logo/);
+});
+
+test('deck.cover.picture: auto is the first desktop screenshot', () => {
+  const r = sample();
   assert.deepEqual(coverChoice(r, 'auto', null), { kind: 'picture', image: r.screens[0]!.after });
-  assert.match(cover(renderDeck(r)), /class="slide active cover with-product"[\s\S]*<img class="product rise"/);
+  assert.match(cover(renderDeck(r, { deck: deckWith({ picture: 'auto' }) })), /class="slide active cover with-product"[\s\S]*<img class="product rise"/);
 });
 
 test('deck.cover.picture: none shows the rings, a screen name shows that screen, logo shows the logo large with a word under it', () => {
