@@ -2,6 +2,44 @@
 
 All notable changes are listed here, written per release from the commit messages ([Conventional Commits](https://www.conventionalcommits.org)). Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.7.0](https://github.com/guuskeunen/sprint-review/compare/sprint-review-v0.6.0...sprint-review-v0.7.0) (2026-12-10)
+
+
+### Added
+
+* **capture:** steps before a picture, and hide for floating widgets ([#111](https://github.com/guuskeunen/sprint-review/issues/111)) ([1bb1816](https://github.com/guuskeunen/sprint-review/commit/1bb18163970b2f478873bd5ca7dc33ecbffeeceb))
+* **deck:** an icon above a point on a theme slide ([#93](https://github.com/guuskeunen/sprint-review/issues/93)) ([7a6a0a8](https://github.com/guuskeunen/sprint-review/commit/7a6a0a8134ee283d03f2034f4c3ff6ac323f6bb2))
+* **deck:** choose the cover picture: a screen, the logo or none ([#94](https://github.com/guuskeunen/sprint-review/issues/94)) ([7bf5ff8](https://github.com/guuskeunen/sprint-review/commit/7bf5ff8046fbf3b89b9a0fa882d658c1ed66dd58))
+* **deck:** point icons replace the theme icon; a text layout shows no icons ([#107](https://github.com/guuskeunen/sprint-review/issues/107)) ([92e5c4b](https://github.com/guuskeunen/sprint-review/commit/92e5c4b590a908aab39b0820119bec93bdb07bd7))
+* **deck:** the cover shows no picture by default; a logo cover sits on a white plate ([#106](https://github.com/guuskeunen/sprint-review/issues/106)) ([5c7a943](https://github.com/guuskeunen/sprint-review/commit/5c7a9430cdb8355a35509757923f224a5cacac9a))
+* **git:** n8n workflow changes in words, and onlyPaths for a review of one folder ([#80](https://github.com/guuskeunen/sprint-review/issues/80)) ([0e48a6f](https://github.com/guuskeunen/sprint-review/commit/0e48a6ff53f7cff912b9e4e09568e3da0bb05e83))
+* **review:** name theme slides without a picture; the skill offers close-up shots ([#108](https://github.com/guuskeunen/sprint-review/issues/108)) ([20dfcfc](https://github.com/guuskeunen/sprint-review/commit/20dfcfc08baa0c643df4c0db752f6445849aa5cd))
+* **screens:** screenshots.local, pictures your own script takes, kept on this machine ([#110](https://github.com/guuskeunen/sprint-review/issues/110)) ([359df81](https://github.com/guuskeunen/sprint-review/commit/359df8127871341d9d30d57841bed2d73913a468))
+
+
+### Fixed
+
+* **action:** keep model keys and tokens set in the workflow env ([#103](https://github.com/guuskeunen/sprint-review/issues/103)) ([9893490](https://github.com/guuskeunen/sprint-review/commit/98934902a3f794740eb801fde74dffa899a6e63a))
+* **action:** the checks output is the path of checks.md, and the job summary no longer fails ([#90](https://github.com/guuskeunen/sprint-review/issues/90)) ([6228bcf](https://github.com/guuskeunen/sprint-review/commit/6228bcfe0b3230ba04a0f474cd4604e9e413332b))
+* **ai:** keep product facts with a number; drop only a metric that moved by a size ([#100](https://github.com/guuskeunen/sprint-review/issues/100)) ([f18800d](https://github.com/guuskeunen/sprint-review/commit/f18800d52cc92c9e1cc80cd4ad9d75b065103492))
+* **ai:** keep standard names like UTF-8 and SHA-256 when stripping ticket keys ([#104](https://github.com/guuskeunen/sprint-review/issues/104)) ([2a81d37](https://github.com/guuskeunen/sprint-review/commit/2a81d376b34b37aa683a0ce5ab9d648b0c09282a))
+* **deck:** "Last sprint" shows progress toward each milestone, and is left out when nothing moved ([#92](https://github.com/guuskeunen/sprint-review/issues/92)) ([34f0705](https://github.com/guuskeunen/sprint-review/commit/34f0705a65b1bb54292503869cd353b9b27c46e5))
+* **deps:** Bump sharp from 0.35.5 to 0.35.6 ([#82](https://github.com/guuskeunen/sprint-review/issues/82)) ([4eeadd8](https://github.com/guuskeunen/sprint-review/commit/4eeadd804b6cfad0e14ad07f8f493a355713fa28))
+* **editor:** the PDF download opens the print dialog again ([#97](https://github.com/guuskeunen/sprint-review/issues/97)) ([65e2f88](https://github.com/guuskeunen/sprint-review/commit/65e2f889c2f856636a4942091cbccc24fd4b384c))
+* **git:** one commit GitHub doesn't know no longer stops pull request lookups ([#98](https://github.com/guuskeunen/sprint-review/issues/98)) ([ef32a34](https://github.com/guuskeunen/sprint-review/commit/ef32a34da8813b0df4a3b1ee3cc53e2f16e94e3f))
+* **review:** the default sprint ends on the local day, not the UTC day ([#101](https://github.com/guuskeunen/sprint-review/issues/101)) ([19a2caf](https://github.com/guuskeunen/sprint-review/commit/19a2cafb093ecff3669a5f26b0e0587321c48b84))
+* say when pull requests are skipped for want of a token, in doctor, --dry-run and the run ([#91](https://github.com/guuskeunen/sprint-review/issues/91)) ([42de272](https://github.com/guuskeunen/sprint-review/commit/42de27272e941a82487c301bdd7f1b25bb235ce0))
+* **screens:** a before-and-after crop near the right edge keeps its full width ([#105](https://github.com/guuskeunen/sprint-review/issues/105)) ([ab431e4](https://github.com/guuskeunen/sprint-review/commit/ab431e43f736ee8799858417f5a7dc8e68d16b5c))
+* **screens:** a captured "after" picture is taken during the sprint ([#99](https://github.com/guuskeunen/sprint-review/issues/99)) ([8805f78](https://github.com/guuskeunen/sprint-review/commit/8805f787e30ef2a593fe66a5fad1fb7856385c1b))
+* **screens:** a close-up is not cropped again; a tall picture shows whole ([#109](https://github.com/guuskeunen/sprint-review/issues/109)) ([639904f](https://github.com/guuskeunen/sprint-review/commit/639904fc57710a268301e56976378eebb3281728))
+* **screens:** frame the change the caption is about, drop trivial changes and empty pictures ([#95](https://github.com/guuskeunen/sprint-review/issues/95)) ([0d97f56](https://github.com/guuskeunen/sprint-review/commit/0d97f56b9789844330d302c10bd6a61a4b9c1485))
+* **serve:** without a token, refuse requests from other websites ([#102](https://github.com/guuskeunen/sprint-review/issues/102)) ([93fa1e1](https://github.com/guuskeunen/sprint-review/commit/93fa1e189e84379b85e5084592b7da01e58e91fd))
+
+
+### Docs
+
+* the website, README and demo deck show today's new features ([#96](https://github.com/guuskeunen/sprint-review/issues/96)) ([acd97cd](https://github.com/guuskeunen/sprint-review/commit/acd97cd4f72bacb3d8b57514358a9c1a381c0986))
+
 ## [0.6.0](https://github.com/guuskeunen/sprint-review/compare/sprint-review-v0.5.0...sprint-review-v0.6.0) (2026-11-29)
 
 
