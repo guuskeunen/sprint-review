@@ -156,7 +156,7 @@ export async function generate(config: Config, options: GenerateOptions): Promis
   const themes = withVideos(withScreens(written.themes, available, shots, config.limits.themeScreens, config.screenshots.source === 'none' ? {} : config.screenshots.descriptions, closeUps), config, step);
 
   const milestones = staged.length ? plannedItems(staged, written.roadmap) : roadmap;
-  const said = lastTime(previousReview(config, until), milestones);
+  const said = lastTime(previousReview(config, until), milestones, themes);
   const review: Review = {
     version: 1,
     // The period sits right under the title, so the title doesn't repeat the date.

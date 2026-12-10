@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Config } from '../config.ts';
-import type { Milestone, Review } from '../types.ts';
+import type { Milestone, Review, WrittenTheme } from '../types.ts';
 import { validReview } from './review.ts';
 
 /** What the previous review said was next: its first open milestones. */
@@ -25,14 +25,21 @@ export function previousReview(config: Config, until: string): Review | null {
 }
 
 /**
- * "Last sprint we said": the milestones the previous review showed as next, and whether the
- * roadmap marks them done now. Only from the team's own roadmap, never from the model.
+ * "Last sprint we said": the milestones the previous review showed as next, whether the roadmap
+ * marks them done now, and which of this sprint's themes moved them. A milestone takes several
+ * sprints, so progress counts, not only done. Only from the team's own roadmap, never from the model.
+ * `themes` carry their milestone as a place in `now`.
  */
-export function lastTime(previous: Review | null, now: Milestone[]): Review['lastTime'] {
+export function lastTime(previous: Review | null, now: Milestone[], themes: Pick<WrittenTheme, 'title' | 'milestone'>[]): Review['lastTime'] {
   if (!previous) return undefined;
   // Only a checklist says what is done; a Now / Next roadmap just drops what's finished.
   const said = previous.milestones.filter((m) => !m.done && !m.stage).slice(0, PROMISES);
   if (!said.length) return undefined;
-  const done = new Set(now.filter((m) => m.done).map((m) => m.text.trim().toLowerCase()));
-  return { until: previous.until, items: said.map((m) => ({ text: m.text, done: done.has(m.text.trim().toLowerCase()) })) };
+  const key = (text: string) => text.trim().toLowerCase();
+  const items = said.map((m) => {
+    const at = now.findIndex((n) => key(n.text) === key(m.text));
+    const moved = at === -1 ? [] : themes.filter((th) => th.milestone === at).map((th) => th.title);
+    return { text: m.text, done: at !== -1 && now[at]!.done, ...(moved.length ? { moved } : {}) };
+  });
+  return { until: previous.until, items };
 }

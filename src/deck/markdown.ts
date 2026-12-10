@@ -1,6 +1,6 @@
 import { pointText, type Review } from '../types.ts';
 import { fill, labelsFor, releasedText } from './i18n.ts';
-import { coverName, groupName, roadmapMoves } from './plan.ts';
+import { coverName, groupName, lastTimeShown, roadmapMoves } from './plan.ts';
 
 /**
  * Text from the model or from commits, safe in Markdown: brackets and angle brackets are escaped,
@@ -18,7 +18,7 @@ export function renderMarkdown(review: Review, labels: Record<string, string> = 
   const released = releasedText(review.released, t);
   if (released) out.push(md(released), '');
   if (review.answered?.length) out.push(`## ${t.answeredLabel}`, '', ...review.answered.map((a) => `- "${md(a.ask)}": ${md(a.did)}`), '');
-  if (review.lastTime?.items.length) out.push(`## ${t.lastTimeLabel}`, '', ...review.lastTime.items.map((m) => `- [${m.done ? 'x' : ' '}] ${md(m.text)}`), '');
+  if (review.lastTime && lastTimeShown(review)) out.push(`## ${t.lastTimeLabel}`, '', ...review.lastTime.items.map((m) => `- [${m.done ? 'x' : ' '}] ${md(m.text)}${m.moved?.length ? ` (${m.done ? '' : `${t.statusMoved}: `}${md(m.moved.join(' · '))})` : ''}`), '');
   for (const th of review.themes) {
     out.push(`## ${md(th.title)}`, '');
     if (th.effect) out.push(md(th.effect), '');

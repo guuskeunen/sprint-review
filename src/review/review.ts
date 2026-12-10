@@ -13,7 +13,7 @@ export function validReview(v: unknown): Review {
   if (!r || r.version !== 1) throw new Error('Not a review made by sprint-review.');
   if (typeof r.title !== 'string' || typeof r.period !== 'string') throw new Error('The review needs a title and a period.');
   if (r.headline !== null && typeof r.headline !== 'string') throw new Error('The headline must be text.');
-  if (r.lastTime !== undefined && !(typeof r.lastTime?.until === 'string' && Array.isArray(r.lastTime.items) && r.lastTime.items.every((m) => typeof m?.text === 'string' && typeof m.done === 'boolean'))) throw new Error('lastTime needs until and a list of items with text and done.');
+  if (r.lastTime !== undefined && !(typeof r.lastTime?.until === 'string' && Array.isArray(r.lastTime.items) && r.lastTime.items.every(lastTimeItem))) throw new Error('lastTime needs until and a list of items with text, done and, optionally, moved: a list of theme titles.');
   if (r.answered !== undefined && !(Array.isArray(r.answered) && r.answered.every((a) => typeof a?.ask === 'string' && typeof a.did === 'string'))) throw new Error('answered must be a list of { ask, did }.');
   if (r.released !== undefined && !strings(r.released)) throw new Error('released must be a list of versions.');
   if (!strings(r.questions)) throw new Error('Questions must be a list of lines.');
@@ -67,4 +67,9 @@ function upgraded(v: unknown): Review {
 /** A point is text, or an object with text and an icon (checked with the theme, for a clear message). */
 function isPoint(p: unknown): p is Point {
   return typeof p === 'string' || (!!p && typeof p === 'object' && typeof (p as { text?: unknown }).text === 'string');
+}
+
+/** An item of lastTime: text and done, and the themes that moved it when there were any. */
+function lastTimeItem(m: { text?: unknown; done?: unknown; moved?: unknown } | null): boolean {
+  return typeof m?.text === 'string' && typeof m.done === 'boolean' && (m.moved === undefined || (Array.isArray(m.moved) && m.moved.every((x) => typeof x === 'string')));
 }

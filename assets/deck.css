@@ -183,6 +183,8 @@
   .promises li { display: grid; grid-template-columns: calc(var(--fs-small) * 7) minmax(0, 1fr); gap: 1.4vw; align-items: baseline; padding: 2vh 0; border-top: 1px solid var(--line); color: var(--ink); }
   .promises li:first-child { border-top: 0; }
   .promises li.done .tag { color: var(--good); }
+  .promises li.moved .tag { color: var(--accent); }
+  .promises small { grid-column: 2; font-size: var(--fs-small); color: var(--ink-faint); }
   .theme .screen video { width: 100%; max-height: 100%; border-radius: 10px; border: 1px solid var(--line); box-shadow: 0 24px 48px -24px rgb(15 23 42 / .35); }
   .tag { font-size: var(--fs-small); font-weight: 650; text-transform: uppercase; letter-spacing: .1em; color: var(--ink-faint); }
 
@@ -310,6 +312,7 @@
     .timeline::before { top: 0; bottom: 0; left: 10px; right: auto; width: 2px; height: auto; }
     .timeline li::before { top: .15em; left: -2.4rem; }
     .hood-list li, .promises li { grid-template-columns: 1fr; gap: .3em; }
+    .promises small { grid-column: auto; }
     .audience { gap: 2vh; }
     .audience .group { padding-top: 1vh; gap: 0; }
     .audience li { padding: .6vh 0; font-size: var(--fs-small); line-height: 1.3; }

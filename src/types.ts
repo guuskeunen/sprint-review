@@ -64,6 +64,12 @@ export interface Milestone {
   stage?: 'now' | 'next';
 }
 
+/** A milestone the previous review said was next. */
+export interface LastTimeItem extends Milestone {
+  /** The titles of this sprint's themes that moved it forward. Absent when none did, and in older reviews. */
+  moved?: string[];
+}
+
 export interface UsageMetric {
   label: string;
   value: number;
@@ -222,8 +228,8 @@ export interface Review {
   forAudience?: AudienceGroup[];
   /** The versions released in the sprint, oldest first, from the changelog and GitHub releases. */
   released?: string[];
-  /** What the previous review said was next, and whether it is done now. */
-  lastTime?: { until: string; items: Milestone[] };
+  /** What the previous review said was next: whether it is done now, and which themes of this sprint moved it. */
+  lastTime?: { until: string; items: LastTimeItem[] };
   screens: ReviewScreen[];
   milestones: Milestone[];
   usage: UsageMetric[];

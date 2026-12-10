@@ -130,8 +130,9 @@ export async function renderPptx(review: Review, options: PptxOptions = {}): Pro
         head(s, t.lastTimeLabel, fill(t.lastTimeTitle, { n: said.items.filter((m) => m.done).length, total: said.items.length }));
         said.items.forEach((m, i) => {
           const y = BODY_Y + i * 0.85;
-          s.addText((m.done ? t.statusDone : t.statusOpen).toUpperCase(), { x: X, y, w: 1.7, h: 0.8, fontFace: body, fontSize: SIZE.small, bold: true, color: m.done ? '059669' : pal.faint, charSpacing: 2, valign: 'top', margin: 0 });
-          s.addText(m.text, { x: X + 1.8, y, w: Math.min(CW - 1.8, 8.5), h: 0.8, fontFace: body, fontSize: SIZE.body, color: pal.ink, valign: 'top', margin: 0 });
+          const moved = !m.done && !!m.moved?.length;
+          s.addText((m.done ? t.statusDone : moved ? t.statusMoved : t.statusOpen).toUpperCase(), { x: X, y, w: 1.7, h: 0.8, fontFace: body, fontSize: SIZE.small, bold: true, color: m.done ? '059669' : moved ? pal.accent : pal.faint, charSpacing: 2, valign: 'top', margin: 0 });
+          s.addText(m.moved?.length ? [{ text: m.text, options: { fontSize: SIZE.body, color: pal.ink, breakLine: true } }, { text: m.moved.join(' · '), options: { fontSize: SIZE.small, color: pal.faint } }] : m.text, { x: X + 1.8, y, w: Math.min(CW - 1.8, 8.5), h: 0.8, fontFace: body, fontSize: SIZE.body, color: pal.ink, valign: 'top', margin: 0 });
         });
         break;
       }
