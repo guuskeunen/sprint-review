@@ -699,7 +699,7 @@ Before and after slides, and pictures on theme slides. See the [screenshots guid
 | `source` | `none` (default), `git`, `folder`, `capture` or `local`. |
 | `dir` | `git`: the folder in the repository with the pictures, from the repository root. |
 | `before`, `after` | `folder`: two folders with the pictures at the start and end of the sprint. |
-| `pages`, `baseUrl`, `devices`, `mask`, `storageState`, `login`, `wait`, `storage`, `onReview` | `capture`: the tool takes the pictures itself. See [taking screenshots](screenshots.md#option-3-the-tool-takes-them-capture). |
+| `pages`, `baseUrl`, `devices`, `mask`, `hide`, `storageState`, `login`, `wait`, `storage`, `onReview` | `capture`: the tool takes the pictures itself; a page can have `steps` (click, fill, press, wait) that run before its picture. See [taking screenshots](screenshots.md#option-3-the-tool-takes-them-capture). |
 | `local` | Pictures your own script takes, kept on this machine and never in git: `command` (run from the repository root), `output` (the folder it writes its PNG files to), `storage` (where they are kept, one folder per day; default `.sprint-review/local-screenshots`) and `onReview` (default `true`). Works beside any `source`, or alone with `source: local`. See [your own script](screenshots.md#option-4-your-own-script-local). |
 | `names` | Readable names per screen key. Also sets the order. |
 | `descriptions` | What each picture shows, in a line per screen key: `three-ws: Why to contact this company now`. The model never sees the pictures and chooses one by its name, so a name like "The 3 Ws" can land on the wrong theme; a description lets it choose by content, and leave a slide without a picture when none fits. |
@@ -955,8 +955,16 @@ screenshots:
     planner-progress:                   # one element: a card, a panel, a chart
       url: /planner?branch=north
       selector: "section:has(h2:text-is('Progress'))"
+    margin:                             # opened first: steps run before the picture
+      url: /rates
+      selector: "[data-testid=margin-card]"
+      steps:
+        - fill: { "Hours per week": "32", "Sale rate": "75" }   # plain words: the field's label
+        - click: "text=Calculate"                               # else a Playwright selector
+        - wait: "[data-testid=margin-verdict]"                  # a selector to appear, or milliseconds
   devices: [desktop, phone]             # default: desktop
   mask: [".email", "[data-private]"]    # painted over before the picture is taken
+  hide: ["[aria-label=Chat]"]           # invisible while the picture is taken: a chat button, a cookie bar
   storageState: .auth/staging.json      # optional: a logged-in session (see below)
   wait: 800                             # ms after the page settles, default 500
   storage: .sprint-review/screenshots   # default
@@ -991,6 +999,8 @@ Two ways, pick one:
 When a page sends capture to a login page (`/login`, `/signin`, `/auth`), it stops right away rather than photographing the login page ten times.
 
 - **Components make the best slides.** A selector crops the picture to one card or panel, which reads far better on a slide than a whole page, whose text ends up a few pixels tall. The writer prefers them, and they are taken at twice the sharpness (whole pages at normal sharpness, to keep the deck small) (any Playwright selector works: CSS, `text=`, `:has()`, `xpath=`). A selector that finds nothing is skipped and named in the output.
+- **Steps open what the picture is about.** `click`, `fill`, `press` (a key, such as `Enter`) and `wait` run in order after the page loads, so a dialog, a panel or a filled-in form can be photographed. A field named in plain words is found by its label; anything with selector syntax is a Playwright selector. A step that can't be done skips that picture and is named in the output; the rest goes on.
+- **`hide` takes floating widgets out of the picture**, such as a chat button over the corner of a card. Playwright applies it while taking the picture, so the page's Content Security Policy can't block it.
 - **Point it at staging with demo data**, never production. `mask` is a safety net, not a plan.
 - **No Playwright browser download?** Set `SPRINT_REVIEW_CHROME` to a Chrome or Chromium binary.
 

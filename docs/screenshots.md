@@ -84,8 +84,16 @@ screenshots:
     planner-progress:                   # one element: a card, a panel, a chart
       url: /planner?branch=north
       selector: "section:has(h2:text-is('Progress'))"
+    margin:                             # opened first: steps run before the picture
+      url: /rates
+      selector: "[data-testid=margin-card]"
+      steps:
+        - fill: { "Hours per week": "32", "Sale rate": "75" }   # plain words: the field's label
+        - click: "text=Calculate"                               # else a Playwright selector
+        - wait: "[data-testid=margin-verdict]"                  # a selector to appear, or milliseconds
   devices: [desktop, phone]             # default: desktop
   mask: [".email", "[data-private]"]    # painted over before the picture is taken
+  hide: ["[aria-label=Chat]"]           # invisible while the picture is taken: a chat button, a cookie bar
   storageState: .auth/staging.json      # optional: a logged-in session (see below)
   wait: 800                             # ms after the page settles, default 500
   storage: .sprint-review/screenshots   # default
@@ -120,6 +128,8 @@ Two ways, pick one:
 When a page sends capture to a login page (`/login`, `/signin`, `/auth`), it stops right away rather than photographing the login page ten times.
 
 - **Components make the best slides.** A selector crops the picture to one card or panel, which reads far better on a slide than a whole page, whose text ends up a few pixels tall. The writer prefers them, and they are taken at twice the sharpness (whole pages at normal sharpness, to keep the deck small) (any Playwright selector works: CSS, `text=`, `:has()`, `xpath=`). A selector that finds nothing is skipped and named in the output.
+- **Steps open what the picture is about.** `click`, `fill`, `press` (a key, such as `Enter`) and `wait` run in order after the page loads, so a dialog, a panel or a filled-in form can be photographed. A field named in plain words is found by its label; anything with selector syntax is a Playwright selector. A step that can't be done skips that picture and is named in the output; the rest goes on.
+- **`hide` takes floating widgets out of the picture**, such as a chat button over the corner of a card. Playwright applies it while taking the picture, so the page's Content Security Policy can't block it.
 - **Point it at staging with demo data**, never production. `mask` is a safety net, not a plan.
 - **No Playwright browser download?** Set `SPRINT_REVIEW_CHROME` to a Chrome or Chromium binary.
 

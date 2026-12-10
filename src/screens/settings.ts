@@ -45,7 +45,9 @@ export interface CaptureConfig {
    * What to photograph, by screen key: a page, or one element on it (a card, a panel) when a
    * selector is given. Relative URLs are resolved against baseUrl.
    */
-  pages: Record<string, { url: string; selector: string | null }>;
+  pages: Record<string, { url: string; selector: string | null; steps: CaptureStep[] }>;
+  /** Selectors made invisible while a picture is taken: a chat button, a cookie bar. */
+  hide: string[];
   baseUrl: string | null;
   devices: ('desktop' | 'phone')[];
   /** CSS selectors to black out before the picture is taken: a safety net for real data. */
@@ -66,6 +68,12 @@ export interface CaptureConfig {
   /** Also photograph every page in the app's dark mode, for the dark deck. Only useful when the app follows the system's dark mode. */
   darkMode: boolean;
 }
+
+/**
+ * What to do on a page before its picture: click, type in a field, press a key, or wait. A field
+ * named in plain words is found by its label; anything else is a Playwright selector.
+ */
+export type CaptureStep = { click: string } | { fill: Record<string, string> } | { press: string } | { wait: number | string };
 
 export function screenshots(value: unknown): ScreenshotConfig {
   if (value === undefined || value === null || value === false) return { source: 'none' };
@@ -99,12 +107,12 @@ export function screenshots(value: unknown): ScreenshotConfig {
   if (source === 'capture') {
     const pages: CaptureConfig['pages'] = {};
     for (const [key, v] of Object.entries(obj(s.pages ?? {}, 'screenshots.pages'))) {
-      if (typeof v === 'string') pages[key] = { url: v, selector: null };
+      if (typeof v === 'string') pages[key] = { url: v, selector: null, steps: [] };
       else {
         const page = obj(v, `screenshots.pages.${key}`);
         const url = str(page.url, `screenshots.pages.${key}.url`);
         if (!url) throw new ConfigError(`screenshots.pages.${key} needs a url.`);
-        pages[key] = { url, selector: str(page.selector, `screenshots.pages.${key}.selector`) };
+        pages[key] = { url, selector: str(page.selector, `screenshots.pages.${key}.selector`), steps: captureSteps(page.steps, `screenshots.pages.${key}.steps`) };
       }
     }
     if (!Object.keys(pages).length) throw new ConfigError('screenshots.pages is required when screenshots.source is capture: a screen key per URL.');
@@ -124,6 +132,7 @@ export function screenshots(value: unknown): ScreenshotConfig {
         baseUrl: str(s.baseUrl, 'screenshots.baseUrl'),
         devices: devices as ('desktop' | 'phone')[],
         mask: strList(s.mask, 'screenshots.mask'),
+        hide: strList(s.hide, 'screenshots.hide'),
         storageState: str(s.storageState, 'screenshots.storageState'),
         login: s.login === undefined ? null : login(s.login),
         onReview: s.onReview === undefined ? true : bool(s.onReview, 'screenshots.onReview'),
@@ -142,6 +151,30 @@ function localShots(value: unknown): LocalShots {
   const output = str(l.output, 'screenshots.local.output');
   if (!command || !output) throw new ConfigError('screenshots.local needs command (what takes the pictures) and output (the folder it writes them to).');
   return { command, output, dir: str(l.storage, 'screenshots.local.storage') ?? '.sprint-review/local-screenshots', onReview: l.onReview === undefined ? true : bool(l.onReview, 'screenshots.local.onReview') };
+}
+
+function captureSteps(value: unknown, at: string): CaptureStep[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new ConfigError(`${at} must be a list of steps: click, fill, press or wait.`);
+  return value.map((v, i) => {
+    const step = obj(v, `${at}[${i}]`);
+    const keys = Object.keys(step);
+    if (keys.length !== 1) throw new ConfigError(`${at}[${i}] must have one action: click, fill, press or wait.`);
+    const [action] = keys as [string];
+    if (action === 'click' || action === 'press') {
+      const target = str(step[action], `${at}[${i}].${action}`);
+      if (!target) throw new ConfigError(`${at}[${i}].${action} needs a value.`);
+      return action === 'click' ? { click: target } : { press: target };
+    }
+    if (action === 'fill') return { fill: strMap(step.fill, `${at}[${i}].fill`) };
+    if (action === 'wait') {
+      if (typeof step.wait === 'number') return { wait: int(step.wait, `${at}[${i}].wait`, 0, 0, 60000) };
+      const target = str(step.wait, `${at}[${i}].wait`);
+      if (!target) throw new ConfigError(`${at}[${i}].wait needs milliseconds or a selector.`);
+      return { wait: target };
+    }
+    throw new ConfigError(`${at}[${i}] must be click, fill, press or wait, not ${action}.`);
+  });
 }
 
 function login(value: unknown): CaptureConfig['login'] {
