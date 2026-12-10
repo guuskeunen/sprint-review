@@ -5,7 +5,7 @@ name: Sprint review
 # every publish; run it by hand for an earlier release (Actions > Sprint review > Run workflow).
 # A paid call to Anthropic, a few tens of cents, with the key in the secret ANTHROPIC_API_KEY;
 # without it the job says so and stops. The deck lands as an artifact of the run and in its
-# summary, nowhere else.
+# summary, and attached to the release as <tag>-deck.html.
 
 on:
   workflow_call:
@@ -22,7 +22,7 @@ on:
         required: true
 
 permissions:
-  contents: read
+  contents: write   # attach the deck to the release
   pull-requests: read
 
 jobs:
@@ -85,3 +85,14 @@ jobs:
           path: ${{ steps.review.outputs.dir }}
           if-no-files-found: error
           retention-days: 90
+
+      - name: Attach the deck to the release
+        if: steps.key.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          DECK: ${{ steps.review.outputs.deck }}
+        run: |
+          cp "${DECK}" "${TAG}-deck.html"
+          gh release upload "${TAG}" "${TAG}-deck.html" --clobber --repo "${GITHUB_REPOSITORY}"
+          echo "Deck attached to the release: ${TAG}-deck.html" >> "${GITHUB_STEP_SUMMARY}"
