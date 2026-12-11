@@ -257,6 +257,10 @@ export function normalize(raw: unknown, root: string): Config {
   const ignore = strList(r.ignore, 'ignore');
   const onlyPaths = strList(r.onlyPaths, 'onlyPaths');
   const repos = repoList(r, root, { productPaths, ignore, onlyPaths });
+  const shots = screenshots(r.screenshots);
+  const themes = int(limits.themes, 'limits.themes', 6, 1, 12);
+  // With generated close-ups every theme can get a picture, so none waits on its icon for the limit.
+  const generating = shots.source !== 'none' && shots.generate !== null;
   return {
     root,
     repo: repos[0]?.repo ?? repoLocation(str(r.repo, 'repo') ?? '.', root, 'repo'),
@@ -297,15 +301,15 @@ export function normalize(raw: unknown, root: string): Config {
     github: github(r.github),
     issues: issues(r.issues),
     areas,
-    screenshots: screenshots(r.screenshots),
+    screenshots: shots,
     roadmap: r.roadmap === false ? null : (str(r.roadmap, 'roadmap') ?? 'ROADMAP.md'),
     changelog: r.changelog === false ? null : r.changelog === undefined || r.changelog === null || r.changelog === true ? [...CHANGELOG_FILES] : [str(r.changelog, 'changelog')!],
     feedback: r.feedback === false ? null : (str(r.feedback, 'feedback') ?? 'FEEDBACK.md'),
     usage: str(r.usage, 'usage'),
     limits: {
-      themes: int(limits.themes, 'limits.themes', 6, 1, 12),
+      themes,
       alsoShipped: int(limits.alsoShipped, 'limits.alsoShipped', 12, 0, 30),
-      themeScreens: int(limits.themeScreens, 'limits.themeScreens', 4, 0, 12),
+      themeScreens: int(limits.themeScreens, 'limits.themeScreens', generating ? themes : 4, 0, 12),
       changedScreens: int(limits.changedScreens, 'limits.changedScreens', 4, 0, 12),
       commits: int(limits.commits, 'limits.commits', 3000, 1, 100000),
     },

@@ -25,7 +25,7 @@ const generateOf = (c: ReturnType<typeof normalize>) => (c.screenshots.source ==
 test('screenshots.generate takes a kit, a scripts folder, a command and an output folder, beside a source or on its own', () => {
   const alone = normalize({ screenshots: { generate: GENERATE } }, '/tmp');
   assert.equal(alone.screenshots.source, 'local');
-  assert.deepEqual(generateOf(alone), { ...GENERATE, dir: '.sprint-review/generated-screenshots', onReview: true });
+  assert.deepEqual(generateOf(alone), { ...GENERATE, dir: '.sprint-review/generated-screenshots', onReview: true, replace: false });
   const beside = normalize({ screenshots: { source: 'git', dir: 'shots', generate: { ...GENERATE, scripts: 'web/e2e/generated/', storage: 'kept', onReview: false } } }, '/tmp');
   assert.equal(beside.screenshots.source, 'git');
   assert.equal(generateOf(beside)?.scripts, 'web/e2e/generated');
@@ -60,7 +60,13 @@ function fakeRun(root: string, skip: string[][] = []) {
       if (!skipped.includes(key)) writeFileSync(join(root, GENERATE.output, `${key}-desktop.png`), readFileSync(fixture));
     }
     // Playwright's report: a block per failed test, its error and what it waited for.
-    const report = skipped.map((key, i) => [`  ${i + 1}) [review-shots] › ${key}.spec.ts:2:5 › ${key} ───`, '', `    Error: locator.click: Timeout 10000ms exceeded (${key}).`, '    Call log:', `      - waiting for getByRole('button', { name: 'Bewerken ${key}' })`, ''].join('\n'));
+    const report = skipped.map((key, i) => {
+      // Playwright writes what the page held when the test failed, and prints the path from the app's folder.
+      const context = `e2e/results/${key}-review-shots/error-context.md`;
+      mkdirSync(dirname(join(root, 'web', context)), { recursive: true });
+      writeFileSync(join(root, 'web', context), `# Page snapshot\n\n- button "Opslaan ${key}"\n- tab "Beschikbaarheid"\n`);
+      return [`  ${i + 1}) [review-shots] › ${key}.spec.ts:2:5 › ${key} ───`, '', `    Error: locator.click: Timeout 10000ms exceeded (${key}).`, '    Call log:', `      - waiting for getByRole('button', { name: 'Bewerken ${key}' })`, '', `    Error Context: ${context}`, ''].join('\n');
+    });
     return skipped.length ? { ok: false as const, output: ['Running 2 tests', ...report, `  ${skipped.length} failed`].join('\n'), error: 'npm run review-shots exited with 1' } : { ok: true as const, output: 'all passed' };
   };
   return { run, rounds };
@@ -81,6 +87,8 @@ test('a theme without a picture gets a close-up from a script written from the k
   assert.doesNotMatch(sent, /MarginPanel\.test/, 'not its test');
   assert.match(sent, /Import from "\.\.\/kit"/, 'the import path from the scripts folder');
   assert.match(sent, /screen key "margin-calculator"/);
+  assert.match(asked.system, /state the slide describes/, 'the feature in use, not at rest');
+  assert.match(asked.system, /whole section/, 'the section that holds the whole change, not the smallest card');
   assert.deepEqual(rounds, [['margin-calculator.spec.ts']], 'one run for all scripts');
 
   const picture = got.pictures.get(0)!;
@@ -104,6 +112,8 @@ test('a script that took no picture is written once more with the error output, 
   const retry = model.requests.filter((r) => r.tool.name === 'close_up_script').slice(2);
   assert.equal(retry.length, 2, 'one more try each, no more');
   assert.match(retry[0]!.messages.join('\n'), /Timeout 10000ms exceeded \(margin-calculator\)/, 'with what the command printed about its own script');
+  assert.match(retry[0]!.messages.join('\n'), /button "Opslaan margin-calculator"/, 'and the page as it was when its script failed');
+  assert.doesNotMatch(retry[0]!.messages.join('\n'), /Opslaan rate-list/, "not another script's page");
   assert.ok(got.pictures.has(0) && !got.pictures.has(1));
   assert.match(got.checks.find((c) => c.text === 'Close-up of Margin calculator')!.reason, /second try/);
   const dropped = got.checks.find((c) => c.text === 'Close-up of Rate list')!;
@@ -188,7 +198,46 @@ test('a review of a sprint ending today shows the written close-up on the theme 
   assert.match(theme.screen!.about!, /handwritten repair ticket/);
   assert.ok(!('commits' in theme), 'the commits stay out of the review');
   assert.ok(review.checks.some((c) => c.text === 'Close-up of Repair ticket scanning' && c.kind === 'corrected'));
-  // limits.themeScreens is 4 and three themes have a picture: the next theme without one gets none.
-  assert.ok(!review.themes.find((t) => t.title === 'Duplicate customers')!.screen);
+  // With generate on, every theme may show a picture: the next theme without one gets its own close-up.
+  assert.equal(review.themes.find((t) => t.title === 'Duplicate customers')!.screenKey, 'duplicate-customers');
   assert.deepEqual(readdirSync(join(dir, 'web/e2e/generated')), []);
+});
+
+test('with generate.replace, a theme showing a whole page gets a close-up too, which wins when it fits', async () => {
+  const { root, theme, commits } = product();
+  const config = normalize({ screenshots: { generate: { ...GENERATE, replace: true } } }, root);
+  const paged = { ...theme, title: 'Rate list', screen: 'Rates (desktop)' };
+  const { run, rounds } = fakeRun(root);
+  const got = await generatedCloseUps(new FakeModel(), config, generateOf(config)!, [paged, theme], commits, { max: 1, replace: [0], run, day: '2026-12-11' });
+  assert.deepEqual(rounds, [['margin-calculator.spec.ts', 'rate-list.spec.ts']], 'the page theme does not use up a slot');
+  assert.ok(got.pictures.has(0) && got.pictures.has(1));
+  assert.match(got.checks.find((c) => c.text === 'Close-up of Rate list')!.reason, /instead of the whole page/);
+  assert.equal(generateOf(normalize({ screenshots: { generate: GENERATE } }, root))!.replace, false, 'off unless set');
+});
+
+test('with generate on, every theme may show a picture unless limits.themeScreens says otherwise', () => {
+  assert.equal(normalize({ screenshots: { generate: GENERATE } }, '/tmp').limits.themeScreens, 6, 'as many as limits.themes');
+  assert.equal(normalize({ limits: { themes: 8 }, screenshots: { generate: GENERATE } }, '/tmp').limits.themeScreens, 8);
+  assert.equal(normalize({ limits: { themeScreens: 3 }, screenshots: { generate: GENERATE } }, '/tmp').limits.themeScreens, 3, 'a limit you set wins');
+  assert.equal(normalize({ screenshots: { source: 'git', dir: 'shots' } }, '/tmp').limits.themeScreens, 4, 'without generate, as before');
+});
+
+test('a review with generate.replace swaps a whole-page picture for a close-up that fits', async () => {
+  const dir = demoRepo();
+  mkdirSync(join(dir, 'web/e2e'), { recursive: true });
+  writeFileSync(join(dir, 'web/e2e/kit.ts'), 'export async function closeUp(page, name, element) {}\n');
+  const command = `node -e "const f=require('fs');f.mkdirSync('web/out',{recursive:true});for(const s of f.readdirSync('web/e2e/generated'))f.copyFileSync(process.argv[1],'web/out/'+s.replace('.spec.ts','')+'-desktop.png')" ${JSON.stringify(fixture)}`;
+  const config = normalize(
+    {
+      product: { name: 'Spoke' },
+      productPaths: ['src/'],
+      screenshots: { source: 'git', dir: 'e2e/__screenshots__', names: { 'customer-page': 'Customer page', planner: 'Workshop planner', repairs: 'Repairs' }, ignore: { left: 0, top: 0 }, generate: { ...GENERATE, command, replace: true } },
+    },
+    dir,
+  );
+  const { review } = await generate(config, { model: new FakeModel(), range: { kind: 'dates', from: '2026-11-03', until: localDay() } });
+  const profile = review.themes.find((t) => t.title === 'Customer profile')!;
+  assert.equal(profile.screenKey, 'customer-profile', 'the close-up instead of the customer page');
+  assert.equal(review.themes.find((t) => t.title === 'Look and feel')!.screenKey, 'repairs', 'a phone picture is one screen already');
+  assert.ok(review.themes.find((t) => t.title === 'Duplicate customers')!.screen, 'six slots: no theme stays on its icon for the limit');
 });

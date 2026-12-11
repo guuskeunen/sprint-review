@@ -61,6 +61,8 @@ export interface GeneratedShots {
   dir: string;
   /** Write and take them when a review of a sprint that ends today is made. Default true. */
   onReview: boolean;
+  /** Also for a theme whose picture is a whole desktop page: a close-up that fits takes its place. Default false. */
+  replace: boolean;
 }
 
 export interface CaptureConfig {
@@ -183,7 +185,7 @@ function generatedShots(value: unknown): GeneratedShots {
   const field = (k: string) => str(g[k], `screenshots.generate.${k}`);
   const [kit, scripts, command, output] = [field('kit'), field('scripts'), field('command'), field('output')];
   if (!kit || !scripts || !command || !output) throw new ConfigError('screenshots.generate needs kit (the file a script imports), scripts (where the scripts go), command (what runs them) and output (the folder they write their pictures to).');
-  return { kit, scripts: scripts.replace(/\/+$/, ''), command, output, dir: field('storage') ?? '.sprint-review/generated-screenshots', onReview: g.onReview === undefined ? true : bool(g.onReview, 'screenshots.generate.onReview') };
+  return { kit, scripts: scripts.replace(/\/+$/, ''), command, output, dir: field('storage') ?? '.sprint-review/generated-screenshots', onReview: g.onReview === undefined ? true : bool(g.onReview, 'screenshots.generate.onReview'), replace: g.replace === undefined ? false : bool(g.replace, 'screenshots.generate.replace') };
 }
 
 function captureSteps(value: unknown, at: string): CaptureStep[] {

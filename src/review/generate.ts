@@ -146,7 +146,7 @@ export async function generate(config: Config, options: GenerateOptions): Promis
     lookedChecks.push(...checked.checks);
   }
   // Themes still without a picture get a close-up written for them, when screenshots.generate is set.
-  const generated = await closeUpsToday(meter, config, history, range, written.themes, commits, step, look);
+  const generated = await closeUpsToday(meter, config, history, range, written.themes, commits, step, look, generatedCloseUps, (themes) => wholePages(themes, available, shots, config));
   lookedChecks.push(...generated.checks);
   const stopped = look.breaker!.warning(config);
   if (stopped) lookedChecks.push(stopped);
@@ -307,18 +307,29 @@ async function describeScreens(model: ModelClient, config: Config, available: Ma
  */
 async function closeUpsOf(themes: WrittenTheme[], available: Map<string, { key: string; device: 'desktop' | 'phone' }>, shots: Screens, config: Config): Promise<Map<number, Buffer>> {
   const out = new Map<number, Buffer>();
-  const widthOf = (key: string) => bufferSize(shots.picture(key, 'desktop') ?? Buffer.alloc(0))?.w ?? 0;
-  const pageWidth = Math.max(0, ...[...available.values()].filter((s) => s.device === 'desktop').map((s) => widthOf(s.key)));
-  const selected = (key: string) => config.screenshots.source === 'capture' && !!config.screenshots.capture.pages[key]?.selector;
+  const pages = new Set(wholePages(themes, available, shots, config));
   for (const [i, th] of themes.entries()) {
     const chosen = th.screen ? available.get(th.screen) : undefined;
-    if (!chosen || chosen.device !== 'desktop' || !th.screenArea) continue;
-    if (selected(chosen.key) || alreadyCloseUp(widthOf(chosen.key), pageWidth)) continue;
+    if (!chosen || !th.screenArea || !pages.has(i)) continue;
     const png = shots.picture(chosen.key, chosen.device);
     const part = png ? await closeUp(png, th.screenArea) : null;
     if (part) out.set(i, part);
   }
   return out;
+}
+
+/**
+ * The themes whose picture is a whole desktop page: not a phone screen, not a capture page with a
+ * selector, and not a picture clearly narrower than the widest desktop picture (a close-up already).
+ */
+function wholePages(themes: WrittenTheme[], available: Map<string, { key: string; device: 'desktop' | 'phone' }>, shots: Screens, config: Config): number[] {
+  const widthOf = (key: string) => bufferSize(shots.picture(key, 'desktop') ?? Buffer.alloc(0))?.w ?? 0;
+  const pageWidth = Math.max(0, ...[...available.values()].filter((s) => s.device === 'desktop').map((s) => widthOf(s.key)));
+  const selected = (key: string) => config.screenshots.source === 'capture' && !!config.screenshots.capture.pages[key]?.selector;
+  return themes.flatMap((th, i) => {
+    const chosen = th.screen ? available.get(th.screen) : undefined;
+    return chosen && chosen.device === 'desktop' && !selected(chosen.key) && !alreadyCloseUp(widthOf(chosen.key), pageWidth) ? [i] : [];
+  });
 }
 
 /** Changed screens compared, at most this many: more never get a slide (limits.changedScreens). */
@@ -378,8 +389,8 @@ function withScreens(themes: WrittenTheme[], available: Map<string, { key: strin
         screen = { name, device: chosen.device, image: dataUri(image), ...(about ? { about } : {}) };
       }
     }
-    const own = chosen ? undefined : generated.get(i);
-    if (own && added < max) {
+    const own = generated.get(i);
+    if (own && (chosen || added < max)) {
       added++;
       return { ...th, screen: { name: own.name, device: 'desktop' as const, image: dataUri(own.png), about: own.about }, screenKey: own.key };
     }
@@ -503,18 +514,19 @@ export async function localToday(config: Config, history: RepoHistory, range: Ra
  * screenshots.generate: a close-up written for each theme without a picture, for a sprint that ends
  * today (the scripts open the code as it is now). A failure is reported and the review goes on.
  */
-export async function closeUpsToday(model: ModelClient, config: Config, history: RepoHistory, range: Range, themes: WrittenTheme[], commits: Commit[], step: (m: string) => void, look: Looking = {}, make = generatedCloseUps): Promise<GeneratedCloseUps> {
+export async function closeUpsToday(model: ModelClient, config: Config, history: RepoHistory, range: Range, themes: WrittenTheme[], commits: Commit[], step: (m: string) => void, look: Looking = {}, make = generatedCloseUps, replaceable?: (themes: WrittenTheme[]) => number[]): Promise<GeneratedCloseUps> {
   const s = config.screenshots;
   const g = s.source === 'none' ? null : s.generate;
   const none: GeneratedCloseUps = { pictures: new Map(), checks: [] };
-  if (!g || !g.onReview || !themes.some((t) => !t.screen)) return none;
+  if (!g || !g.onReview || !themes.some((t) => !t.screen || (g.replace && replaceable && replaceable([t]).length))) return none;
   if ((await rangeDays(range, history)).until < today()) {
     step('No close-ups written: the sprint ended before today, and the scripts would open the code as it is now');
     return none;
   }
   const max = config.limits.themeScreens - themes.filter((t) => t.screen).length;
+  const replace = g.replace && replaceable ? replaceable(themes) : [];
   try {
-    return await make(model, config, g, themes, commits, { max, look, onStep: step });
+    return await make(model, config, g, themes, commits, { max, replace, look, onStep: step });
   } catch (e) {
     const message = (e as Error).message.split('\n')[0]!;
     step(`Close-ups not written: ${message}`);

@@ -34,8 +34,10 @@ export interface GeneratedCloseUps {
 }
 
 export interface GenerateOptions {
-  /** How many themes may get a close-up: the slides that can still show a picture. */
+  /** How many themes without a picture may get a close-up: the slides that can still show one. */
   max: number;
+  /** Themes whose picture is a whole page (generate.replace): a close-up that fits takes its place, without using a slot. */
+  replace?: number[];
   look?: Looking;
   onStep?: (m: string) => void;
   /** Tests pass a fake that writes pictures. */
@@ -58,7 +60,8 @@ export async function generatedCloseUps(model: ModelClient, config: Config, g: G
   const root = config.root;
   const pictures = new Map<number, GeneratedPicture>();
   const checks: Check[] = [];
-  const wanted = themes.flatMap((t, i) => (t.screen ? [] : [i])).slice(0, Math.max(0, options.max));
+  const replacing = new Set(options.replace ?? []);
+  const wanted = [...themes.flatMap((t, i) => (t.screen ? [] : [i])).slice(0, Math.max(0, options.max)), ...[...replacing].filter((i) => themes[i]?.screen)].sort((a, b) => a - b);
   if (!wanted.length) return { pictures, checks };
 
   const kitFile = resolve(root, g.kit);
@@ -106,7 +109,8 @@ export async function generatedCloseUps(model: ModelClient, config: Config, g: G
       await Promise.all(
         again.map(async (t) => {
           try {
-            const fixed = await writeScript(model, config, { theme: t.theme, key: t.key, kit, files: t.files, retry: { script: t.script!, output: outputAbout(output, t.key), picture: t.rejected, why: t.why } });
+            const page = errorContext(output, t.key, [root, ...dirsUp(resolve(root, g.output), root)]);
+            const fixed = await writeScript(model, config, { theme: t.theme, key: t.key, kit, files: t.files, retry: { script: t.script!, output: outputAbout(output, t.key), picture: t.rejected, why: t.why, page } });
             t.retried = true;
             if (fixed) t.script = fixed;
             else t.why = 'the model wrote no script that uses its screen key';
@@ -127,13 +131,15 @@ export async function generatedCloseUps(model: ModelClient, config: Config, g: G
   for (const t of tries) {
     const title = `Close-up of ${t.theme.title}`;
     if (!t.picture) {
-      checks.push({ kind: 'dropped', text: title, reason: `No close-up: ${t.why.replace(/[.\s]+$/, '')}. The slide shows its icon instead.` });
+      const keeps = replacing.has(t.index) ? `The slide keeps the whole page ${t.theme.screen}.` : 'The slide shows its icon instead.';
+      checks.push({ kind: 'dropped', text: title, reason: `No close-up: ${t.why.replace(/[.\s]+$/, '')}. ${keeps}` });
       continue;
     }
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, `${t.key}-desktop.png`), t.picture);
     pictures.set(t.index, { key: t.key, name: t.theme.title, about: t.theme.effect ?? t.theme.title, png: t.picture });
-    checks.push({ kind: 'corrected', text: title, reason: `A script written for this review took it${t.retried ? ' on the second try' : ''} (${t.key}-desktop.png). The script was deleted afterwards.` });
+    const instead = replacing.has(t.index) ? `, and the slide shows it instead of the whole page ${t.theme.screen}` : '';
+    checks.push({ kind: 'corrected', text: title, reason: `A script written for this review took it${t.retried ? ' on the second try' : ''} (${t.key}-desktop.png)${instead}. The script was deleted afterwards.` });
   }
   return { pictures, checks };
 
@@ -248,6 +254,30 @@ export function scriptError(output: string, key: string): string | null {
   const waiting = block.find((l) => /^- waiting for /.test(l));
   const text = `${error.replace(/^Error:\s*/, '').replace(/\.$/, '')}${waiting ? `, ${waiting.slice(2)}` : ''}`;
   return text.length > 240 ? `${text.slice(0, 239)}…` : text;
+}
+
+/**
+ * What the page held when a script failed: Playwright writes it to error-context.md and prints the
+ * path ("Error Context: e2e/results/.../error-context.md") from the folder it runs in, which is the
+ * output's folder or one above it.
+ */
+export function errorContext(output: string, key: string, from: string[]): string | null {
+  const lines = output.split('\n');
+  const start = lines.findIndex((l) => l.includes(`${key}.spec.ts`));
+  if (start === -1) return null;
+  const end = lines.findIndex((l, i) => i > start && /^\s*\d+\) /.test(l));
+  const line = lines.slice(start, end === -1 ? undefined : end).find((l) => /Error Context:\s*\S/.test(l));
+  const path = line?.replace(/^.*Error Context:\s*/, '').trim();
+  if (!path) return null;
+  const file = from.map((dir) => resolve(dir, path)).find((f) => existsSync(f) && statSync(f).isFile());
+  return file ? readFileSync(file, 'utf8') : null;
+}
+
+/** The folders from `dir` up to `root`, the nearest first: where a command may have run. */
+function dirsUp(dir: string, root: string): string[] {
+  const out: string[] = [];
+  for (let d = dir; d.startsWith(root) && d !== root; d = dirname(d)) out.push(d);
+  return out;
 }
 
 /** The part of the command's output about one script: from the first line that names it, else the end. */

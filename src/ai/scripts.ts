@@ -25,13 +25,15 @@ export interface ScriptRequest {
   kit: SourceFile & { importPath: string };
   files: SourceFile[];
   /** The earlier try, when this is the retry: its script, what the command printed, and the picture it took. */
-  retry?: { script: string; output: string; picture: Buffer | null; why: string };
+  retry?: { script: string; output: string; picture: Buffer | null; why: string; page?: string | null };
 }
 
 /** The kit is read whole up to this; a kit longer than this is a library, not an example. */
 export const KIT_CHARS = 20_000;
 /** What one try's command output adds to the retry. */
 export const OUTPUT_CHARS = 4_000;
+/** What the page held when the script failed (Playwright's error context): enough for its buttons and labels. */
+export const PAGE_CHARS = 12_000;
 
 /** One script, or null when the model wrote none that names the key. */
 export async function writeScript(model: ModelClient, config: Config, request: ScriptRequest): Promise<string | null> {
@@ -49,6 +51,7 @@ export async function writeScript(model: ModelClient, config: Config, request: S
     messages.push(
       untrusted(retry.script, 'the script of the first try'),
       untrusted(retry.output.slice(-OUTPUT_CHARS) || '(nothing printed)', 'what the command printed'),
+      ...(retry.page ? [untrusted(retry.page, 'the page when the script failed: its accessibility snapshot, with the real roles, names and labels to find elements by', PAGE_CHARS)] : []),
       `The first try did not give a good picture: ${retry.why} ${retry.picture ? 'The picture it took is attached.' : 'It took no picture.'} Fix the script.`,
     );
   }
@@ -69,7 +72,8 @@ function scriptSystem(c: Config): string {
     `You write one Playwright test script in TypeScript that opens a feature of ${what} and takes a close-up of it, for a sprint review slide.`,
     "Use what the kit gives: its test and expect, its fixtures and mocked API, its screen list and its close-up helper. Don't install or import anything else, except types from @playwright/test.",
     'Open the feature as a user would: go to its page, then click, type and wait until the part the slide is about is visible and filled in. Prefer roles, labels and visible text to CSS classes.',
-    'Photograph the element that shows the change (a card, a panel, a dialog), not the whole page.',
+    'Show the feature in use: bring it into the state the slide describes (open the panel or dialog, fill in the fields, choose an option, so results and verdicts show) before the picture.',
+    'Photograph the whole section that holds the change, such as the board with its open panel or the form with its result beside it: not the smallest card or button, and not the whole page.',
     'When the feature calls an API the kit does not answer, answer it in the script with page.route and made-up data. Never use real names, email addresses or customer data.',
     'One test, no retries and no waits on time alone. Write only the script.',
     UNTRUSTED_RULE,
