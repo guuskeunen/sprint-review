@@ -40,6 +40,10 @@ or newer) and continue once they have it.
    (see docs/screenshots.md, "Close-ups with Playwright"). Name each file in `screenshots.names`,
    run `sprint-review capture`, look at the pictures, then generate again. That run costs as much
    as the first, so ask first. Edits made to the old `review.json` must be made again.
+   When this keeps coming back every sprint, suggest `screenshots.generate` instead: a kit file
+   with the test setup and one example close-up, and the tool writes a script per theme at review
+   time (see docs/screenshots.md, "Option 5"). It sends the kit and the changed frontend files to
+   the model, so ask first.
 6. If the user wants changes, edit `review.json` (keep its shape) and run
    `sprint-review render <folder>/review.json`, or start the editor with
    `sprint-review edit <folder>/review.json`.

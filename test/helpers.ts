@@ -147,6 +147,8 @@ interface FakeOptions {
   area?: { theme: string; box: { x: number; y: number; w: number; h: number } };
   changeArea?: { screen: string; box: { x: number; y: number; w: number; h: number } };
   thin?: number;
+  /** The close-up scripts' answers in turn; past the list, a script that closes up its screen key. */
+  scripts?: (string | null)[];
 }
 
 /** A model that answers like a good writer, using the real hashes from the commit log it is sent. */
@@ -162,6 +164,7 @@ export class FakeModel implements ModelClient {
    * unchanged: the changed screen whose before and after the model, comparing them, says differ only in data.
    * changeArea: the changed screen whose change the model finds in that box on its after picture.
    * thin: how many of the writer's first answers are thin: one theme, nothing else shipped, nothing under the hood.
+   * scripts: the close-up scripts it writes in turn (null: none); past the list, one that closes up its screen key.
    */
   constructor(options: FakeOptions = {}) {
     this.options = options;
@@ -187,6 +190,12 @@ export class FakeModel implements ModelClient {
       const misfit = this.options.misfit !== undefined && (request.messages[0] ?? '').includes(`Theme: ${this.options.misfit}`);
       const area = this.options.area && (request.messages[0] ?? '').includes(`Theme: ${this.options.area.theme}`) ? this.options.area.box : { x: 0, y: 0, w: 1, h: 1 };
       return { model: 'fake', usage, toolInput: { fits: !misfit, why: misfit ? 'It shows a list of repairs, not the colors.' : '', area } };
+    }
+    if (request.tool.name === 'close_up_script') {
+      const key = /screen key "([^"]+)"/.exec(request.messages.join('\n'))?.[1] ?? '?';
+      const given = this.options.scripts?.shift();
+      const script = given === undefined ? `import { test, closeUp } from '../kit';\ntest('${key}', async ({ page }) => closeUp(page, '${key}', page.getByRole('main')));\n` : given;
+      return { model: 'fake', usage, toolInput: script === null ? {} : { script } };
     }
     if (request.tool.name === 'revisions') {
       if (!this.options.revision) throw new Error('no revision');

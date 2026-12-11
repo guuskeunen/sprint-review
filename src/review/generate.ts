@@ -2,11 +2,12 @@ import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
 import type { Config } from '../config.ts';
 import { coverScreens, planDeck } from '../deck/plan.ts';
-import type { ChangedScreen, Milestone, Review, ReviewScreen, ReviewTheme, UsageMetric, WrittenTheme } from '../types.ts';
+import type { ChangedScreen, Commit, Milestone, Review, ReviewScreen, ReviewTheme, UsageMetric, WrittenTheme } from '../types.ts';
 import { localDay, type Range, type RepoHistory } from '../git/history.ts';
 import { rangeDays, screens as openScreens, type Screens } from '../screens/screenshots.ts';
 import { capture } from '../screens/capture.ts';
 import { takeLocal } from '../screens/local.ts';
+import { generatedCloseUps, type GeneratedCloseUps } from '../screens/generated.ts';
 import { write } from '../ai/writer.ts';
 import { Breaker, checkPicks, describeChanges, describePictures, type Looking, type Picture } from '../ai/pictures.ts';
 import { alreadyCloseUp, closeUp } from '../screens/close-ups.ts';
@@ -144,6 +145,9 @@ export async function generate(config: Config, options: GenerateOptions): Promis
     written.themes = checked.themes;
     lookedChecks.push(...checked.checks);
   }
+  // Themes still without a picture get a close-up written for them, when screenshots.generate is set.
+  const generated = await closeUpsToday(meter, config, history, range, written.themes, commits, step, look);
+  lookedChecks.push(...generated.checks);
   const stopped = look.breaker!.warning(config);
   if (stopped) lookedChecks.push(stopped);
   const closeUps = looking && config.screenshots.source !== 'none' && config.screenshots.closeUps ? await closeUpsOf(written.themes, available, shots, config) : new Map<number, Buffer>();
@@ -157,7 +161,7 @@ export async function generate(config: Config, options: GenerateOptions): Promis
   const models = [...new Set(meter.calls.map((c) => c.model))];
 
   const reviewScreens = explained(compared.shown, written.screenCaptions, config.limits.changedScreens, compared.changes);
-  const themes = withVideos(withScreens(written.themes, available, shots, config.limits.themeScreens, config.screenshots.source === 'none' ? {} : config.screenshots.descriptions, closeUps), config, step);
+  const themes = withVideos(withScreens(written.themes, available, shots, config.limits.themeScreens, config.screenshots.source === 'none' ? {} : config.screenshots.descriptions, closeUps, generated.pictures), config, step);
 
   const milestones = staged.length ? plannedItems(staged, written.roadmap) : roadmap;
   const said = lastTime(previousReview(config, until), milestones, themes);
@@ -230,8 +234,9 @@ function pictureChecks(review: Review, config: Config): Review['checks'] {
   if (source === 'none') return [];
   const titles = planDeck(review, config.deck).flatMap((s) => (s.kind === 'theme' && !review.themes[s.index]!.screen ? [review.themes[s.index]!.title] : []));
   if (!titles.length) return [];
-  const how =
-    source === 'capture'
+  const how = config.screenshots.generate
+    ? 'screenshots.generate got no good close-up of them: a Close-up line above says why, and none is written for a sprint that ended before today. A kit with an example close-up and fixtures for the data the feature shows makes the scripts easier to write.'
+    : source === 'capture'
       ? 'Add a close-up of each change to screenshots.pages: its URL with a selector for the card or panel.'
       : 'Add a close-up of each change: a script that opens it on test data and photographs that element (in Playwright, locator.screenshot), kept on this machine with screenshots.local, not in your tests or git.';
   return [{ kind: 'warning', text: 'Theme slides without a picture', reason: `${titles.join(', ')} show no picture: no screenshot shows the change. ${how} Then make the review again. See docs/screenshots.md.` }];
@@ -352,13 +357,14 @@ function explained(changed: ChangedScreen[], captions: Record<string, string>, m
  * A theme keeps its picture when the same screen also has a before-and-after slide: the theme
  * slide is where the audience hears about the change, so it shows the screen.
  */
-function withScreens(themes: WrittenTheme[], available: Map<string, { key: string; device: 'desktop' | 'phone' }>, shots: Screens, max: number, descriptions: Record<string, string> = {}, closeUps = new Map<number, Buffer>()): ReviewTheme[] {
+function withScreens(themes: WrittenTheme[], available: Map<string, { key: string; device: 'desktop' | 'phone' }>, shots: Screens, max: number, descriptions: Record<string, string> = {}, closeUps = new Map<number, Buffer>(), generated: GeneratedCloseUps['pictures'] = new Map()): ReviewTheme[] {
   const used = new Set<string>();
   let added = 0;
   return themes.map((written, i) => {
-    // Where the change is was only for the close-up: the review keeps the picture itself.
-    const { screenArea, ...th } = written;
+    // Where the change is was only for the close-up, and the commits only for its script: the review keeps the picture itself.
+    const { screenArea, commits, ...th } = written;
     void screenArea;
+    void commits;
     const chosen = th.screen ? available.get(th.screen) : undefined;
     let screen: ReviewTheme['screen'] = null;
     if (chosen && added < max) {
@@ -371,6 +377,11 @@ function withScreens(themes: WrittenTheme[], available: Map<string, { key: strin
         const about = descriptions[chosen.key];
         screen = { name, device: chosen.device, image: dataUri(image), ...(about ? { about } : {}) };
       }
+    }
+    const own = chosen ? undefined : generated.get(i);
+    if (own && added < max) {
+      added++;
+      return { ...th, screen: { name: own.name, device: 'desktop' as const, image: dataUri(own.png), about: own.about }, screenKey: own.key };
     }
     return { ...th, screen, screenKey: chosen?.key ?? null };
   });
@@ -485,6 +496,29 @@ export async function localToday(config: Config, history: RepoHistory, range: Ra
     step(`${files.length} local screenshot${files.length === 1 ? '' : 's'} taken`);
   } catch (e) {
     step(`Local screenshots not taken: ${(e as Error).message.split('\n')[0]}`);
+  }
+}
+
+/**
+ * screenshots.generate: a close-up written for each theme without a picture, for a sprint that ends
+ * today (the scripts open the code as it is now). A failure is reported and the review goes on.
+ */
+export async function closeUpsToday(model: ModelClient, config: Config, history: RepoHistory, range: Range, themes: WrittenTheme[], commits: Commit[], step: (m: string) => void, look: Looking = {}, make = generatedCloseUps): Promise<GeneratedCloseUps> {
+  const s = config.screenshots;
+  const g = s.source === 'none' ? null : s.generate;
+  const none: GeneratedCloseUps = { pictures: new Map(), checks: [] };
+  if (!g || !g.onReview || !themes.some((t) => !t.screen)) return none;
+  if ((await rangeDays(range, history)).until < today()) {
+    step('No close-ups written: the sprint ended before today, and the scripts would open the code as it is now');
+    return none;
+  }
+  const max = config.limits.themeScreens - themes.filter((t) => t.screen).length;
+  try {
+    return await make(model, config, g, themes, commits, { max, look, onStep: step });
+  } catch (e) {
+    const message = (e as Error).message.split('\n')[0]!;
+    step(`Close-ups not written: ${message}`);
+    return { pictures: new Map(), checks: [{ kind: 'warning', text: 'Close-ups not written', reason: message }] };
   }
 }
 

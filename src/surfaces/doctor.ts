@@ -61,6 +61,11 @@ export async function doctorChecks(config: Config, cwd = process.cwd(), env = pr
     const found = await loadPlaywright();
     add(found !== null, `Playwright is installed for screenshots${found?.core ? ' (playwright-core, with your Chrome)' : ''}`, 'npm install --save-dev playwright-core (uses your installed Chrome), or playwright && npx playwright install chromium');
   }
+  if (s.source !== 'none' && s.generate) {
+    const kit = s.generate.kit;
+    const to = isLocal(config.model.provider) ? 'stay on this machine' : `are sent to ${config.model.provider}`;
+    add(existsSync(resolve(config.root, kit)), `screenshots.generate reads ${kit}: it and the changed frontend files of themes without a picture ${to}`, `Check screenshots.generate.kit: the kit file the close-up scripts import (${kit} does not exist).`);
+  }
   if (s.source !== 'none') {
     const where = isLocal(config.model.provider) ? 'they stay on this machine' : `they are sent to ${config.model.provider}`;
     add(true, s.check

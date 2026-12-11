@@ -23,6 +23,17 @@ test('doctor says whether the model looks at the pictures, and where they go', a
   assert.doesNotMatch((await doctorChecks(normalize({}, dir), dir, {})).map((l) => l.text).join('\n'), /screenshots.check/, 'nothing without screenshots');
 });
 
+test('doctor checks the kit of screenshots.generate, and says the code it sends goes to the model', async () => {
+  const dir = demoRepo();
+  const generate = { kit: 'src/app.ts', scripts: 'gen', command: 'x', output: 'out' };
+  const found = (await doctorChecks(normalize({ screenshots: { generate } }, dir), dir, {})).find((l) => /screenshots.generate/.test(l.text));
+  assert.ok(found?.ok);
+  assert.match(found.text, /src\/app\.ts: .* sent to anthropic/);
+  const missing = (await doctorChecks(normalize({ screenshots: { generate: { ...generate, kit: 'nope.ts' } } }, dir), dir, {})).find((l) => /screenshots.generate/.test(l.text));
+  assert.equal(missing?.ok, false);
+  assert.match(missing!.fix ?? '', /kit/);
+});
+
 test('doctor says which changelog it found and whether GitHub releases are read', async () => {
   const dir = demoRepo();
   const line = async (extra: Record<string, unknown>, env: Record<string, string> = {}) => (await doctorChecks(normalize(extra, dir), dir, env)).find((l) => l.text.startsWith('Release notes:'))?.text;

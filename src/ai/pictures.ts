@@ -55,6 +55,8 @@ export interface SeenChanges {
 export interface CheckedPicks {
   themes: WrittenTheme[];
   checks: Check[];
+  /** What the model saw instead, by the index of each theme whose picture it took off. */
+  misfits: Map<number, string>;
 }
 
 /** What the passes over the pictures of one run share: the memory, and when to stop asking. */
@@ -160,6 +162,7 @@ export async function checkPicks(model: ModelClient, config: Config, themes: Wri
   const checks: Check[] = [];
   const failed: string[] = [];
   const out = [...themes];
+  const misfits = new Map<number, string>();
   await inBatches(
     themes.map((t, i) => [i, t] as const),
     async ([i, theme]) => {
@@ -180,11 +183,12 @@ export async function checkPicks(model: ModelClient, config: Config, themes: Wri
       }
       const why = typeof answer.why === 'string' ? answer.why : '';
       out[i] = { ...theme, screen: null };
+      misfits.set(i, why);
       checks.push({ kind: 'dropped', text: `Picture ${picture.name} on ${theme.title}`, reason: `It does not show what the slide says${why ? `: ${why.replace(/[.\s]+$/, '')}` : ''}. The slide shows its icon instead.` });
     },
   );
   if (failed.length) checks.push(notLookedAt('checked', failed, config));
-  return { themes: out, checks };
+  return { themes: out, checks, misfits };
 }
 
 /** A box over more of the picture than this points at nothing in particular, as in screens/compare.ts. */
@@ -316,7 +320,7 @@ const FIT_TOOL = {
   },
 };
 
-function slideOf(t: WrittenTheme): string {
+export function slideOf(t: WrittenTheme): string {
   return [`Theme: ${t.title}`, ...(t.effect ? [`Title: ${t.effect}`] : []), ...t.points.map((p) => `- ${p}`)].join('\n');
 }
 

@@ -5,7 +5,7 @@ Before and after pictures are what make a sprint review land. sprint-review can 
 - **Before and after slides** for screens that changed during the sprint, with one line on what to look at.
 - **A screenshot on a theme slide**, when one shows what the theme is about.
 
-There are four ways to get them: from your visual tests, from two folders, taken by the tool from URLs you choose, or taken by a script of your own and kept on your machine (best on staging with demo data, so no customer data ends up on a slide). Screenshots are always optional: without them, theme slides show an icon instead and the deck still looks complete.
+There are five ways to get them: from your visual tests, from two folders, taken by the tool from URLs you choose, taken by a script of your own and kept on your machine (best on staging with demo data, so no customer data ends up on a slide), or close-ups the model writes a script for while it makes the review. Screenshots are always optional: without them, theme slides show an icon instead and the deck still looks complete.
 
 Which to pick:
 
@@ -15,6 +15,7 @@ Which to pick:
 | `folder` | You'd rather pick the pictures yourself, or the app is hard to reach from a script | Somebody must remember a *before* picture at the start of the sprint, with the same crop |
 | `capture` | The app can be opened from your machine | It needs a login: a saved session, or a test account |
 | `local` | You can script the pictures yourself, such as close-ups of new features with Playwright on test data | The pictures live on one machine; a review made elsewhere (CI) doesn't have them |
+| `generate` | New features hide in panels and dialogs that no fixed script opens, and nobody keeps a list of close-ups up to date | It sends your kit and the changed frontend files to the model, and needs Playwright where the review is made |
 
 ## Option 1: pictures from your visual tests (`git`)
 
@@ -152,6 +153,46 @@ screenshots:
 Making a review whose sprint ends today runs the command first, unless today's pictures are there already, and copies the PNG files it wrote (`rates-desktop.png`; older files in `output` are left alone) into a folder per day. `sprint-review capture` takes them on demand. A review uses the newest pictures by the sprint's last day, and compares them with the last ones before it started, so a close-up that changed gets a before-and-after slide and a new one is there for its theme slide. A screen the main source also has keeps the main source's picture. `onReview: false` turns the automatic run off. `source: local` uses these pictures only.
 
 If the command fails, the review says so and goes on with the pictures there are.
+
+## Option 5: close-ups written at review time (`generate`)
+
+A fixed list of close-ups needs a pull request every sprint: a script per new feature, its test data, a name and a description in the config. Nobody keeps that up, so the features hidden in a panel or a dialog get no picture. With `generate`, sprint-review writes the close-ups itself, for the themes it just found:
+
+```yaml
+screenshots:
+  source: git                                       # or folder, capture, local, or leave it out
+  dir: web/e2e/__screenshots__
+  generate:
+    kit: apps/web/e2e/review-shots/kit.ts           # read first: what a script imports, and an example
+    scripts: apps/web/e2e/review-shots/generated    # where the scripts go; keep it out of git
+    command: npm --prefix apps/web run review-shots # runs every script in that folder
+    output: apps/web/e2e/review-shots/out           # where they write their PNG files
+    # storage: .sprint-review/generated-screenshots # default; keep it out of git
+```
+
+When a review of a sprint that ends today is made, after the themes are chosen and their pictures checked:
+
+1. **A script per theme without a picture.** The model reads the kit and the theme's changed frontend files (components, views, routes, and the files they import, such as the API types; tests and stories are left out) and writes one Playwright script, `<key>.spec.ts` in `scripts`, that opens the feature and calls the kit's close-up helper with the screen key it was given: the theme's title in lowercase with dashes, `margin-calculator`. At most as many themes as `limits.themeScreens` still leaves room for.
+2. **One run for all of them.** `command` runs once. A script may answer an API call the kit doesn't with `page.route` and made-up data.
+3. **A check of each picture** against the slide's text, as for any picture (with `check` on). A script that failed, took no picture, or took one that doesn't show the change, is written once more with the error output and the picture, and the command runs again for those. A theme that still has no good picture keeps its icon.
+4. **Named and described from the theme:** the theme's title is the picture's name and its slide title the alt text, so the config needs no `names` or `descriptions` for these.
+5. **Kept, then cleaned up.** The pictures go into a folder per day in `storage`, like `local`'s, so the next sprint has them as "before". The scripts are deleted. Nothing is committed and nothing runs in your CI.
+
+`checks.md` lists each close-up, kept or dropped with the reason. A sprint that ended before today gets none, since the scripts open the code as it is now; `onReview: false` turns it off. `sprint-review capture` doesn't take them: they need the review's themes. In a GitHub workflow, install Playwright's Chromium before the action.
+
+**What it costs:** one call per theme to write its script, one more per retry, and the picture check that runs anyway. `--dry-run` counts them.
+
+### A good kit file
+
+The kit is what the model knows about your test setup, so it decides how good the scripts are. Keep it to one file of a few hundred lines that exports:
+
+- **`test` and `expect`** with the app started and its API mocked on made-up data, so a script needs no login and no customer data shows.
+- **The fixtures**: the records the mocked API returns, so a script can open a known customer or order.
+- **The screens**: the routes of the app, with a line on what each one shows.
+- **A close-up helper**, `closeUp(page, name, element)`, that hides floating widgets, photographs the element at a fixed width, and writes `<name>-desktop.png` to `output`.
+- **One example close-up**, written the way you want them: go to a page, open the panel, wait until it is filled in, call `closeUp`.
+
+Make the command run only what is in the scripts folder, and pass when it is empty: a Playwright project of its own with `--pass-with-no-tests`, for example, switched on by an environment variable so it never runs with your other tests.
 
 ## Close-ups with Playwright
 

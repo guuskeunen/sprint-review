@@ -22,6 +22,8 @@ interface ScreenCommon {
   videos: Record<string, string>;
   /** Pictures the project's own script takes, kept on this machine: beside the source's, or the only ones (source local). */
   local: LocalShots | null;
+  /** Close-ups the model writes a script for at review time, per theme without a picture: beside the source's, or the only ones (source local). */
+  generate: GeneratedShots | null;
 }
 
 /**
@@ -37,6 +39,27 @@ export interface LocalShots {
   /** Where the pictures are kept, one folder per day. Default .sprint-review/local-screenshots; keep it out of git. */
   dir: string;
   /** Take today's pictures when a review is made, unless there are some already. Default true. */
+  onReview: boolean;
+}
+
+/**
+ * Close-ups written at review time: for each theme without a picture, the model reads the kit and
+ * the theme's changed files and writes a Playwright script that opens the feature and photographs
+ * it. The project's command runs the scripts; the pictures are kept like local's, the scripts
+ * thrown away. Nothing is committed and nothing runs in the product's CI.
+ */
+export interface GeneratedShots {
+  /** The file the model reads first, from the repository root: what a script imports, and an example. */
+  kit: string;
+  /** Where the scripts go, from the repository root (git-ignored by the product). Emptied after the run. */
+  scripts: string;
+  /** The command that runs every script in `scripts`, from the repository root. */
+  command: string;
+  /** Where the scripts write their PNG files, from the repository root. */
+  output: string;
+  /** Where the kept pictures are, one folder per day. Default .sprint-review/generated-screenshots; keep it out of git. */
+  dir: string;
+  /** Write and take them when a review of a sprint that ends today is made. Default true. */
   onReview: boolean;
 }
 
@@ -78,8 +101,9 @@ export type CaptureStep = { click: string } | { fill: Record<string, string> } |
 export function screenshots(value: unknown): ScreenshotConfig {
   if (value === undefined || value === null || value === false) return { source: 'none' };
   const s = obj(value, 'screenshots');
-  const source = str(s.source, 'screenshots.source') ?? (s.dir ? 'git' : s.before ? 'folder' : s.local ? 'local' : 'none');
+  const source = str(s.source, 'screenshots.source') ?? (s.dir ? 'git' : s.before ? 'folder' : s.local || s.generate ? 'local' : 'none');
   const local = s.local === undefined || s.local === null ? null : localShots(s.local);
+  const generate = s.generate === undefined || s.generate === null ? null : generatedShots(s.generate);
   const names = strMap(s.names, 'screenshots.names');
   const descriptions = strMap(s.descriptions, 'screenshots.descriptions');
   const check = s.check === undefined ? true : bool(s.check, 'screenshots.check');
@@ -90,19 +114,19 @@ export function screenshots(value: unknown): ScreenshotConfig {
   for (const [k, v] of Object.entries(videos)) if (!/\.(mp4|webm)$/i.test(v)) throw new ConfigError(`screenshots.videos.${k} must be an .mp4 or .webm file.`);
   if (source === 'none') return { source: 'none' };
   if (source === 'local') {
-    if (!local) throw new ConfigError('screenshots.local is required when screenshots.source is local: the command that takes the pictures and the folder it writes them to.');
-    return { source: 'local', names, descriptions, check, closeUps, ignore, videos, local };
+    if (!local && !generate) throw new ConfigError('screenshots.local or screenshots.generate is required when screenshots.source is local: the command that takes the pictures and the folder it writes them to.');
+    return { source: 'local', names, descriptions, check, closeUps, ignore, videos, local, generate };
   }
   if (source === 'git') {
     const dir = str(s.dir, 'screenshots.dir');
     if (!dir) throw new ConfigError('screenshots.dir is required when screenshots.source is git.');
-    return { source: 'git', dir: dir.replace(/\/+$/, ''), names, descriptions, check, closeUps, ignore, videos, local };
+    return { source: 'git', dir: dir.replace(/\/+$/, ''), names, descriptions, check, closeUps, ignore, videos, local, generate };
   }
   if (source === 'folder') {
     const before = str(s.before, 'screenshots.before');
     const after = str(s.after, 'screenshots.after');
     if (!before || !after) throw new ConfigError('screenshots.before and screenshots.after are required when screenshots.source is folder.');
-    return { source: 'folder', before, after, names, descriptions, check, closeUps, ignore, videos, local };
+    return { source: 'folder', before, after, names, descriptions, check, closeUps, ignore, videos, local, generate };
   }
   if (source === 'capture') {
     const pages: CaptureConfig['pages'] = {};
@@ -127,6 +151,7 @@ export function screenshots(value: unknown): ScreenshotConfig {
       ignore,
       videos,
       local,
+      generate,
       capture: {
         pages,
         baseUrl: str(s.baseUrl, 'screenshots.baseUrl'),
@@ -151,6 +176,14 @@ function localShots(value: unknown): LocalShots {
   const output = str(l.output, 'screenshots.local.output');
   if (!command || !output) throw new ConfigError('screenshots.local needs command (what takes the pictures) and output (the folder it writes them to).');
   return { command, output, dir: str(l.storage, 'screenshots.local.storage') ?? '.sprint-review/local-screenshots', onReview: l.onReview === undefined ? true : bool(l.onReview, 'screenshots.local.onReview') };
+}
+
+function generatedShots(value: unknown): GeneratedShots {
+  const g = obj(value, 'screenshots.generate');
+  const field = (k: string) => str(g[k], `screenshots.generate.${k}`);
+  const [kit, scripts, command, output] = [field('kit'), field('scripts'), field('command'), field('output')];
+  if (!kit || !scripts || !command || !output) throw new ConfigError('screenshots.generate needs kit (the file a script imports), scripts (where the scripts go), command (what runs them) and output (the folder they write their pictures to).');
+  return { kit, scripts: scripts.replace(/\/+$/, ''), command, output, dir: field('storage') ?? '.sprint-review/generated-screenshots', onReview: g.onReview === undefined ? true : bool(g.onReview, 'screenshots.generate.onReview') };
 }
 
 function captureSteps(value: unknown, at: string): CaptureStep[] {

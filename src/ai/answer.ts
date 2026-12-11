@@ -39,10 +39,14 @@ export function parse(input: Record<string, unknown> | null, commits: Commit[], 
       continue;
     }
     const points: string[] = [];
+    const named = new Set<string>();
     for (const v of list(t.points)) {
       const p = point(v, commits, checks, replace);
       if (!p || points.length === density.points) continue;
-      if (p.product) points.push(p.text);
+      if (p.product) {
+        points.push(p.text);
+        for (const c of p.hits) if (c.product) named.add(c.hash);
+      }
       else {
         moved.push({ text: p.text, kind: 'maintenance' });
         checks.push({ kind: 'moved', text: p.text, reason: 'No change to the product itself: moved under the hood.' });
@@ -72,6 +76,7 @@ export function parse(input: Record<string, unknown> | null, commits: Commit[], 
       points,
       notes: optional(t.notes, NOTES_WORDS_MAX, checks, replace),
       ...(milestones ? { milestone: milestoneOf(t.milestone, milestones, title, checks) } : {}),
+      ...(named.size ? { commits: [...named] } : {}),
     });
   }
 
@@ -195,7 +200,7 @@ function audienceLines(value: unknown, commits: Commit[], checks: Check[], confi
 }
 
 /** A point that holds up: a text that fits, naming a commit from the list. */
-function point(value: Record<string, unknown>, commits: Commit[], checks: Check[], replace: Record<string, string>, maxWords = POINT_WORDS_MAX): { text: string; product: boolean } | null {
+function point(value: Record<string, unknown>, commits: Commit[], checks: Check[], replace: Record<string, string>, maxWords = POINT_WORDS_MAX): { text: string; product: boolean; hits: Commit[] } | null {
   if (typeof value.text !== 'string') return null;
   const text = clean(value.text, maxWords, replace);
   if (text === null) {
@@ -207,7 +212,7 @@ function point(value: Record<string, unknown>, commits: Commit[], checks: Check[
     checks.push({ kind: 'dropped', text, reason: 'Names no change from this sprint.' });
     return null;
   }
-  return { text, product: hits.some((c) => c.product) };
+  return { text, product: hits.some((c) => c.product), hits };
 }
 
 function optional(value: unknown, maxWords: number, checks: Check[], replace: Record<string, string>): string | null {

@@ -17,7 +17,8 @@ const TIMEOUT_MS = 15 * 60_000;
 export async function takeLocal(local: LocalShots, root: string, day = localDay(), onStep: (m: string) => void = () => {}): Promise<string[]> {
   const started = Date.now() - 1000;
   onStep(`Running ${local.command}`);
-  await run(local.command, root);
+  const ran = await runCommand(local.command, root);
+  if (!ran.ok) throw new CaptureError(ran.error);
   const output = resolve(root, local.output);
   const fresh = existsSync(output) ? readdirSync(output).filter((f) => parseFile(f) && statSync(join(output, f)).mtimeMs >= started) : [];
   if (!fresh.length) throw new CaptureError(`the command wrote no PNG files in ${local.output}: name them like rates-desktop.png.`);
@@ -30,12 +31,17 @@ export async function takeLocal(local: LocalShots, root: string, day = localDay(
   });
 }
 
-function run(command: string, cwd: string): Promise<void> {
-  return new Promise((done, fail) => {
-    exec(command, { cwd, timeout: TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 }, (error, _out, err) => {
-      if (!error) return done();
+/** What a command printed, and one line on why it failed when it did. */
+export type CommandResult = { ok: true; output: string } | { ok: false; output: string; error: string };
+
+/** Runs a project's command from its root. A failure is an answer, not an exception: its output says what went wrong. */
+export function runCommand(command: string, cwd: string): Promise<CommandResult> {
+  return new Promise((done) => {
+    exec(command, { cwd, timeout: TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 }, (error, out, err) => {
+      const output = `${out}${err ? `\n${err}` : ''}`.trim();
+      if (!error) return done({ ok: true, output });
       const last = err.trim().split('\n').slice(-3).join(' ').slice(0, 300);
-      fail(new CaptureError(`${command} ${error.killed ? 'took longer than 15 minutes' : `exited with ${error.code ?? 'an error'}`}${last ? `: ${last}` : ''}`));
+      done({ ok: false, output, error: `${command} ${error.killed ? 'took longer than 15 minutes' : `exited with ${error.code ?? 'an error'}`}${last ? `: ${last}` : ''}` });
     });
   });
 }

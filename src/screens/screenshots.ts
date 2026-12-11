@@ -122,9 +122,14 @@ export async function screens(config: ScreenshotConfig, root: string, history: R
     changedIds = lightIds(endPics).filter((id) => startPics.has(id) || startPics.has(`${id}|dark`));
   }
 
-  // The project's own pictures, kept on this machine: beside the source's, which win for a screen both have.
-  if (config.local) {
-    const kept = await storedDays(resolve(root, config.local.dir), range, history, 'Take the local screenshots');
+  // The project's own pictures and the close-ups written at review time, kept on this machine:
+  // beside the source's, which win for a screen both have.
+  const stores = [
+    ...(config.local ? [{ dir: config.local.dir, takeThem: 'Take the local screenshots' }] : []),
+    ...(config.generate ? [{ dir: config.generate.dir, takeThem: 'Make the review' }] : []),
+  ];
+  for (const store of stores) {
+    const kept = await storedDays(resolve(root, store.dir), range, history, store.takeThem);
     const ownIds = new Set(lightIds(endPics));
     const mine = (id: string) => !ownIds.has(id.replace(/\|dark$/, ''));
     for (const [id, load] of kept.startPics) if (mine(id)) startPics.set(id, load);

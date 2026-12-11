@@ -249,6 +249,12 @@ async function dryRun(config: Config, asked: Range): Promise<number> {
   const most = Math.min(30000, 4000 + 600 * commits.filter((x) => x.product).length);
   if (price) out(`${bold('Cost')}      about ${dollars((2 * tokens * price.input + (most / 3) * price.output) / 1e6)} to ${dollars((2 * tokens * price.input + most * price.output) / 1e6)} ${dim(price.source === 'config' ? '(model.price)' : '(list price)')}`);
   else out(`${bold('Cost')}      ${dim('unknown for this provider: set model.price to see it')}`);
+  const g = config.screenshots.source === 'none' ? null : config.screenshots.generate;
+  if (g?.onReview) {
+    // One call per theme still without a picture, at most the slides that can show one, and one retry each.
+    const n = Math.min(config.limits.themes, config.limits.themeScreens);
+    out(`${bold('Close-ups')} up to ${n} script${n === 1 ? '' : 's'} written and up to ${n} rewritten, ${n * 2} calls at most, then ${g.command} ${dim('(screenshots.generate, for a sprint that ends today)')}`);
+  }
   const past = pastCosts(config);
   if (past.length) out(`${bold('Last runs')} ${past.map((usd) => dollars(usd)).join(', ')} ${dim(`(${shown(resolve(config.root, config.output.dir, 'costs.csv'))})`)}`);
   out('');
@@ -315,6 +321,10 @@ async function shoot(configPath: string | undefined): Promise<number> {
   const config = configOrDefaults(configPath);
   const s = config.screenshots;
   const local = s.source === 'none' ? null : s.local;
+  if (s.source !== 'capture' && !local && s.source !== 'none' && s.generate) {
+    err('screenshots.generate writes its close-ups while a review is made, for the themes it finds: make a review to take them. capture takes screenshots.pages and screenshots.local.');
+    return 2;
+  }
   if (s.source !== 'capture' && !local) {
     err('capture needs screenshots.source: capture with the pages to photograph, or screenshots.local with the command that takes them. See docs/screenshots.md.');
     return 2;

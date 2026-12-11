@@ -117,6 +117,8 @@ export interface WrittenTheme {
   notes: string | null;
   /** The milestone (its place in the roadmap) this theme moves forward; null when it is outside the roadmap. Absent when the roadmap wasn't asked. */
   milestone?: number | null;
+  /** The hashes of the product commits its points name: where a close-up script finds the theme's files. Not kept in the review. */
+  commits?: string[];
 }
 
 export interface WrittenReview {
