@@ -161,6 +161,9 @@
   .final { text-align: center; padding: 160px 0 120px; position: relative; }
   .final::before { content: ""; position: absolute; left: 50%; top: 40px; width: 900px; height: 500px; transform: translateX(-50%); background: radial-gradient(closest-side, rgb(214 179 106 / .12), transparent 70%); pointer-events: none; }
   .final h2 { margin: 18px auto; }
+  .ph { display: inline-block; margin-top: 28px; opacity: .85; transition: opacity .2s; }
+  .ph:hover, .ph:focus-visible { opacity: 1; }
+  .ph img { display: block; width: 166px; height: auto; }
   footer { border-top: 1px solid var(--line); padding: 30px 0 46px; color: var(--faint); font-size: 13.5px; }
   footer .wrap { display: flex; gap: 24px; flex-wrap: wrap; align-items: center; }
   footer .wrap > :first-child { margin-right: auto; }
@@ -321,6 +324,7 @@ npx @guuskeunen/sprint-review edit sprint-reviews/2026-11-16/review.json</pre>
       <a class="btn gold-btn" href="https://github.com/guuskeunen/sprint-review">Get sprint-review</a>
       <a class="btn" href="demo/" target="_blank" rel="noopener">See the demo deck</a>
     </div>
+    <a class="ph" href="https://www.producthunt.com/products/sprint-review?utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-sprint-review" target="_blank" rel="noopener noreferrer"><img src="assets/product-hunt-badge.svg" alt="Find us on Product Hunt" width="208" height="54"></a>
   </div>
 </div>
 
