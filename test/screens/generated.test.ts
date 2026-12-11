@@ -344,3 +344,14 @@ test('a close-up whose script failed without a page snapshot is retried with the
   const retry = model.requests.filter((r) => r.tool.name === 'close_up_script')[1]!;
   assert.match(retry.messages.join('\n'), /heading "The page at \/tarieven"/);
 });
+
+test('every script call sends the kit as the very same text, so the provider can serve it from its cache', async () => {
+  const { root, theme, commits } = product();
+  const config = normalize({ screenshots: { generate: GENERATE } }, root);
+  const other = { ...theme, title: 'Rate list', effect: 'Rates are listed.' };
+  const model = new FakeModel();
+  await generatedCloseUps(model, config, generateOf(config)!, [theme, other], commits, { max: 4, run: fakeRun(root, [['rate-list']]).run, day: '2026-12-11' });
+  const asks = model.requests.filter((r) => r.tool.name === 'close_up_script');
+  assert.equal(asks.length, 3, 'two scripts and a retry');
+  for (const a of asks.slice(1)) assert.deepEqual(a.messages.slice(0, 2), asks[0]!.messages.slice(0, 2));
+});

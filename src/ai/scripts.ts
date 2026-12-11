@@ -57,9 +57,9 @@ export const KIT_FILES_CHARS = 40_000;
 export async function writeScript(model: ModelClient, config: Config, request: ScriptRequest): Promise<string | null> {
   const { theme, key, kit, files, retry, page, examples = [] } = request;
   // The kit and its files come first and are the same for every script, so the provider can cache them.
-  const kitMessages = kitText(kit);
+  const kitPart = kitText(kit);
   const messages = [
-    ...kitMessages,
+    ...kitPart,
     ...(examples.length ? [untrusted(examples.map((e) => `--- ${e.key}.spec.ts\n${e.script}`).join('\n\n'), 'scripts that took a good close-up in earlier reviews of this product: follow how they open screens and find elements, not what they photograph', KIT_CHARS)] : []),
     untrusted(files.map((f) => `--- ${f.path}\n${f.text}`).join('\n\n') || '(no frontend files changed)', "the theme's changed frontend files, as they are now"),
     untrusted(slideOf(theme), 'the slide the close-up goes on'),
@@ -82,19 +82,29 @@ export async function writeScript(model: ModelClient, config: Config, request: S
     tool: SCRIPT_TOOL,
     maxTokens: config.model.maxTokens,
     messages,
-    cacheMessages: kitMessages.length,
+    cacheMessages: kitPart.length,
     ...(retry?.picture ? { images: [await forModel(retry.picture)] } : {}),
   });
   const script = typeof answer.toolInput?.script === 'string' ? unfenced(answer.toolInput.script) : '';
   return script.includes(key) ? script : null;
 }
 
+/**
+ * The kit's messages, wrapped once per kit and sent the same in every call: untrusted() picks a new
+ * random tag each time, and text that changes is never read from the provider's cache.
+ */
+const kitMessages = new WeakMap<Kit, string[]>();
+
 function kitText(kit: Kit): string[] {
+  const known = kitMessages.get(kit);
+  if (known) return known;
   const files = kit.files ?? [];
-  return [
+  const messages = [
     untrusted(kit.text, `the kit file ${kit.path}: what a script imports, with an example`, KIT_CHARS),
     ...(files.length ? [untrusted(files.map((f) => `--- ${f.path}\n${f.text}`).join('\n\n'), 'the files the kit imports: its fixtures, screens and test setup, the records and names a script can rely on', KIT_FILES_CHARS)] : []),
   ];
+  kitMessages.set(kit, messages);
+  return messages;
 }
 
 /**
