@@ -59,7 +59,9 @@ function fakeRun(root: string, skip: string[][] = []) {
       const key = s.replace(/\.spec\.ts$/, '');
       if (!skipped.includes(key)) writeFileSync(join(root, GENERATE.output, `${key}-desktop.png`), readFileSync(fixture));
     }
-    return skipped.length ? { ok: false as const, output: `  1) ${skipped[0]}.spec.ts: locator not found`, error: 'npm run review-shots exited with 1' } : { ok: true as const, output: 'all passed' };
+    // Playwright's report: a block per failed test, its error and what it waited for.
+    const report = skipped.map((key, i) => [`  ${i + 1}) [review-shots] › ${key}.spec.ts:2:5 › ${key} ───`, '', `    Error: locator.click: Timeout 10000ms exceeded (${key}).`, '    Call log:', `      - waiting for getByRole('button', { name: 'Bewerken ${key}' })`, ''].join('\n'));
+    return skipped.length ? { ok: false as const, output: ['Running 2 tests', ...report, `  ${skipped.length} failed`].join('\n'), error: 'npm run review-shots exited with 1' } : { ok: true as const, output: 'all passed' };
   };
   return { run, rounds };
 }
@@ -101,12 +103,13 @@ test('a script that took no picture is written once more with the error output, 
   assert.deepEqual(rounds, [['margin-calculator.spec.ts', 'rate-list.spec.ts'], ['margin-calculator.spec.ts', 'rate-list.spec.ts']], 'the second run has only the rewritten scripts');
   const retry = model.requests.filter((r) => r.tool.name === 'close_up_script').slice(2);
   assert.equal(retry.length, 2, 'one more try each, no more');
-  assert.match(retry[0]!.messages.join('\n'), /locator not found/, 'with what the command printed');
+  assert.match(retry[0]!.messages.join('\n'), /Timeout 10000ms exceeded \(margin-calculator\)/, 'with what the command printed about its own script');
   assert.ok(got.pictures.has(0) && !got.pictures.has(1));
   assert.match(got.checks.find((c) => c.text === 'Close-up of Margin calculator')!.reason, /second try/);
   const dropped = got.checks.find((c) => c.text === 'Close-up of Rate list')!;
   assert.equal(dropped.kind, 'dropped');
-  assert.match(dropped.reason, /the script failed .*exited with 1.*icon instead/);
+  // The script's own error, not only the command's exit code, and not another script's.
+  assert.match(dropped.reason, /the script failed: locator\.click: Timeout 10000ms exceeded \(rate-list\), waiting for getByRole\('button', \{ name: 'Bewerken rate-list' \}\)\. The slide shows its icon instead/);
   assert.deepEqual(readdirSync(join(root, GENERATE.scripts)), []);
 });
 

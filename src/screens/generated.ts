@@ -147,7 +147,7 @@ export async function generatedCloseUps(model: ModelClient, config: Config, g: G
       t.picture = null;
       t.rejected = null;
       const png = fresh.get(t.key) ?? null;
-      if (!png) t.why = ran.ok ? 'the script took no picture' : `the script failed (${ran.error})`;
+      if (!png) t.why = ran.ok ? 'the script took no picture' : `the script failed: ${scriptError(ran.output, t.key) ?? ran.error}`;
       else t.picture = png;
     }
     const taken = round.filter((t) => t.picture);
@@ -230,6 +230,24 @@ function freshPictures(output: string, since: number): Map<string, Buffer> {
     out.set(p.key, readFileSync(join(output, file)));
   }
   return out;
+}
+
+/**
+ * The first error Playwright reported for one script, with what it was waiting for, in one line:
+ * read from the script's own block of the report, never from another script's.
+ */
+export function scriptError(output: string, key: string): string | null {
+  const lines = output.split('\n');
+  const start = lines.findIndex((l) => l.includes(`${key}.spec.ts`));
+  if (start === -1) return null;
+  // A block ends where the next failed test's starts: "  2) [project] › other.spec.ts".
+  const end = lines.findIndex((l, i) => i > start && /^\s*\d+\) /.test(l));
+  const block = lines.slice(start + 1, end === -1 ? undefined : end).map((l) => l.trim());
+  const error = block.find((l) => /^(\w*Error|expect\()/.test(l));
+  if (!error) return null;
+  const waiting = block.find((l) => /^- waiting for /.test(l));
+  const text = `${error.replace(/^Error:\s*/, '').replace(/\.$/, '')}${waiting ? `, ${waiting.slice(2)}` : ''}`;
+  return text.length > 240 ? `${text.slice(0, 239)}…` : text;
 }
 
 /** The part of the command's output about one script: from the first line that names it, else the end. */
