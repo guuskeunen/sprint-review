@@ -379,6 +379,12 @@ function withScreens(themes: WrittenTheme[], available: Map<string, { key: strin
     void screenArea;
     void commits;
     const chosen = th.screen ? available.get(th.screen) : undefined;
+    // A generated close-up takes the theme's slot, or the place of its whole-page picture: one slot either way.
+    const own = generated.get(i);
+    if (own && (chosen || added < max)) {
+      added++;
+      return { ...th, screen: { name: own.name, device: 'desktop' as const, image: dataUri(own.png), about: own.about }, screenKey: own.key };
+    }
     let screen: ReviewTheme['screen'] = null;
     if (chosen && added < max) {
       const name = shots.name(chosen.key);
@@ -390,11 +396,6 @@ function withScreens(themes: WrittenTheme[], available: Map<string, { key: strin
         const about = descriptions[chosen.key];
         screen = { name, device: chosen.device, image: dataUri(image), ...(about ? { about } : {}) };
       }
-    }
-    const own = generated.get(i);
-    if (own && (chosen || added < max)) {
-      added++;
-      return { ...th, screen: { name: own.name, device: 'desktop' as const, image: dataUri(own.png), about: own.about }, screenKey: own.key };
     }
     return { ...th, screen, screenKey: chosen?.key ?? null };
   });

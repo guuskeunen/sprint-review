@@ -250,7 +250,9 @@ test('a review with generate.replace swaps a whole-page picture for a close-up t
   const profile = review.themes.find((t) => t.title === 'Customer profile')!;
   assert.equal(profile.screenKey, 'customer-profile', 'the close-up instead of the customer page');
   assert.ok(!review.checks.some((c) => c.text === 'Close-ups' && c.reason.includes('Customer profile')), 'no crop is claimed for a slide that shows the close-up');
-  assert.equal(review.themes.find((t) => t.title === 'Look and feel')!.screenKey, 'repairs', 'a phone picture is one screen already');
+  const phone = review.themes.find((t) => t.title === 'Look and feel')!;
+  assert.equal(phone.screenKey, 'repairs', 'a phone picture is one screen already');
+  assert.ok(phone.screen, 'a replaced picture uses one slot, not two: the last theme still gets its picture');
   assert.ok(review.themes.find((t) => t.title === 'Duplicate customers')!.screen, 'six slots: no theme stays on its icon for the limit');
 });
 
