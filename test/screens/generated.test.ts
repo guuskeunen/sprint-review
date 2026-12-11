@@ -60,14 +60,22 @@ function fakeRun(root: string, skip: string[][] = []) {
       if (!skipped.includes(key)) writeFileSync(join(root, GENERATE.output, `${key}-desktop.png`), readFileSync(fixture));
     }
     // Playwright's report: a block per failed test, its error and what it waited for.
+    // Playwright's list reporter, as it prints in CI: a line per test as it ends, then a block per
+    // failed test with its error, what it waited for and where the page snapshot is, then a summary.
+    const at = (key: string) => `[review-shots] › e2e/review-shots/generated/${key}.spec.ts:3:5 › ${key}`;
+    const progress = scripts.map((s, i) => {
+      const key = s.replace(/\.spec\.ts$/, '');
+      return `  ${skipped.includes(key) ? '✘' : '✓'}  ${i + 1} ${at(key)} (2.1s)`;
+    });
     const report = skipped.map((key, i) => {
       // Playwright writes what the page held when the test failed, and prints the path from the app's folder.
       const context = `e2e/results/${key}-review-shots/error-context.md`;
       mkdirSync(dirname(join(root, 'web', context)), { recursive: true });
       writeFileSync(join(root, 'web', context), `# Page snapshot\n\n- button "Opslaan ${key}"\n- tab "Beschikbaarheid"\n`);
-      return [`  ${i + 1}) [review-shots] › ${key}.spec.ts:2:5 › ${key} ───`, '', `    Error: locator.click: Timeout 10000ms exceeded (${key}).`, '    Call log:', `      - waiting for getByRole('button', { name: 'Bewerken ${key}' })`, '', `    Error Context: ${context}`, ''].join('\n');
+      return [`  ${i + 1}) ${at(key)} ───────────`, '', `    Error: locator.click: Timeout 10000ms exceeded (${key}).`, '    Call log:', `      - waiting for getByRole('button', { name: 'Bewerken ${key}' })`, '', `       5 |   await page.goto('/kandidaten/101')`, `    >  6 |   await page.getByRole('button', { name: 'Bewerken ${key}' }).click()`, '', `    Error Context: ${context}`, ''].join('\n');
     });
-    return skipped.length ? { ok: false as const, output: ['Running 2 tests', ...report, `  ${skipped.length} failed`].join('\n'), error: 'npm run review-shots exited with 1' } : { ok: true as const, output: 'all passed' };
+    const summary = [`  ${skipped.length} failed`, ...skipped.map((key) => `    ${at(key)}`), `  ${scripts.length - skipped.length} passed (4.2s)`];
+    return skipped.length ? { ok: false as const, output: [`Running ${scripts.length} tests using 2 workers`, '', ...progress, '', ...report, ...summary].join('\n'), error: 'npm run review-shots exited with 1' } : { ok: true as const, output: 'all passed' };
   };
   return { run, rounds };
 }
@@ -173,7 +181,7 @@ test('close-ups are written only for a sprint that ends today, with onReview on'
 
 test('the part of the output about one script', () => {
   const out = ['setup', ...Array.from({ length: 100 }, (_, i) => `line ${i}`), '  1) rate-list.spec.ts failed', 'Error: timeout'].join('\n');
-  assert.match(outputAbout(out, 'rate-list'), /^line 98\nline 99\n {2}1\) rate-list/);
+  assert.equal(outputAbout(out, 'rate-list'), '  1) rate-list.spec.ts failed\nError: timeout', 'its own failure block');
   assert.doesNotMatch(outputAbout(out, 'other'), /setup/, 'else the end');
 });
 
@@ -235,9 +243,12 @@ test('a review with generate.replace swaps a whole-page picture for a close-up t
     },
     dir,
   );
-  const { review } = await generate(config, { model: new FakeModel(), range: { kind: 'dates', from: '2026-11-03', until: localDay() } });
+  // The model also finds the change in one part of the page: a crop it would show without the close-up.
+  const model = new FakeModel({ area: { theme: 'Customer profile', box: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 } } });
+  const { review } = await generate(config, { model, range: { kind: 'dates', from: '2026-11-03', until: localDay() } });
   const profile = review.themes.find((t) => t.title === 'Customer profile')!;
   assert.equal(profile.screenKey, 'customer-profile', 'the close-up instead of the customer page');
+  assert.ok(!review.checks.some((c) => c.text === 'Close-ups' && c.reason.includes('Customer profile')), 'no crop is claimed for a slide that shows the close-up');
   assert.equal(review.themes.find((t) => t.title === 'Look and feel')!.screenKey, 'repairs', 'a phone picture is one screen already');
   assert.ok(review.themes.find((t) => t.title === 'Duplicate customers')!.screen, 'six slots: no theme stays on its icon for the limit');
 });

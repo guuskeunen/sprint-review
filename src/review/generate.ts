@@ -151,6 +151,8 @@ export async function generate(config: Config, options: GenerateOptions): Promis
   const stopped = look.breaker!.warning(config);
   if (stopped) lookedChecks.push(stopped);
   const closeUps = looking && config.screenshots.source !== 'none' && config.screenshots.closeUps ? await closeUpsOf(written.themes, available, shots, config) : new Map<number, Buffer>();
+  // A slide that shows a generated close-up shows no crop of its page.
+  for (const i of generated.pictures.keys()) closeUps.delete(i);
   if (closeUps.size) lookedChecks.push({ kind: 'corrected', text: 'Close-ups', reason: `The slides of ${[...closeUps.keys()].map((i) => written.themes[i]!.title).join(', ')} show the part of their picture where the change is. Set screenshots.closeUps: false for whole pictures.` });
   const unsaved = memory.save();
   if (unsaved) lookedChecks.push({ kind: 'warning', text: 'Picture answers not kept', reason: unsaved });
