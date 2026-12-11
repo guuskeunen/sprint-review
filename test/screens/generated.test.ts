@@ -252,3 +252,35 @@ test('a review with generate.replace swaps a whole-page picture for a close-up t
   assert.equal(review.themes.find((t) => t.title === 'Look and feel')!.screenKey, 'repairs', 'a phone picture is one screen already');
   assert.ok(review.themes.find((t) => t.title === 'Duplicate customers')!.screen, 'six slots: no theme stays on its icon for the limit');
 });
+
+test('a script whose picture was kept becomes an example for the next scripts, the closest first', async () => {
+  const { root, theme, commits } = product();
+  const config = normalize({ screenshots: { generate: GENERATE } }, root);
+  const { run } = fakeRun(root);
+  const first = new FakeModel({ scripts: ["import { closeUp } from '../kit'\n// opens the margin panel the way that works\ncloseUp(page, 'margin-calculator', panel)\n"] });
+  await generatedCloseUps(first, config, generateOf(config)!, [theme], commits, { max: 4, run, day: '2026-12-11' });
+  const kept = join(root, '.sprint-review/generated-screenshots/scripts');
+  assert.deepEqual(readdirSync(kept).sort(), ['index.json', 'margin-calculator.spec.ts'], 'kept beside the pictures, never in the scripts folder');
+  assert.deepEqual(readdirSync(join(root, GENERATE.scripts)), []);
+
+  // The next review: a theme on the same files gets that script as an example.
+  const next = new FakeModel();
+  const other = { ...theme, title: 'Rate list' };
+  await generatedCloseUps(next, config, generateOf(config)!, [other], commits, { max: 4, run, day: '2026-12-18' });
+  const sent = next.requests.find((r) => r.tool.name === 'close_up_script')!.messages.join('\n');
+  assert.match(sent, /opens the margin panel the way that works/);
+  assert.match(sent, /earlier reviews/);
+});
+
+test('a dropped close-up keeps no example, and the examples stay at the newest twenty', async () => {
+  const { root, theme, commits } = product();
+  const config = normalize({ screenshots: { generate: GENERATE } }, root);
+  const { run } = fakeRun(root, [['margin-calculator'], ['margin-calculator']]);
+  await generatedCloseUps(new FakeModel(), config, generateOf(config)!, [theme], commits, { max: 4, run, day: '2026-12-11' });
+  assert.ok(!existsSync(join(root, '.sprint-review/generated-screenshots/scripts/margin-calculator.spec.ts')));
+
+  const titles = Array.from({ length: 22 }, (_, i) => ({ ...theme, title: `Feature ${i}` }));
+  await generatedCloseUps(new FakeModel(), config, generateOf(config)!, titles, commits, { max: 22, run: fakeRun(root).run, day: '2026-12-12' });
+  const kept = readdirSync(join(root, '.sprint-review/generated-screenshots/scripts')).filter((f) => f.endsWith('.spec.ts'));
+  assert.equal(kept.length, 20);
+});

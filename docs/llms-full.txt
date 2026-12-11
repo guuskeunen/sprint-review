@@ -1051,6 +1051,8 @@ When a review of a sprint that ends today is made, after the themes are chosen a
 4. **Named and described from the theme:** the theme's title is the picture's name and its slide title the alt text, so the config needs no `names` or `descriptions` for these.
 5. **Kept, then cleaned up.** The pictures go into a folder per day in `storage`, like `local`'s, so the next sprint has them as "before". The scripts are deleted. Nothing is committed and nothing runs in your CI.
 
+**It gets better with every review.** A script whose picture made it onto a slide is kept in `storage`, under `scripts/`, with the files it was written from. A new script gets the two kept scripts closest to its theme (the same feature first, then the most changed files in common) as examples of how to open your app and find things in it. These are the tool's own notes, never committed and never run again: at most the newest 20 are kept. Delete the folder to start over. In CI, cache `storage` between runs to keep them ([how](github-action.md#screenshots-taken-in-ci)).
+
 **`replace: true`** also writes a script for a theme whose picture is a whole desktop page. When its close-up passes the check, the slide shows the close-up instead; otherwise the page stays. It costs one more call per such theme.
 
 `checks.md` lists each close-up, kept or dropped with the reason (for a failed script, its own error). A sprint that ended before today gets none, since the scripts open the code as it is now; `onReview: false` turns it off. `sprint-review capture` doesn't take them: they need the review's themes. In a GitHub workflow, install Playwright's Chromium before the action.
@@ -1464,7 +1466,14 @@ With `screenshots.source: capture`, run `capture` before `generate` and keep the
 
 With [`screenshots.generate`](screenshots.md#option-5-close-ups-written-at-review-time-generate), the review writes and runs its close-up scripts itself: install your app's packages and Playwright's Chromium before the action, and nothing else. Close-ups are written for a range that ends today, such as a release tagged in the same workflow.
 
+The scripts that worked are kept as examples for the next review's scripts; cache the storage folder so the next run has them:
+
 ```yaml
+      - uses: actions/cache@v4
+        with:
+          path: .sprint-review/generated-screenshots
+          key: sprint-review-close-ups-${{ github.run_id }}
+          restore-keys: sprint-review-close-ups-
       - run: npm ci && npx playwright install --with-deps chromium
         working-directory: web
       - uses: guuskeunen/sprint-review@v0

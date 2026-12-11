@@ -261,7 +261,14 @@ With `screenshots.source: capture`, run `capture` before `generate` and keep the
 
 With [`screenshots.generate`](screenshots.md#option-5-close-ups-written-at-review-time-generate), the review writes and runs its close-up scripts itself: install your app's packages and Playwright's Chromium before the action, and nothing else. Close-ups are written for a range that ends today, such as a release tagged in the same workflow.
 
+The scripts that worked are kept as examples for the next review's scripts; cache the storage folder so the next run has them:
+
 ```yaml
+      - uses: actions/cache@v4
+        with:
+          path: .sprint-review/generated-screenshots
+          key: sprint-review-close-ups-${{ github.run_id }}
+          restore-keys: sprint-review-close-ups-
       - run: npm ci && npx playwright install --with-deps chromium
         working-directory: web
       - uses: guuskeunen/sprint-review@v0

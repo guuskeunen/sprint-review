@@ -24,6 +24,8 @@ export interface ScriptRequest {
   /** The kit file, from the repository root, and the import path a script in the scripts folder uses for it. */
   kit: SourceFile & { importPath: string };
   files: SourceFile[];
+  /** Scripts that took a good close-up in earlier reviews, the closest to this theme first: how this app is opened and searched. */
+  examples?: { key: string; script: string }[];
   /** The earlier try, when this is the retry: its script, what the command printed, and the picture it took. */
   retry?: { script: string; output: string; picture: Buffer | null; why: string; page?: string | null };
 }
@@ -37,9 +39,10 @@ export const PAGE_CHARS = 12_000;
 
 /** One script, or null when the model wrote none that names the key. */
 export async function writeScript(model: ModelClient, config: Config, request: ScriptRequest): Promise<string | null> {
-  const { theme, key, kit, files, retry } = request;
+  const { theme, key, kit, files, retry, examples = [] } = request;
   const messages = [
     untrusted(kit.text, `the kit file ${kit.path}: what a script imports, with an example`, KIT_CHARS),
+    ...(examples.length ? [untrusted(examples.map((e) => `--- ${e.key}.spec.ts\n${e.script}`).join('\n\n'), 'scripts that took a good close-up in earlier reviews of this product: follow how they open screens and find elements, not what they photograph', KIT_CHARS)] : []),
     untrusted(files.map((f) => `--- ${f.path}\n${f.text}`).join('\n\n') || '(no frontend files changed)', "the theme's changed frontend files, as they are now"),
     untrusted(slideOf(theme), 'the slide the close-up goes on'),
     [

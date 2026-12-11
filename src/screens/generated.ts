@@ -49,6 +49,9 @@ export interface GenerateOptions {
 const FRONTEND = /\.(tsx?|jsx?|mjs|vue|svelte|astro|html)$/i;
 /** Tests, stories and declarations show no screen. */
 const NOT_SCREEN = /(\.(test|spec|stories)\.[a-z]+$|(^|\/)(e2e|__tests__|__mocks__)\/|\.d\.ts$)/i;
+/** Scripts kept as examples, the newest; and how many a new script gets. */
+const EXAMPLES = 20;
+const EXAMPLES_SHOWN = 2;
 const FILE_CHARS = 12_000;
 const SOURCE_CHARS = 48_000;
 const MAX_FILES = 12;
@@ -83,6 +86,8 @@ export async function generatedCloseUps(model: ModelClient, config: Config, g: G
   };
 
   // Each theme's state: its script, its picture, the picture the model turned down, and why it has no good picture yet.
+  const examplesDir = resolve(root, g.dir, 'scripts');
+  const known = readExamples(examplesDir);
   const tries = wanted.map((index, n) => ({ index, key: keys[n]!, theme: themes[index]!, files: sourceFiles(root, themes[index]!, byHash, [kitFile, scriptsDir]), script: null as string | null, why: '', picture: null as Buffer | null, rejected: null as Buffer | null, retried: false }));
 
   try {
@@ -90,7 +95,7 @@ export async function generatedCloseUps(model: ModelClient, config: Config, g: G
     await Promise.all(
       tries.map(async (t) => {
         try {
-          t.script = await writeScript(model, config, { theme: t.theme, key: t.key, kit, files: t.files });
+          t.script = await writeScript(model, config, { theme: t.theme, key: t.key, kit, files: t.files, examples: closestExamples(examplesDir, known, t.key, t.files.map((f) => f.path)) });
           if (!t.script) t.why = 'the model wrote no script that uses its screen key';
         } catch (e) {
           t.why = `the model wrote no script (${(e as Error).message.slice(0, 120)})`;
@@ -110,7 +115,7 @@ export async function generatedCloseUps(model: ModelClient, config: Config, g: G
         again.map(async (t) => {
           try {
             const page = errorContext(output, t.key, [root, ...dirsUp(resolve(root, g.output), root)]);
-            const fixed = await writeScript(model, config, { theme: t.theme, key: t.key, kit, files: t.files, retry: { script: t.script!, output: outputAbout(output, t.key), picture: t.rejected, why: t.why, page } });
+            const fixed = await writeScript(model, config, { theme: t.theme, key: t.key, kit, files: t.files, examples: closestExamples(examplesDir, known, t.key, t.files.map((f) => f.path)), retry: { script: t.script!, output: outputAbout(output, t.key), picture: t.rejected, why: t.why, page } });
             t.retried = true;
             if (fixed) t.script = fixed;
             else t.why = 'the model wrote no script that uses its screen key';
@@ -141,6 +146,8 @@ export async function generatedCloseUps(model: ModelClient, config: Config, g: G
     const instead = replacing.has(t.index) ? `, and the slide shows it instead of the whole page ${t.theme.screen}` : '';
     checks.push({ kind: 'corrected', text: title, reason: `A script written for this review took it${t.retried ? ' on the second try' : ''} (${t.key}-desktop.png)${instead}. The script was deleted afterwards.` });
   }
+  // A script whose picture made it onto a slide shows the next ones how to get around this app.
+  keepExamples(examplesDir, tries.filter((t) => t.picture && t.script).map((t) => ({ key: t.key, files: t.files.map((f) => f.path), script: t.script! })), options.day ?? localDay());
   return { pictures, checks };
 
   /** Runs the command once for the scripts of a round, and keeps each picture the model says fits its slide. */
@@ -173,6 +180,45 @@ export async function generatedCloseUps(model: ModelClient, config: Config, g: G
     }
     return ran.output;
   }
+}
+
+interface Example {
+  key: string;
+  /** The theme's files the script was written from: how close it is to a new theme. */
+  files: string[];
+  day: string;
+}
+
+/** The kept examples, oldest first. */
+function readExamples(dir: string): Example[] {
+  try {
+    const list = JSON.parse(readFileSync(join(dir, 'index.json'), 'utf8')) as unknown;
+    return Array.isArray(list) ? list.filter((e): e is Example => typeof e?.key === 'string' && /^[a-z0-9-]+$/.test(e.key) && Array.isArray(e.files) && typeof e.day === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The examples for a new script: the same screen key first, then the most files in common; the newest when none share any. */
+function closestExamples(dir: string, known: Example[], key: string, files: string[]): { key: string; script: string }[] {
+  const ranked = known
+    .map((e, i) => ({ e, i, score: (e.key === key ? 1000 : 0) + e.files.filter((f) => files.includes(f)).length }))
+    .sort((a, b) => b.score - a.score || b.i - a.i);
+  const close = ranked.filter((r) => r.score > 0).slice(0, EXAMPLES_SHOWN);
+  return (close.length ? close : ranked.slice(0, 1)).flatMap(({ e }) => {
+    const file = join(dir, `${e.key}.spec.ts`);
+    return existsSync(file) ? [{ key: e.key, script: readFileSync(file, 'utf8') }] : [];
+  });
+}
+
+/** Keeps the scripts that worked, replacing an older one of the same key, and only the newest EXAMPLES. */
+function keepExamples(dir: string, kept: { key: string; files: string[]; script: string }[], day: string): void {
+  if (!kept.length) return;
+  const list = [...readExamples(dir).filter((e) => !kept.some((k) => k.key === e.key)), ...kept.map(({ key, files }) => ({ key, files, day }))];
+  mkdirSync(dir, { recursive: true });
+  for (const k of kept) writeFileSync(join(dir, `${k.key}.spec.ts`), k.script);
+  for (const old of list.splice(0, Math.max(0, list.length - EXAMPLES))) rmSync(join(dir, `${old.key}.spec.ts`), { force: true });
+  writeFileSync(join(dir, 'index.json'), `${JSON.stringify(list, null, 2)}\n`);
 }
 
 /** The theme's changed frontend files as they are now, then the files they import by a relative path, within a budget. */
