@@ -2,6 +2,13 @@
 
 All notable changes are listed here, written per release from the commit messages ([Conventional Commits](https://www.conventionalcommits.org)). Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.10.2](https://github.com/guuskeunen/sprint-review/compare/sprint-review-v0.10.1...sprint-review-v0.10.2) (2026-12-11)
+
+
+### Docs
+
+* Product Hunt badge in the README and on the website ([#132](https://github.com/guuskeunen/sprint-review/issues/132)) ([273654e](https://github.com/guuskeunen/sprint-review/commit/273654ebb209a5e2dd8c11e9d5bb321305cf5a84))
+
 ## [0.10.1](https://github.com/guuskeunen/sprint-review/compare/sprint-review-v0.10.0...sprint-review-v0.10.1) (2026-12-11)
 
 
