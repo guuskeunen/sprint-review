@@ -2,6 +2,19 @@
 
 All notable changes are listed here, written per release from the commit messages ([Conventional Commits](https://www.conventionalcommits.org)). Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.9.0](https://github.com/guuskeunen/sprint-review/compare/sprint-review-v0.8.0...sprint-review-v0.9.0) (2026-12-11)
+
+
+### Added
+
+* **screens:** better generated close-ups: the feature in use, the page on a retry, more slots ([#124](https://github.com/guuskeunen/sprint-review/issues/124)) ([049b057](https://github.com/guuskeunen/sprint-review/commit/049b05799414c8fab44d5a0c5458cc6c4b2eae23))
+* **screens:** scripts that took a good close-up become examples for the next ones ([#125](https://github.com/guuskeunen/sprint-review/issues/125)) ([63041e5](https://github.com/guuskeunen/sprint-review/commit/63041e59f26033f1300255fcdcc8cbd4c5d8a195))
+
+
+### Fixed
+
+* **screens:** a close-up whose script failed says the script's own error ([#121](https://github.com/guuskeunen/sprint-review/issues/121)) ([7c2c003](https://github.com/guuskeunen/sprint-review/commit/7c2c0038e9b2b70f71b2b493c975e084d68e5568))
+
 ## [0.8.0](https://github.com/guuskeunen/sprint-review/compare/sprint-review-v0.7.0...sprint-review-v0.8.0) (2026-12-11)
 
 
