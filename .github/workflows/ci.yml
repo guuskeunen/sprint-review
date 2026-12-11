@@ -1,17 +1,27 @@
 name: CI
 
+# A change to the docs alone runs nothing: no test reads them. docs/demo is the exception, since
+# the packed tarball renders its review.json below.
 on:
   push:
     branches: [main]
+    paths: ['**', '!docs/**', 'docs/demo/**', '!**.md']
   pull_request:
+    paths: ['**', '!docs/**', 'docs/demo/**', '!**.md']
 
 permissions:
   contents: read
+
+# A newer push to the same pull request makes the run still going for the older one pointless.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
@@ -19,7 +29,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - run: npm install --no-audit --no-fund
+          cache: npm
+      - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
