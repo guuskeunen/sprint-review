@@ -218,7 +218,7 @@ screenshots:
 
 - [Getting started](https://github.com/guuskeunen/sprint-review/blob/main/docs/getting-started.md): from zero to your first deck in five minutes
 - [Configuration](https://github.com/guuskeunen/sprint-review/blob/main/docs/configuration.md): every option, with defaults
-- [Screenshots](https://github.com/guuskeunen/sprint-review/blob/main/docs/screenshots.md): before and after slides from your visual tests, a folder, or captured from URLs
+- [Screenshots](https://github.com/guuskeunen/sprint-review/blob/main/docs/screenshots.md): before and after slides from your visual tests, a folder, or captured from URLs, and close-ups of new features written at review time
 - [GitHub Action](https://github.com/guuskeunen/sprint-review/blob/main/docs/github-action.md): scheduled reviews, pull requests, GitHub Pages, Slack, GitLab
 - [Editing and presenting](https://github.com/guuskeunen/sprint-review/blob/main/docs/editing.md): the editor, presenting, PDF and PowerPoint
 - [Integrations](https://github.com/guuskeunen/sprint-review/blob/main/docs/integrations.md): MCP server, Claude Code skill, Slack, pull request context
@@ -240,6 +240,7 @@ screenshots:
 
 - [x] CLI, GitHub Action, deck, Markdown summary, check log
 - [x] Before and after screenshots from git, a folder, or captured from URLs
+- [x] Close-ups of new features: a Playwright script per theme, written and run at review time
 - [x] Slide labels in English, Dutch, German, French and Spanish, any language for the content
 - [x] Pull request descriptions as extra context
 - [x] Issues from GitHub, Linear and Jira as the why behind the work
@@ -1454,6 +1455,16 @@ With `screenshots.source: capture`, run `capture` before `generate` and keep the
           restore-keys: sprint-review-shots-
       - run: npm i -D playwright && npx playwright install --with-deps chromium
       - run: npx @guuskeunen/sprint-review capture
+      - uses: guuskeunen/sprint-review@v0
+        with:
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+```
+
+With [`screenshots.generate`](screenshots.md#option-5-close-ups-written-at-review-time-generate), the review writes and runs its close-up scripts itself: install your app's packages and Playwright's Chromium before the action, and nothing else. Close-ups are written for a range that ends today, such as a release tagged in the same workflow.
+
+```yaml
+      - run: npm ci && npx playwright install --with-deps chromium
+        working-directory: web
       - uses: guuskeunen/sprint-review@v0
         with:
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -3011,8 +3022,9 @@ The result is one HTML file with everything inline: styles, script, icons, pictu
 - The reader gets: the slide text.
 - The rewrite gets: the slide text and the flagged lines with the reader's reasons.
 - When you set up screenshots (unless `screenshots.check: false`): each screenshot, scaled down, to say what it shows; each changed screen's before and after picture, to say what changed; and each picked screenshot with its slide's text, to say whether it fits. Answers are kept in `picture-memory.json`, so a picture is sent once per model and language.
+- Only with `screenshots.generate`, for a theme without a picture: the kit file, the theme's slide text and its changed frontend files, to write a close-up script; a retry also gets that script, the command's output and the picture it took.
 
-Never source code, never diffs, never usage numbers. Screenshots only for the picture check, which `screenshots.check: false` turns off.
+Never diffs, never usage numbers, and never source code unless you turn on `screenshots.generate`. Screenshots only for the picture check, which `screenshots.check: false` turns off.
 
 ---
 

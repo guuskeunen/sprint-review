@@ -205,7 +205,7 @@ screenshots:
 
 - [Getting started](https://github.com/guuskeunen/sprint-review/blob/main/docs/getting-started.md): from zero to your first deck in five minutes
 - [Configuration](https://github.com/guuskeunen/sprint-review/blob/main/docs/configuration.md): every option, with defaults
-- [Screenshots](https://github.com/guuskeunen/sprint-review/blob/main/docs/screenshots.md): before and after slides from your visual tests, a folder, or captured from URLs
+- [Screenshots](https://github.com/guuskeunen/sprint-review/blob/main/docs/screenshots.md): before and after slides from your visual tests, a folder, or captured from URLs, and close-ups of new features written at review time
 - [GitHub Action](https://github.com/guuskeunen/sprint-review/blob/main/docs/github-action.md): scheduled reviews, pull requests, GitHub Pages, Slack, GitLab
 - [Editing and presenting](https://github.com/guuskeunen/sprint-review/blob/main/docs/editing.md): the editor, presenting, PDF and PowerPoint
 - [Integrations](https://github.com/guuskeunen/sprint-review/blob/main/docs/integrations.md): MCP server, Claude Code skill, Slack, pull request context
@@ -227,6 +227,7 @@ screenshots:
 
 - [x] CLI, GitHub Action, deck, Markdown summary, check log
 - [x] Before and after screenshots from git, a folder, or captured from URLs
+- [x] Close-ups of new features: a Playwright script per theme, written and run at review time
 - [x] Slide labels in English, Dutch, German, French and Spanish, any language for the content
 - [x] Pull request descriptions as extra context
 - [x] Issues from GitHub, Linear and Jira as the why behind the work

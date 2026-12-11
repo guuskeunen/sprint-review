@@ -123,5 +123,6 @@ The result is one HTML file with everything inline: styles, script, icons, pictu
 - The reader gets: the slide text.
 - The rewrite gets: the slide text and the flagged lines with the reader's reasons.
 - When you set up screenshots (unless `screenshots.check: false`): each screenshot, scaled down, to say what it shows; each changed screen's before and after picture, to say what changed; and each picked screenshot with its slide's text, to say whether it fits. Answers are kept in `picture-memory.json`, so a picture is sent once per model and language.
+- Only with `screenshots.generate`, for a theme without a picture: the kit file, the theme's slide text and its changed frontend files, to write a close-up script; a retry also gets that script, the command's output and the picture it took.
 
-Never source code, never diffs, never usage numbers. Screenshots only for the picture check, which `screenshots.check: false` turns off.
+Never diffs, never usage numbers, and never source code unless you turn on `screenshots.generate`. Screenshots only for the picture check, which `screenshots.check: false` turns off.

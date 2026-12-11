@@ -258,3 +258,13 @@ With `screenshots.source: capture`, run `capture` before `generate` and keep the
         with:
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
 ```
+
+With [`screenshots.generate`](screenshots.md#option-5-close-ups-written-at-review-time-generate), the review writes and runs its close-up scripts itself: install your app's packages and Playwright's Chromium before the action, and nothing else. Close-ups are written for a range that ends today, such as a release tagged in the same workflow.
+
+```yaml
+      - run: npm ci && npx playwright install --with-deps chromium
+        working-directory: web
+      - uses: guuskeunen/sprint-review@v0
+        with:
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+```
