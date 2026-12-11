@@ -97,6 +97,7 @@ test('a theme without a picture gets a close-up from a script written from the k
   assert.match(sent, /screen key "margin-calculator"/);
   assert.match(asked.system, /state the slide describes/, 'the feature in use, not at rest');
   assert.match(asked.system, /whole section/, 'the section that holds the whole change, not the smallest card');
+  assert.match(asked.system, /test\.setTimeout\(30_000\).*page\.setDefaultTimeout\(5_000\)/, 'a wrong guess fails in seconds, not at the test timeout');
   assert.deepEqual(rounds, [['margin-calculator.spec.ts']], 'one run for all scripts');
 
   const picture = got.pictures.get(0)!;

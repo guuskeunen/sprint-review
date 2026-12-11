@@ -78,7 +78,8 @@ function scriptSystem(c: Config): string {
     'Show the feature in use: bring it into the state the slide describes (open the panel or dialog, fill in the fields, choose an option, so results and verdicts show) before the picture.',
     'Photograph the whole section that holds the change, such as the board with its open panel or the form with its result beside it: not the smallest card or button, and not the whole page.',
     'When the feature calls an API the kit does not answer, answer it in the script with page.route and made-up data. Never use real names, email addresses or customer data.',
-    'One test, no retries and no waits on time alone. Write only the script.',
+    'One test, no retries and no waits on time alone. Start the test with test.setTimeout(30_000) and page.setDefaultTimeout(5_000), so an element that is not there fails in seconds: the error then says which one, and the retry can fix it.',
+    'Write only the script.',
     UNTRUSTED_RULE,
   ].join('\n');
 }
