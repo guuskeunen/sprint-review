@@ -149,6 +149,8 @@ interface FakeOptions {
   thin?: number;
   /** The close-up scripts' answers in turn; past the list, a script that closes up its screen key. */
   scripts?: (string | null)[];
+  /** The page each close-up starts on, by screen key, before any script is written; none by default. */
+  pages?: Record<string, string>;
 }
 
 /** A model that answers like a good writer, using the real hashes from the commit log it is sent. */
@@ -165,6 +167,7 @@ export class FakeModel implements ModelClient {
    * changeArea: the changed screen whose change the model finds in that box on its after picture.
    * thin: how many of the writer's first answers are thin: one theme, nothing else shipped, nothing under the hood.
    * scripts: the close-up scripts it writes in turn (null: none); past the list, one that closes up its screen key.
+   * pages: the page it names for each close-up's screen key, before the scripts are written.
    */
   constructor(options: FakeOptions = {}) {
     this.options = options;
@@ -190,6 +193,9 @@ export class FakeModel implements ModelClient {
       const misfit = this.options.misfit !== undefined && (request.messages[0] ?? '').includes(`Theme: ${this.options.misfit}`);
       const area = this.options.area && (request.messages[0] ?? '').includes(`Theme: ${this.options.area.theme}`) ? this.options.area.box : { x: 0, y: 0, w: 1, h: 1 };
       return { model: 'fake', usage, toolInput: { fits: !misfit, why: misfit ? 'It shows a list of repairs, not the colors.' : '', area } };
+    }
+    if (request.tool.name === 'close_up_pages') {
+      return { model: 'fake', usage, toolInput: { pages: Object.entries(this.options.pages ?? {}).map(([key, path]) => ({ key, path })) } };
     }
     if (request.tool.name === 'close_up_script') {
       const key = /screen key "([^"]+)"/.exec(request.messages.join('\n'))?.[1] ?? '?';

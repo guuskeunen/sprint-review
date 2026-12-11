@@ -253,7 +253,7 @@ async function dryRun(config: Config, asked: Range): Promise<number> {
   if (g?.onReview) {
     // One call per theme still without a picture, at most the slides that can show one, and one retry each.
     const n = g.replace ? config.limits.themes : Math.min(config.limits.themes, config.limits.themeScreens);
-    out(`${bold('Close-ups')} up to ${n} script${n === 1 ? '' : 's'} written and up to ${n} rewritten, ${n * 2} calls at most, then ${g.command} ${dim('(screenshots.generate, for a sprint that ends today)')}`);
+    out(`${bold('Close-ups')} one call naming their pages, up to ${n} script${n === 1 ? '' : 's'} written and up to ${n} rewritten, ${n * 2 + 1} calls at most, with ${g.command} run up to three times ${dim('(screenshots.generate, for a sprint that ends today)')}`);
   }
   const past = pastCosts(config);
   if (past.length) out(`${bold('Last runs')} ${past.map((usd) => dollars(usd)).join(', ')} ${dim(`(${shown(resolve(config.root, config.output.dir, 'costs.csv'))})`)}`);

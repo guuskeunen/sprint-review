@@ -22,12 +22,26 @@ export interface ScriptRequest {
   /** The screen key the script passes to the kit's close-up helper: the picture's file name. */
   key: string;
   /** The kit file, from the repository root, and the import path a script in the scripts folder uses for it. */
-  kit: SourceFile & { importPath: string };
+  kit: Kit;
   files: SourceFile[];
+  /** The page the close-up starts on, as a probe found it before any script was written. */
+  page?: PageSeen | null;
   /** Scripts that took a good close-up in earlier reviews, the closest to this theme first: how this app is opened and searched. */
   examples?: { key: string; script: string }[];
   /** The earlier try, when this is the retry: its script, what the command printed, and the picture it took. */
   retry?: { script: string; output: string; picture: Buffer | null; why: string; page?: string | null };
+}
+
+/** The kit, and the files it imports: its fixtures and screens, the names a script can rely on. */
+export interface Kit extends SourceFile {
+  importPath: string;
+  files?: SourceFile[];
+}
+
+/** A page of the app, and its accessibility snapshot: the roles, names and labels on it. */
+export interface PageSeen {
+  path: string;
+  snapshot: string;
 }
 
 /** The kit is read whole up to this; a kit longer than this is a library, not an example. */
@@ -36,15 +50,20 @@ export const KIT_CHARS = 20_000;
 export const OUTPUT_CHARS = 4_000;
 /** What the page held when the script failed (Playwright's error context): enough for its buttons and labels. */
 export const PAGE_CHARS = 12_000;
+/** The kit's own files together: the fixtures can be long, and every script reads them. */
+export const KIT_FILES_CHARS = 40_000;
 
 /** One script, or null when the model wrote none that names the key. */
 export async function writeScript(model: ModelClient, config: Config, request: ScriptRequest): Promise<string | null> {
-  const { theme, key, kit, files, retry, examples = [] } = request;
+  const { theme, key, kit, files, retry, page, examples = [] } = request;
+  // The kit and its files come first and are the same for every script, so the provider can cache them.
+  const kitMessages = kitText(kit);
   const messages = [
-    untrusted(kit.text, `the kit file ${kit.path}: what a script imports, with an example`, KIT_CHARS),
+    ...kitMessages,
     ...(examples.length ? [untrusted(examples.map((e) => `--- ${e.key}.spec.ts\n${e.script}`).join('\n\n'), 'scripts that took a good close-up in earlier reviews of this product: follow how they open screens and find elements, not what they photograph', KIT_CHARS)] : []),
     untrusted(files.map((f) => `--- ${f.path}\n${f.text}`).join('\n\n') || '(no frontend files changed)', "the theme's changed frontend files, as they are now"),
     untrusted(slideOf(theme), 'the slide the close-up goes on'),
+    ...(page ? [untrusted(page.snapshot, `the page at ${page.path} as it opens, before the script does anything: its accessibility snapshot, with the real roles, names and labels to find elements by`, PAGE_CHARS)] : []),
     [
       `Write the script for this slide. Import from "${kit.importPath}" exactly, the way the kit's example does.`,
       `Call the kit's close-up helper once, with the screen key "${key}" and the element that shows the change.`,
@@ -63,11 +82,74 @@ export async function writeScript(model: ModelClient, config: Config, request: S
     tool: SCRIPT_TOOL,
     maxTokens: config.model.maxTokens,
     messages,
+    cacheMessages: kitMessages.length,
     ...(retry?.picture ? { images: [await forModel(retry.picture)] } : {}),
   });
   const script = typeof answer.toolInput?.script === 'string' ? unfenced(answer.toolInput.script) : '';
   return script.includes(key) ? script : null;
 }
+
+function kitText(kit: Kit): string[] {
+  const files = kit.files ?? [];
+  return [
+    untrusted(kit.text, `the kit file ${kit.path}: what a script imports, with an example`, KIT_CHARS),
+    ...(files.length ? [untrusted(files.map((f) => `--- ${f.path}\n${f.text}`).join('\n\n'), 'the files the kit imports: its fixtures, screens and test setup, the records and names a script can rely on', KIT_FILES_CHARS)] : []),
+  ];
+}
+
+/**
+ * The page each close-up starts on, in one call before any script is written: a path in the app,
+ * such as /rates or /candidates/101, that a probe opens to see what is on it. Not every theme gets
+ * one; a path that is not in the app (another site, a protocol) is left out.
+ */
+export async function pagesFor(model: ModelClient, config: Config, kit: Kit, wanted: { key: string; theme: WrittenTheme; files: string[] }[]): Promise<Map<string, string>> {
+  const answer = await model.ask({
+    system: [
+      `You know the test setup of ${config.product.name} from its kit. For each sprint review slide, name the page of the app where its feature shows: the path a test opens with page.goto, such as /rates or /candidates/101, on the kit's made-up data.`,
+      'Use the routes and record ids the kit and its files give. Leave out a slide whose page you cannot tell.',
+      UNTRUSTED_RULE,
+    ].join('\n'),
+    tool: PAGES_TOOL,
+    maxTokens: 2000,
+    messages: [
+      ...kitText(kit),
+      untrusted(wanted.map((w) => `Screen key: ${w.key}\n${slideOf(w.theme)}\nChanged files: ${w.files.join(', ') || '(none)'}`).join('\n\n'), 'the slides, each with its screen key'),
+      'Name the page of each slide, by its screen key.',
+    ],
+  });
+  const keys = new Set(wanted.map((w) => w.key));
+  const out = new Map<string, string>();
+  const pages = Array.isArray(answer.toolInput?.pages) ? (answer.toolInput.pages as unknown[]) : [];
+  for (const p of pages) {
+    const { key, path } = (p ?? {}) as { key?: unknown; path?: unknown };
+    if (typeof key === 'string' && keys.has(key) && typeof path === 'string' && APP_PATH.test(path)) out.set(key, path);
+  }
+  return out;
+}
+
+/** A path in the app: starts with one slash, no spaces, quotes or backslashes. */
+const APP_PATH = /^\/(?!\/)[^\s"'`\\]{0,200}$/;
+
+const PAGES_TOOL = {
+  name: 'close_up_pages',
+  description: 'The page of the app each close-up starts on.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      pages: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: { key: { type: 'string', description: 'The screen key of the slide.' }, path: { type: 'string', description: 'The path in the app, starting with /.' } },
+          required: ['key', 'path'],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ['pages'],
+    additionalProperties: false,
+  },
+};
 
 function scriptSystem(c: Config): string {
   const what = c.product.description ? `${c.product.name}: ${c.product.description}` : c.product.name;

@@ -1,10 +1,11 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import type { Config } from '../config.ts';
 import type { Check, Commit, WrittenTheme } from '../types.ts';
 import type { ModelClient } from '../ai/model.ts';
 import { checkPicks, type Looking } from '../ai/pictures.ts';
-import { writeScript, type SourceFile } from '../ai/scripts.ts';
+import { KIT_FILES_CHARS, pagesFor, writeScript, type Kit, type PageSeen, type SourceFile } from '../ai/scripts.ts';
 import { localDay } from '../git/history.ts';
 import { runCommand, type CommandResult } from './local.ts';
 import { parseFile } from './screenshots.ts';
@@ -15,6 +16,8 @@ import type { GeneratedShots } from './settings.ts';
  * model writes a script per theme, the project's command runs them all at once, the model checks
  * each picture against its slide, and a script that gave no good picture is written once more.
  * Kept pictures go into the day's folder of the storage; the scripts are deleted afterwards.
+ * Before the scripts, the model names the page each close-up starts on, and a probe opens it, so the
+ * first try already knows the page's real buttons and labels.
  */
 
 export interface GeneratedPicture {
@@ -70,7 +73,7 @@ export async function generatedCloseUps(model: ModelClient, config: Config, g: G
   const kitFile = resolve(root, g.kit);
   if (!existsSync(kitFile)) return { pictures, checks: [{ kind: 'warning', text: 'Close-ups not written', reason: `screenshots.generate.kit (${g.kit}) does not exist: no script was written. See docs/screenshots.md.` }] };
   const scriptsDir = resolve(root, g.scripts);
-  const kit = { path: g.kit, text: readFileSync(kitFile, 'utf8'), importPath: importPath(scriptsDir, kitFile) };
+  const kit: Kit = { path: g.kit, text: readFileSync(kitFile, 'utf8'), importPath: importPath(scriptsDir, kitFile), files: kitFiles(root, kitFile, scriptsDir) };
   const byHash = new Map(commits.map((c) => [c.hash, c]));
   const keys = keysFor(wanted.map((i) => themes[i]!.title));
   const written = new Set<string>();
@@ -88,20 +91,22 @@ export async function generatedCloseUps(model: ModelClient, config: Config, g: G
   // Each theme's state: its script, its picture, the picture the model turned down, and why it has no good picture yet.
   const examplesDir = resolve(root, g.dir, 'scripts');
   const known = readExamples(examplesDir);
-  const tries = wanted.map((index, n) => ({ index, key: keys[n]!, theme: themes[index]!, files: sourceFiles(root, themes[index]!, byHash, [kitFile, scriptsDir]), script: null as string | null, why: '', picture: null as Buffer | null, rejected: null as Buffer | null, retried: false }));
+  const tries = wanted.map((index, n) => ({ index, key: keys[n]!, theme: themes[index]!, files: sourceFiles(root, themes[index]!, byHash, [kitFile, scriptsDir]), script: null as string | null, page: null as PageSeen | null, why: '', picture: null as Buffer | null, rejected: null as Buffer | null, retried: false }));
 
   try {
+    await probePages();
     step(`Writing ${tries.length} close-up script${tries.length === 1 ? '' : 's'}`);
-    await Promise.all(
-      tries.map(async (t) => {
-        try {
-          t.script = await writeScript(model, config, { theme: t.theme, key: t.key, kit, files: t.files, examples: closestExamples(examplesDir, known, t.key, t.files.map((f) => f.path)) });
-          if (!t.script) t.why = 'the model wrote no script that uses its screen key';
-        } catch (e) {
-          t.why = `the model wrote no script (${(e as Error).message.slice(0, 120)})`;
-        }
-      }),
-    );
+    const writeFirst = async (t: (typeof tries)[number]) => {
+      try {
+        t.script = await writeScript(model, config, { theme: t.theme, key: t.key, kit, files: t.files, page: t.page, examples: closestExamples(examplesDir, known, t.key, t.files.map((f) => f.path)) });
+        if (!t.script) t.why = 'the model wrote no script that uses its screen key';
+      } catch (e) {
+        t.why = `the model wrote no script (${(e as Error).message.slice(0, 120)})`;
+      }
+    };
+    // The first alone, so the others read the kit from the provider's cache.
+    await writeFirst(tries[0]!);
+    await Promise.all(tries.slice(1).map(writeFirst));
     let round = tries.filter((t) => t.script);
     for (const t of round) write(t.key, t.script!);
     let output = round.length ? await take(round) : '';
@@ -114,7 +119,7 @@ export async function generatedCloseUps(model: ModelClient, config: Config, g: G
       await Promise.all(
         again.map(async (t) => {
           try {
-            const page = errorContext(output, t.key, [root, ...dirsUp(resolve(root, g.output), root)]);
+            const page = errorContext(output, t.key, [root, ...dirsUp(resolve(root, g.output), root)]) ?? (t.page ? `The page at ${t.page.path} as it opened, before the script did anything:\n${t.page.snapshot}` : null);
             const fixed = await writeScript(model, config, { theme: t.theme, key: t.key, kit, files: t.files, examples: closestExamples(examplesDir, known, t.key, t.files.map((f) => f.path)), retry: { script: t.script!, output: outputAbout(output, t.key), picture: t.rejected, why: t.why, page } });
             t.retried = true;
             if (fixed) t.script = fixed;
@@ -150,6 +155,35 @@ export async function generatedCloseUps(model: ModelClient, config: Config, g: G
   keepExamples(examplesDir, tries.filter((t) => t.picture && t.script).map((t) => ({ key: t.key, files: t.files.map((f) => f.path), script: t.script! })), options.day ?? localDay());
   return { pictures, checks };
 
+  /**
+   * The page of each close-up, before any script: the model names its path, a probe per page opens it
+   * and saves its accessibility snapshot. A page that could not be named or opened is left out.
+   */
+  async function probePages(): Promise<void> {
+    let paths: Map<string, string>;
+    try {
+      paths = await pagesFor(model, config, kit, tries.map((t) => ({ key: t.key, theme: t.theme, files: t.files.map((f) => f.path) })));
+    } catch {
+      return;
+    }
+    const probed = tries.filter((t) => paths.has(t.key));
+    if (!probed.length) return;
+    const seen = mkdtempSync(join(tmpdir(), 'sprint-review-pages-'));
+    try {
+      for (const t of probed) write(`probe-${t.key}`, probeScript(kit.importPath, `probe-${t.key}`, paths.get(t.key)!, join(seen, `${t.key}.yml`)));
+      step(`Opening ${probed.length} page${probed.length === 1 ? '' : 's'} for the close-ups`);
+      await run(g.command, root);
+      for (const t of probed) {
+        const file = join(seen, `${t.key}.yml`);
+        const snapshot = existsSync(file) ? readFileSync(file, 'utf8').trim() : '';
+        if (snapshot) t.page = { path: paths.get(t.key)!, snapshot };
+      }
+    } finally {
+      removeScripts();
+      rmSync(seen, { recursive: true, force: true });
+    }
+  }
+
   /** Runs the command once for the scripts of a round, and keeps each picture the model says fits its slide. */
   async function take(round: (typeof tries)[number][]): Promise<string> {
     step(`Running ${g.command}`);
@@ -180,6 +214,41 @@ export async function generatedCloseUps(model: ModelClient, config: Config, g: G
     }
     return ran.output;
   }
+}
+
+/**
+ * A probe: opens one page with the kit's test, waits until it is quiet, and writes its accessibility
+ * snapshot. It photographs nothing. The path and the file are JSON strings, never code.
+ */
+function probeScript(kitImport: string, name: string, path: string, file: string): string {
+  return [
+    "import { writeFileSync } from 'node:fs'",
+    `import { test } from ${JSON.stringify(kitImport)}`,
+    '',
+    `const SNAPSHOT = ${JSON.stringify(file)}`,
+    '',
+    `test(${JSON.stringify(name)}, async ({ page }) => {`,
+    '  test.setTimeout(30_000)',
+    `  await page.goto(${JSON.stringify(path)})`,
+    "  await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => {})",
+    "  writeFileSync(SNAPSHOT, await page.locator('body').ariaSnapshot())",
+    '})',
+    '',
+  ].join('\n');
+}
+
+/** The files the kit imports by a relative path: its fixtures, screens and test setup, within a budget. */
+function kitFiles(root: string, kitFile: string, scriptsDir: string): SourceFile[] {
+  const out: SourceFile[] = [];
+  let budget = KIT_FILES_CHARS;
+  for (const abs of [...new Set(relativeImports(kitFile))]) {
+    if (budget <= 0) break;
+    if (abs === kitFile || abs.startsWith(scriptsDir + sep)) continue;
+    const text = readFileSync(abs, 'utf8').slice(0, budget);
+    budget -= text.length;
+    out.push({ path: relative(root, abs).split(sep).join('/'), text });
+  }
+  return out;
 }
 
 interface Example {

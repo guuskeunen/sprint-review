@@ -42,7 +42,7 @@ or newer) and continue once they have it.
    as the first, so ask first. Edits made to the old `review.json` must be made again.
    When this keeps coming back every sprint, suggest `screenshots.generate` instead: a kit file
    with the test setup and one example close-up, and the tool writes a script per theme at review
-   time (see docs/screenshots.md, "Option 5"). It sends the kit and the changed frontend files to
+   time (see docs/screenshots.md, "Option 5"). It sends the kit, the files it imports and the changed frontend files to
    the model, so ask first.
 6. If the user wants changes, edit `review.json` (keep its shape) and run
    `sprint-review render <folder>/review.json`, or start the editor with

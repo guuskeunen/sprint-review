@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,6 +39,7 @@ function product(): { root: string; theme: WrittenTheme; commits: Commit[] } {
   const root = mkdtempSync(join(tmpdir(), 'sprint-review-generated-'));
   const file = (path: string, text: string) => (mkdirSync(dirname(join(root, path)), { recursive: true }), writeFileSync(join(root, path), text));
   file('web/e2e/kit.ts', "export { test, expect } from './fixtures';\nexport async function closeUp(page, name, element) {}\n");
+  file('web/e2e/fixtures.ts', "export const TALENT_POOLS = [{ id: 7, name: 'Planners Utrecht' }];\n");
   file('web/src/MarginPanel.tsx', "import type { Rate } from './api-types';\nexport function MarginPanel() { return 'Margin calculator'; }\n");
   file('web/src/api-types.ts', 'export interface Rate { hourly: number }\n');
   file('web/src/MarginPanel.test.tsx', 'test the panel\n');
@@ -51,8 +52,17 @@ function product(): { root: string; theme: WrittenTheme; commits: Commit[] } {
 function fakeRun(root: string, skip: string[][] = []) {
   const rounds: string[][] = [];
   const run = async () => {
-    const scripts = readdirSync(join(root, GENERATE.scripts)).sort();
-    rounds.push(scripts);
+    const all = readdirSync(join(root, GENERATE.scripts)).sort();
+    rounds.push(all);
+    // A probe opens its page and writes what is on it where the probe says.
+    for (const s of all.filter((f) => f.startsWith('probe-'))) {
+      const text = readFileSync(join(root, GENERATE.scripts, s), 'utf8');
+      const to = JSON.parse(/const SNAPSHOT = ("[^"]+")/.exec(text)![1]!) as string;
+      const path = JSON.parse(/page\.goto\(("[^"]+")\)/.exec(text)![1]!) as string;
+      writeFileSync(to, `- main:\n  - heading "The page at ${path}"\n  - button "Beschikbaar"\n`);
+    }
+    const scripts = all.filter((f) => !f.startsWith('probe-'));
+    if (scripts.length < all.length && !scripts.length) return { ok: true as const, output: 'probes passed' };
     const skipped = skip[rounds.length - 1] ?? [];
     mkdirSync(join(root, GENERATE.output), { recursive: true });
     for (const s of scripts) {
@@ -286,4 +296,51 @@ test('a dropped close-up keeps no example, and the examples stay at the newest t
   await generatedCloseUps(new FakeModel(), config, generateOf(config)!, titles, commits, { max: 22, run: fakeRun(root).run, day: '2026-12-12' });
   const kept = readdirSync(join(root, '.sprint-review/generated-screenshots/scripts')).filter((f) => f.endsWith('.spec.ts'));
   assert.equal(kept.length, 20);
+});
+
+test("the kit's own files go with it: the fixtures a script can open, so it uses names that exist", async () => {
+  const { root, theme, commits } = product();
+  const config = normalize({ screenshots: { generate: GENERATE } }, root);
+  const model = new FakeModel();
+  await generatedCloseUps(model, config, generateOf(config)!, [theme], commits, { max: 4, run: fakeRun(root).run, day: '2026-12-11' });
+  const asked = model.requests.find((r) => r.tool.name === 'close_up_script')!;
+  assert.match(asked.messages.join('\n'), /web\/e2e\/fixtures\.ts[\s\S]*Planners Utrecht/, 'the fixtures the kit exports');
+  assert.equal(asked.cacheMessages, 2, 'the kit and its files are the same for every script: cached');
+});
+
+test('each close-up starts from its page: the model names it, a probe opens it, and the first try gets what is on it', async () => {
+  const { root, theme, commits } = product();
+  const config = normalize({ screenshots: { generate: GENERATE } }, root);
+  const other = { ...theme, title: 'Rate list', effect: 'Rates are listed.' };
+  const model = new FakeModel({ pages: { 'margin-calculator': '/tarieven', 'rate-list': 'https://evil.example/x' } });
+  const { run, rounds } = fakeRun(root);
+  const got = await generatedCloseUps(model, config, generateOf(config)!, [theme, other], commits, { max: 4, run, day: '2026-12-11' });
+
+  const pages = model.requests.find((r) => r.tool.name === 'close_up_pages')!;
+  assert.match(pages.messages.join('\n'), /margin-calculator[\s\S]*rate-list/, 'one call names the page of every close-up');
+  assert.deepEqual(rounds[0], ['probe-margin-calculator.spec.ts'], 'a probe per page that is a path in the app, not another site');
+  const probe = model.requests.filter((r) => r.tool.name === 'close_up_script');
+  const first = probe.find((r) => r.messages.join('\n').includes('screen key "margin-calculator"'))!;
+  assert.match(first.messages.join('\n'), /heading "The page at \/tarieven"/, 'the first try sees the page');
+  assert.doesNotMatch(probe.find((r) => r.messages.join('\n').includes('screen key "rate-list"'))!.messages.join('\n'), /The page at/);
+  assert.deepEqual(rounds[1], ['margin-calculator.spec.ts', 'rate-list.spec.ts'], 'then the scripts, without the probes');
+  assert.equal(got.pictures.size, 2);
+  assert.deepEqual(readdirSync(join(root, GENERATE.scripts)), [], 'the probes are thrown away too');
+});
+
+test('a close-up whose script failed without a page snapshot is retried with the page its probe saw', async () => {
+  const { root, theme, commits } = product();
+  const config = normalize({ screenshots: { generate: GENERATE } }, root);
+  const model = new FakeModel({ pages: { 'margin-calculator': '/tarieven' } });
+  // The script runs but takes no picture: no failure, so no error context.
+  const { run } = fakeRun(root);
+  const quiet = async () => {
+    const r = await run();
+    rmSync(join(root, GENERATE.output, 'margin-calculator-desktop.png'), { force: true });
+    return r;
+  };
+  let n = 0;
+  await generatedCloseUps(model, config, generateOf(config)!, [theme], commits, { max: 4, run: () => (n++ === 1 ? quiet() : run()), day: '2026-12-11' });
+  const retry = model.requests.filter((r) => r.tool.name === 'close_up_script')[1]!;
+  assert.match(retry.messages.join('\n'), /heading "The page at \/tarieven"/);
 });

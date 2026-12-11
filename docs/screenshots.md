@@ -172,11 +172,12 @@ screenshots:
 
 When a review of a sprint that ends today is made, after the themes are chosen and their pictures checked:
 
-1. **A script per theme without a picture.** The model reads the kit and the theme's changed frontend files (components, views, routes, and the files they import, such as the API types; tests and stories are left out) and writes one Playwright script, `<key>.spec.ts` in `scripts`, that opens the feature and calls the kit's close-up helper with the screen key it was given: the theme's title in lowercase with dashes, `margin-calculator`. The script brings the feature into the state the slide describes (a panel open, fields filled in, the result showing) and photographs the whole section that holds the change, not the smallest card. With `generate` on, `limits.themeScreens` defaults to `limits.themes`, so every theme slide can get a picture; a limit you set wins.
-2. **One run for all of them.** `command` runs once. A script may answer an API call the kit doesn't with `page.route` and made-up data.
-3. **A check of each picture** against the slide's text, as for any picture (with `check` on). A script that failed, took no picture, or took one that doesn't show the change, is written once more with its own error, the picture, and the page as it was when the script failed (Playwright's accessibility snapshot, `error-context.md`, with the real buttons and labels), and the command runs again for those. A theme that still has no good picture keeps its icon.
-4. **Named and described from the theme:** the theme's title is the picture's name and its slide title the alt text, so the config needs no `names` or `descriptions` for these.
-5. **Kept, then cleaned up.** The pictures go into a folder per day in `storage`, like `local`'s, so the next sprint has them as "before". The scripts are deleted. Nothing is committed and nothing runs in your CI.
+1. **The page of each close-up, opened first.** In one call, the model names the page each close-up starts on, a path in your app such as `/rates`. sprint-review writes a small probe per page that opens it with the kit's `test` and saves its accessibility snapshot (the real buttons, headings and labels), runs `command` once for all of them, and deletes the probes. The kit has to export `test`, and Playwright 1.49 or later. A page the model can't name, or a probe that fails, just leaves that script without its page.
+2. **A script per theme without a picture.** The model reads the kit, the files the kit imports by a relative path (its fixtures, screens and test setup, up to 40,000 characters, so it uses records and names that exist), the page the probe saw, and the theme's changed frontend files (components, views, routes, and the files they import, such as the API types; tests and stories are left out) and writes one Playwright script, `<key>.spec.ts` in `scripts`, that opens the feature and calls the kit's close-up helper with the screen key it was given: the theme's title in lowercase with dashes, `margin-calculator`. The script brings the feature into the state the slide describes (a panel open, fields filled in, the result showing) and photographs the whole section that holds the change, not the smallest card. With `generate` on, `limits.themeScreens` defaults to `limits.themes`, so every theme slide can get a picture; a limit you set wins.
+3. **One run for all of them.** `command` runs once. A script may answer an API call the kit doesn't with `page.route` and made-up data.
+4. **A check of each picture** against the slide's text, as for any picture (with `check` on). A script that failed, took no picture, or took one that doesn't show the change, is written once more with its own error, the picture, and the page as it was when the script failed (Playwright's accessibility snapshot, `error-context.md`, with the real buttons and labels; the probe's page when there is none), and the command runs again for those. A theme that still has no good picture keeps its icon.
+5. **Named and described from the theme:** the theme's title is the picture's name and its slide title the alt text, so the config needs no `names` or `descriptions` for these.
+6. **Kept, then cleaned up.** The pictures go into a folder per day in `storage`, like `local`'s, so the next sprint has them as "before". The scripts are deleted. Nothing is committed and nothing runs in your CI.
 
 **It gets better with every review.** A script whose picture made it onto a slide is kept in `storage`, under `scripts/`, with the files it was written from. A new script gets the two kept scripts closest to its theme (the same feature first, then the most changed files in common) as examples of how to open your app and find things in it. These are the tool's own notes, never committed and never run again: at most the newest 20 are kept. Delete the folder to start over. In CI, cache `storage` between runs to keep them ([how](github-action.md#screenshots-taken-in-ci)).
 
@@ -184,14 +185,14 @@ When a review of a sprint that ends today is made, after the themes are chosen a
 
 `checks.md` lists each close-up, kept or dropped with the reason (for a failed script, its own error). A sprint that ended before today gets none, since the scripts open the code as it is now; `onReview: false` turns it off. `sprint-review capture` doesn't take them: they need the review's themes. In a GitHub workflow, install Playwright's Chromium before the action.
 
-**What it costs:** one call per theme to write its script, one more per retry, and the picture check that runs anyway. `--dry-run` counts them.
+**What it costs:** one call that names the pages, one call per theme to write its script, one more per retry, and the picture check that runs anyway. `--dry-run` counts them.
 
 ### A good kit file
 
 The kit is what the model knows about your test setup, so it decides how good the scripts are. Keep it to one file of a few hundred lines that exports:
 
 - **`test` and `expect`** with the app started and its API mocked on made-up data, so a script needs no login and no customer data shows.
-- **The fixtures**: the records the mocked API returns, so a script can open a known customer or order.
+- **The fixtures**: the records the mocked API returns, so a script can open a known customer or order. Files the kit imports by a relative path are sent with it, so the fixtures can live in their own file.
 - **The screens**: the routes of the app, with a line on what each one shows.
 - **A close-up helper**, `closeUp(page, name, element)`, that hides floating widgets, photographs the element at a fixed width, and writes `<name>-desktop.png` to `output`.
 - **One example close-up**, written the way you want them: go to a page, open the panel, wait until it is filled in, call `closeUp`.
