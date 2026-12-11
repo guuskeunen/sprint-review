@@ -43,6 +43,8 @@ export interface GenerateOptions {
   replace?: number[];
   look?: Looking;
   onStep?: (m: string) => void;
+  /** The themes with a slide of their own; the others share the slide of cards, which shows no picture. All when left out. */
+  slides?: number[];
   /** Tests pass a fake that writes pictures. */
   run?: (command: string, cwd: string) => Promise<CommandResult>;
   day?: string;
@@ -66,8 +68,9 @@ export async function generatedCloseUps(model: ModelClient, config: Config, g: G
   const root = config.root;
   const pictures = new Map<number, GeneratedPicture>();
   const checks: Check[] = [];
-  const replacing = new Set(options.replace ?? []);
-  const wanted = [...themes.flatMap((t, i) => (t.screen ? [] : [i])).slice(0, Math.max(0, options.max)), ...[...replacing].filter((i) => themes[i]?.screen)].sort((a, b) => a - b);
+  const shown = (i: number) => !options.slides || options.slides.includes(i);
+  const replacing = new Set((options.replace ?? []).filter(shown));
+  const wanted = [...themes.flatMap((t, i) => (t.screen || !shown(i) ? [] : [i])).slice(0, Math.max(0, options.max)), ...[...replacing].filter((i) => themes[i]?.screen)].sort((a, b) => a - b);
   if (!wanted.length) return { pictures, checks };
 
   const kitFile = resolve(root, g.kit);

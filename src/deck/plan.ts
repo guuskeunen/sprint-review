@@ -52,17 +52,7 @@ export function planDeck(review: Review, deck: DeckConfig = defaultDeck()): Plan
   const usage = on.usage && numbers(review).length ? [{ kind: 'usage' } as const] : [];
   if (deck.order === 'numbers-first') plan.push(...usage);
 
-  const slots = DENSITY[deck.density].themeSlides;
-  const own: number[] = [];
-  const cards: number[] = [];
-  review.themes.forEach((th, i) => {
-    if (th.layout === 'card') cards.push(i);
-    // A layout picked by hand gets its own slide; the rest fill the slots in order.
-    else if ((th.layout && th.layout !== 'auto') || own.length < slots) own.push(i);
-    else cards.push(i);
-  });
-  // One theme alone on the shared slide looks lost: it gets its own slide.
-  if (cards.length === 1 && review.themes[cards[0]!]!.layout !== 'card') own.push(cards.pop()!);
+  const { own, cards } = themeSlides(review.themes, deck.density);
   let previous: { layout: ThemeSlideLayout; flip: boolean } | null = null;
   for (const index of own) {
     const layout = themeLayout(review.themes[index]!);
@@ -84,6 +74,27 @@ export function planDeck(review: Review, deck: DeckConfig = defaultDeck()): Plan
   if (deck.order === 'story') plan.push(...usage);
   plan.push({ kind: 'closing' });
   return plan;
+}
+
+/**
+ * Which themes get a slide of their own and which share the slide of cards, which shows no picture.
+ * A layout picked by hand gets its own slide; the rest fill the density's slots in order. One theme
+ * alone on the shared slide looks lost, so it gets its own slide too.
+ */
+export function themeSlides(themes: readonly object[], density: DeckConfig['density']): { own: number[]; cards: number[] } {
+  const slots = DENSITY[density].themeSlides;
+  const own: number[] = [];
+  const cards: number[] = [];
+  // A theme still being written has no layout yet: it fills a slot in order.
+  const layoutOf = (th: object) => (th as { layout?: ReviewTheme['layout'] }).layout;
+  themes.forEach((th, i) => {
+    const layout = layoutOf(th);
+    if (layout === 'card') cards.push(i);
+    else if ((layout && layout !== 'auto') || own.length < slots) own.push(i);
+    else cards.push(i);
+  });
+  if (cards.length === 1 && layoutOf(themes[cards[0]!]!) !== 'card') own.push(cards.pop()!);
+  return { own, cards };
 }
 
 /** A group of the audience as the slide names it: "Customer success", "HR". */

@@ -217,8 +217,9 @@ test('a review of a sprint ending today shows the written close-up on the theme 
   assert.match(theme.screen!.about!, /handwritten repair ticket/);
   assert.ok(!('commits' in theme), 'the commits stay out of the review');
   assert.ok(review.checks.some((c) => c.text === 'Close-up of Repair ticket scanning' && c.kind === 'corrected'));
-  // With generate on, every theme may show a picture: the next theme without one gets its own close-up.
-  assert.equal(review.themes.find((t) => t.title === 'Duplicate customers')!.screenKey, 'duplicate-customers');
+  // A theme past the slides of their own sits on the slide of cards, which shows no picture: no script for it.
+  const onCards = review.themes.slice(3);
+  assert.ok(onCards.length && onCards.every((t) => !t.screenKey || !review.checks.some((c) => c.text === `Close-up of ${t.title}`)), 'no close-up for a theme on the slide of cards');
   assert.deepEqual(readdirSync(join(dir, 'web/e2e/generated')), []);
 });
 
@@ -263,7 +264,7 @@ test('a review with generate.replace swaps a whole-page picture for a close-up t
   const phone = review.themes.find((t) => t.title === 'Look and feel')!;
   assert.equal(phone.screenKey, 'repairs', 'a phone picture is one screen already');
   assert.ok(phone.screen, 'a replaced picture uses one slot, not two: the last theme still gets its picture');
-  assert.ok(review.themes.find((t) => t.title === 'Duplicate customers')!.screen, 'six slots: no theme stays on its icon for the limit');
+  assert.ok(!review.checks.some((c) => c.text === 'Close-up of Duplicate customers'), 'a theme on the slide of cards gets no close-up');
 });
 
 test('a script whose picture was kept becomes an example for the next scripts, the closest first', async () => {
@@ -354,4 +355,24 @@ test('every script call sends the kit as the very same text, so the provider can
   const asks = model.requests.filter((r) => r.tool.name === 'close_up_script');
   assert.equal(asks.length, 3, 'two scripts and a retry');
   for (const a of asks.slice(1)) assert.deepEqual(a.messages.slice(0, 2), asks[0]!.messages.slice(0, 2));
+});
+
+test('close-ups are written only for the themes with a slide of their own: the slide of cards shows no picture', async () => {
+  const { root, theme, commits } = product();
+  const now = { kind: 'dates' as const, from: '2026-11-03', until: localDay() };
+  const six = ['Margin calculator', 'Rate list', 'Pipeline', 'Availability', 'Talent pools', 'Admin menu'].map((title) => ({ ...theme, title }));
+  const seen: (number[] | undefined)[] = [];
+  const make = async (_m: unknown, _c: unknown, _g: unknown, _t: unknown, _co: unknown, o: { slides?: number[] }) => (seen.push(o.slides), { pictures: new Map(), checks: [] });
+  const standard = normalize({ screenshots: { generate: GENERATE } }, root);
+  await closeUpsToday(new FakeModel(), standard, {} as History, now, six, commits, () => {}, {}, make as never);
+  const brief = normalize({ screenshots: { generate: GENERATE }, deck: { density: 'brief' } }, root);
+  await closeUpsToday(new FakeModel(), brief, {} as History, now, six.slice(0, 3), commits, () => {}, {}, make as never);
+  // Three themes with brief density: the third would sit alone on the cards slide, so it gets its own.
+  assert.deepEqual(seen, [[0, 1, 2], [0, 1, 2]]);
+
+  const model = new FakeModel();
+  const { run, rounds } = fakeRun(root);
+  const got = await generatedCloseUps(model, standard, generateOf(standard)!, six, commits, { max: 6, slides: [0, 1, 2], run, day: '2026-12-11' });
+  assert.deepEqual(rounds, [['margin-calculator.spec.ts', 'pipeline.spec.ts', 'rate-list.spec.ts']]);
+  assert.deepEqual([...got.pictures.keys()].sort(), [0, 1, 2]);
 });

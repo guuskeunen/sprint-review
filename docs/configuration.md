@@ -380,7 +380,7 @@ A theme's layout (beside its screenshot, a large screenshot, the icon, or a card
 |---|---|---|
 | `themes` | `6` | The most themes. The first ones get a slide each (see [`deck.density`](#deck)), the rest share a slide of cards. |
 | `alsoShipped` | `12` | The most lines on the *Also changed* slide: every other change a user notices that didn't become a theme, one short line each. `0` leaves the list out. |
-| `themeScreens` | `4` | The most theme slides with a screenshot. With `screenshots.generate` on, it defaults to `themes`. |
+| `themeScreens` | `4` | The most theme slides with a screenshot. With `screenshots.generate` on, it defaults to `themes`; close-ups are written only for the themes with a slide of their own (see [`deck.density`](#deck)). |
 | `changedScreens` | `4` | The most before and after slides. |
 | `commits` | `3000` | The most commits read, newest first (with [`repos`](#repos), shared fairly between them); past it, `checks.md` says the sprint's first days are missing. What the AI reads is fitted to `model.maxInputChars`: a line for every product commit first, then details as far as they fit; `checks.md` counts what was left out. |
 

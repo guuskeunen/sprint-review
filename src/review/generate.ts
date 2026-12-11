@@ -1,7 +1,7 @@
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
 import type { Config } from '../config.ts';
-import { coverScreens, planDeck } from '../deck/plan.ts';
+import { coverScreens, planDeck, themeSlides } from '../deck/plan.ts';
 import type { ChangedScreen, Commit, Milestone, Review, ReviewScreen, ReviewTheme, UsageMetric, WrittenTheme } from '../types.ts';
 import { localDay, type Range, type RepoHistory } from '../git/history.ts';
 import { rangeDays, screens as openScreens, type Screens } from '../screens/screenshots.ts';
@@ -528,8 +528,10 @@ export async function closeUpsToday(model: ModelClient, config: Config, history:
   }
   const max = config.limits.themeScreens - themes.filter((t) => t.screen).length;
   const replace = g.replace && replaceable ? replaceable(themes) : [];
+  // A close-up costs a script and a run: only for the themes whose slide shows a picture.
+  const slides = themeSlides(themes, config.deck.density).own;
   try {
-    return await make(model, config, g, themes, commits, { max, replace, look, onStep: step });
+    return await make(model, config, g, themes, commits, { max, replace, slides, look, onStep: step });
   } catch (e) {
     const message = (e as Error).message.split('\n')[0]!;
     step(`Close-ups not written: ${message}`);
