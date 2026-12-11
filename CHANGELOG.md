@@ -2,6 +2,25 @@
 
 All notable changes are listed here, written per release from the commit messages ([Conventional Commits](https://www.conventionalcommits.org)). Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.8.0](https://github.com/guuskeunen/sprint-review/compare/sprint-review-v0.7.0...sprint-review-v0.8.0) (2026-12-11)
+
+
+### Added
+
+* **screens:** screenshots.generate, close-ups written per theme at review time and thrown away ([#119](https://github.com/guuskeunen/sprint-review/issues/119)) ([4d58c65](https://github.com/guuskeunen/sprint-review/commit/4d58c65beaeefe3b8e1bab34ef2a956d0e8c1c86))
+
+
+### Fixed
+
+* **ci:** keep the release's sprint review deck as an artifact ([#116](https://github.com/guuskeunen/sprint-review/issues/116)) ([8d7991c](https://github.com/guuskeunen/sprint-review/commit/8d7991c5c518fbe75c55eaf968536ecfce3f7f97))
+* **ci:** the release's sprint review installs the published version ([#113](https://github.com/guuskeunen/sprint-review/issues/113)) ([95ce3f3](https://github.com/guuskeunen/sprint-review/commit/95ce3f3d8982b18b983f92a5a70a553c4ea6cb75))
+* **ci:** the release's sprint review reads the config of its branch ([#115](https://github.com/guuskeunen/sprint-review/issues/115)) ([28f4a6c](https://github.com/guuskeunen/sprint-review/commit/28f4a6ccb5925b9fe5d4d24add0d771ae585fa9a))
+
+
+### Docs
+
+* screenshots.generate in how it works, the GitHub Action guide and the README ([#120](https://github.com/guuskeunen/sprint-review/issues/120)) ([b77f87f](https://github.com/guuskeunen/sprint-review/commit/b77f87f67af3f48ce11eec38da11593ff232b3d1))
+
 ## [0.7.0](https://github.com/guuskeunen/sprint-review/compare/sprint-review-v0.6.0...sprint-review-v0.7.0) (2026-12-10)
 
 
