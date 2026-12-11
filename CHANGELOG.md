@@ -2,6 +2,13 @@
 
 All notable changes are listed here, written per release from the commit messages ([Conventional Commits](https://www.conventionalcommits.org)). Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.10.1](https://github.com/guuskeunen/sprint-review/compare/sprint-review-v0.10.0...sprint-review-v0.10.1) (2026-12-11)
+
+
+### Fixed
+
+* **screens:** close-ups only for the themes with a slide of their own ([#130](https://github.com/guuskeunen/sprint-review/issues/130)) ([712cb33](https://github.com/guuskeunen/sprint-review/commit/712cb33ce5473b44f505d2750a798a54c70ed8eb))
+
 ## [0.10.0](https://github.com/guuskeunen/sprint-review/compare/sprint-review-v0.9.0...sprint-review-v0.10.0) (2026-12-11)
 
 
