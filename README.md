@@ -49,26 +49,27 @@ That's all you need to start: no config, no account, nothing to host. You get a 
 
 Honestly: for the words alone, you can. Give Claude your git log and pull requests (or connect it to GitHub) and it writes a sprint summary about as well as sprint-review does, sometimes a little better. We measured it, and the [benchmark](https://github.com/guuskeunen/sprint-review/blob/main/docs/benchmark.md) has every result, the losses included.
 
-What a chat can't do is everything around the words, every sprint, without someone doing it by hand:
+What a chat doesn't give you is everything around the words, every sprint, without someone doing it by hand:
 
-- **It photographs your new features itself.** For each theme, sprint-review writes a Playwright script against your app's test setup, runs it on made-up data and puts the close-up on the slide. A script that fails is fixed once, with the error and the page it saw. Nothing to maintain per sprint: the scripts are thrown away, and the ones that worked teach the next ones. A chat can't open your app. ([How](https://github.com/guuskeunen/sprint-review/blob/main/docs/screenshots.md#option-5-close-ups-written-at-review-time-generate))
-- **It refuses the wrong picture.** A model looks at every picture with its slide's text, and one that doesn't show the change comes off the slide, with the reason in `checks.md`. In a chat, a pasted screenshot ends up on whatever slide it lands on.
-- **Before and after, found for you.** It compares your screens across the sprint, skips the ones where only the data changed, and frames what did change.
-- **Every line has a receipt.** Each point is tied to the commits it came from and checked in code: a line that points nowhere is dropped, business results nobody measured ("churn halved") never reach a slide, and a commit that asks the writer to say something is ignored. A second reader sees only the slides and flags what your audience wouldn't follow; those lines are rewritten and checked again. `checks.md` shows what was corrected and why. A chat answer cites nothing, so you can't tell what it made up.
-- **It runs where your code runs.** Every release can get its review from CI, attached to the release with the check log in the job summary, or every sprint from the GitHub Action, n8n or the web service. Nobody pastes anything. A chat takes 6 to 8 steps each time: collect the log, the pull requests and the screenshots, paste, ask, copy into slides, fix the layout.
-- **Slides people can read, in your brand.** Color, logo and fonts from your website or your PowerPoint, lines that fit, nothing under 24 pixels on a big screen, one message per slide. In our runs, decks made in a chat had text too small on 9 to 12 of 12 slides; sprint-review's on none.
+- **Every line has a receipt.** Each point is tied to the commits it came from and checked in code: a line that points nowhere is dropped, business results nobody measured ("churn halved") never reach a slide, and a commit that asks the writer to say something is ignored. `checks.md` shows what was corrected and why. A chat answer cites nothing, so you can't tell what it made up.
+- **Your real product on the slides.** The screenshots of the screens that changed, before and after, compared across the sprint, the change framed. Each theme shows its own screen.
+- **Your brand, without asking.** Color, logo and fonts from your website or your PowerPoint, the same on every deck.
+- **Slides people can read.** Lines that fit, nothing under 24 pixels on a big screen, one message per slide. In our runs, decks made in a chat had text too small on 9 to 12 of 12 slides; sprint-review's on none.
+- **The same deck every sprint, with nobody pasting anything.** One command, or none: the GitHub Action, n8n or the web service make it on the sprint's last day. A chat takes 6 to 8 steps each time: collect the log, the pull requests and the screenshots, paste, ask, copy into slides, fix the layout.
 - **More than a deck.** PowerPoint, speaker notes, a presenter view, a Markdown summary, a page for each audience ("What changes for you"), what last sprint promised and whether it happened.
-- **What it costs.** The words alone: about $0.11 to $0.18 and under a minute a run, against $0.14 to $0.23 and up to two minutes in a chat, measured on the same repositories. With close-ups of the new features, on a real product: COSTLINE. Any model you like, including one on your own machine.
+- **Cheaper and faster than doing it in a chat**, measured on the same repositories: about $0.11 to $0.18 and under a minute a run, against $0.14 to $0.23 and up to two minutes. Any model you like, including one on your own machine.
 
 It's not either-or: sprint-review runs inside Claude Code, Cursor and any MCP client. Claude writes; sprint-review does the fact-checking, the pictures, the design and the schedule.
 
-## How it stays honest
+## Why it's different
 
-sprint-review treats the model as a writer, not a source of truth:
+Most AI summary tools hand your history to a model and hope for the best. sprint-review treats the model as a writer, not a source of truth:
 
+- **Every point has to name a real commit.** A point that points nowhere is dropped. That's how invented features stay off the slides.
 - **Code does everything that can be checked.** Word limits, no ticket numbers or hashes, no exclamation marks, the numbers, the pictures, the page itself. The model never writes HTML or counts anything.
+- **A second AI reads it like your audience would.** It sees only the slide text and flags whatever someone outside the team wouldn't understand. Those lines are rewritten once, and the rewrite has to pass every check again.
 - **Tooling never becomes a theme.** CI, test and dependency changes go under the hood automatically.
-- **No customer data.** Pictures come from your visual tests, your staging pages with private parts masked, or scripts on your test data.
+- **Real screenshots, no customer data.** It reuses the pictures your visual tests already take (or photographs your staging pages, with private bits masked), finds the screens that actually changed, and crops to the change.
 - **Nothing is published on its own.** You get a draft, the check log and an editable `review.json`.
 
 ## What you get
@@ -226,7 +227,7 @@ screenshots:
 
 - [x] CLI, GitHub Action, deck, Markdown summary, check log
 - [x] Before and after screenshots from git, a folder, or captured from URLs
-- [x] Close-ups of new features: a Playwright script per theme, written and run at review time, checked against the slide
+- [x] Close-ups of new features: a Playwright script per theme, written and run at review time
 - [x] Slide labels in English, Dutch, German, French and Spanish, any language for the content
 - [x] Pull request descriptions as extra context
 - [x] Issues from GitHub, Linear and Jira as the why behind the work
