@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { normalize } from '../../src/config.ts';
 import { doctorChecks, issueChecks, type DoctorLine } from '../../src/surfaces/doctor.ts';
 import { demoRepo } from '../helpers.ts';
@@ -32,6 +34,20 @@ test('doctor checks the kit of screenshots.generate, and says the code it sends 
   const missing = (await doctorChecks(normalize({ screenshots: { generate: { ...generate, kit: 'nope.ts' } } }, dir), dir, {})).find((l) => /screenshots.generate/.test(l.text));
   assert.equal(missing?.ok, false);
   assert.match(missing!.fix ?? '', /kit/);
+});
+
+test('doctor warns when the kit of screenshots.generate logs in to a site that is not this machine', async () => {
+  const dir = demoRepo();
+  const generate = { kit: 'kit.ts', scripts: 'gen', command: 'x', output: 'out' };
+  const line = async (kit: string) => {
+    writeFileSync(join(dir, 'kit.ts'), kit);
+    return (await doctorChecks(normalize({ screenshots: { generate } }, dir), dir, {})).find((l) => /logs in to/.test(l.text));
+  };
+  const live = await line("await page.goto('https://demo.acme.io/login'); await page.fill('#password', process.env.PW!)\n");
+  assert.ok(live?.ok && live.warning, 'a warning, not a failure');
+  assert.match(live.text, /demo\.acme\.io, not this machine/);
+  assert.match(live.fix ?? '', /interact: look[\s\S]*deny/);
+  assert.equal(await line("await page.goto('http://localhost:3000/login')\n"), undefined);
 });
 
 test('doctor says which changelog it found and whether GitHub releases are read', async () => {

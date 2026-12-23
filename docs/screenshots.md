@@ -168,6 +168,9 @@ screenshots:
     command: npm --prefix apps/web run review-shots # runs every script in that folder
     output: apps/web/e2e/review-shots/out           # where they write their PNG files
     # storage: .sprint-review/generated-screenshots # default; keep it out of git
+    # interact: look                                # only look: no forms filled in, no buttons that save (default use)
+    # deny: [/settings, /admin]                     # paths a script may not open or call
+    # denyMethods: [DELETE]                         # request methods blocked in every script
 ```
 
 When a review of a sprint that ends today is made, after the themes are chosen and their pictures checked:
@@ -187,11 +190,28 @@ When a review of a sprint that ends today is made, after the themes are chosen a
 
 **What it costs:** one call that names the pages, one call per theme to write its script, one more per retry, and the picture check that runs anyway. `--dry-run` counts them.
 
+### What a script may do
+
+sprint-review does not stop a script from changing data or opening a page. The scripts are written by a model and run with your command, against whatever your kit opens: **the kit decides what a click can reach.**
+
+- **Mock the API (recommended).** A kit whose `test` starts the app with its API answered by made-up data (`page.route`, or a mock server) needs no login, and nothing a script clicks reaches real data. With this, the default `interact: use` is safe: a script may fill in a form and press Save, because nothing is saved anywhere.
+- **A live environment is a risk.** A kit that logs in to a staging or demo site (with `storageState` or a login, as [`capture`](#logging-in) does) gives the model's scripts that session: a script may approve, reject, delete, save, send or invite there, or open admin pages, and other people may see it. `sprint-review doctor` warns when the kit logs in to a site that is not this machine. If you can't mock the API, use a test account that can't do much, on data you can reset, and set the three settings below.
+
+Three settings narrow what a script does:
+
+- **`interact: look`** asks the model only to look: go to a page, open tabs, panels, menus and dialogs, hover and scroll. It never fills in a form or presses a button that saves, sends, approves, rejects, invites or deletes. A feature that only shows after a form is filled in gets no close-up.
+- **`deny`** lists paths in your app a script may not open or call, such as `/settings` or `/admin`, and everything under them. sprint-review writes a guard, `sprint-review-guard.ts`, next to the scripts: the kit's `test`, extended to block every request to such a path, and to close a page that your app's own routing moves to one. Each script imports the kit through it; a script that doesn't, or that imports Playwright's own `test` or a browser, is not run. A page on the list is not probed either. The guard is deleted with the scripts.
+- **`denyMethods`** blocks requests with those methods, such as `DELETE` or `PUT`, through the same guard. Blocking by method alone is not enough for an app that changes data with `POST` and also reads with it (server functions, RPC, GraphQL): there, list the paths that change data in `deny`.
+
+A blocked request fails the script with the reason (`sprint-review blocked what screenshots.generate.deny forbids: DELETE /api/rates/1`), so the retry knows to stay away. The kit's own mocks are asked first: a request your kit answers never reaches the network, so the guard doesn't block it. The guard catches a model's mistake; it is not a sandbox, since a script is code that runs on your machine.
+
+**Rules in the kit win.** Write the rules for your app in the kit, in plain words (`// Never open a candidate's Delete dialog`): the model is told that rules in the kit that limit what a script may do win over its own instructions, in either mode. A rule can only narrow what a script does, never widen it.
+
 ### A good kit file
 
 The kit is what the model knows about your test setup, so it decides how good the scripts are. Keep it to one file of a few hundred lines that exports:
 
-- **`test` and `expect`** with the app started and its API mocked on made-up data, so a script needs no login and no customer data shows.
+- **`test` and `expect`** with the app started and its API mocked on made-up data, so a script needs no login, no customer data shows, and nothing a script clicks changes real data (see [what a script may do](#what-a-script-may-do)).
 - **The fixtures**: the records the mocked API returns, so a script can open a known customer or order. Files the kit imports by a relative path are sent with it, so the fixtures can live in their own file.
 - **The screens**: the routes of the app, with a line on what each one shows.
 - **A close-up helper**, `closeUp(page, name, element)`, that hides floating widgets, photographs the element at a fixed width, and writes `<name>-desktop.png` to `output`.

@@ -1,4 +1,5 @@
 import { loadPlaywright } from '../screens/capture.ts';
+import { kitLogsInElsewhere } from '../screens/generated.ts';
 import { sprintRange } from '../review/generate.ts';
 import { missedWork, sourcesOf } from '../review/sprint.ts';
 import { existsSync } from 'node:fs';
@@ -65,6 +66,8 @@ export async function doctorChecks(config: Config, cwd = process.cwd(), env = pr
     const kit = s.generate.kit;
     const to = isLocal(config.model.provider) ? 'stay on this machine' : `are sent to ${config.model.provider}`;
     add(existsSync(resolve(config.root, kit)), `screenshots.generate reads ${kit}: it and the changed frontend files of themes without a picture ${to}`, `Check screenshots.generate.kit: the kit file the close-up scripts import (${kit} does not exist).`);
+    const live = kitLogsInElsewhere(config.root, kit, s.generate.scripts);
+    if (live) lines.push({ ok: true, warning: true, text: `screenshots.generate: the kit logs in to ${live}, not this machine, so the scripts the model writes can change data there`, fix: 'Mock the app\'s API with made-up data in the kit. With a live site, set screenshots.generate.interact: look and list the pages to stay out of in screenshots.generate.deny. See docs/screenshots.md.' });
   }
   if (s.source !== 'none') {
     const where = isLocal(config.model.provider) ? 'they stay on this machine' : `they are sent to ${config.model.provider}`;
