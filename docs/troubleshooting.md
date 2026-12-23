@@ -55,6 +55,9 @@ Look in `checks.md`. A point that named no real commit, or broke a rule, was dro
 ### Everything is under the hood
 Your `productPaths` probably don't match. They're path prefixes from the repository root, such as `src/` or `apps/web/src/`. Run `--dry-run`: commits marked `[no product code]` didn't match.
 
+### "Screenshots not taken" or "No screenshots in the deck" in checks.md
+The pictures set up in the config weren't taken, so the deck has only the ones that were there already, or none. The check says why. Most often the browser doesn't start: run `sprint-review doctor`, which starts it, and install it with `npx playwright install --with-deps chromium` (in CI, before the sprint-review step). "Some screenshots not taken" names the pages whose step failed or whose element wasn't found; the log says which. To fail the run instead of making a deck without pictures, set `screenshots.required: true` or pass `--require-screenshots`.
+
 ### No before and after slides
 - `screenshots.source` must be `git` or `folder`.
 - With `git`, `dir` is a path from the repository root, and the PNGs must have changed during the sprint.

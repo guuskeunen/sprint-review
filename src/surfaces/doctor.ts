@@ -1,4 +1,4 @@
-import { loadPlaywright } from '../screens/capture.ts';
+import { BROWSER_FIX, browserProblem, loadPlaywright } from '../screens/capture.ts';
 import { kitLogsInElsewhere } from '../screens/generated.ts';
 import { sprintRange } from '../review/generate.ts';
 import { missedWork, sourcesOf } from '../review/sprint.ts';
@@ -60,7 +60,12 @@ export async function doctorChecks(config: Config, cwd = process.cwd(), env = pr
   if (s.source === 'capture') {
     // The same check capture makes: playwright-core with the installed Chrome counts too.
     const found = await loadPlaywright();
-    add(found !== null, `Playwright is installed for screenshots${found?.core ? ' (playwright-core, with your Chrome)' : ''}`, 'npm install --save-dev playwright-core (uses your installed Chrome), or playwright && npx playwright install chromium');
+    add(found !== null, `Playwright is installed for screenshots${found?.core ? ' (playwright-core, with your Chrome)' : ''}`, 'npm install --save-dev playwright-core (uses your installed Chrome), or playwright && npx playwright install --with-deps chromium');
+    // Installed is not started: a CI runner without the browser or its libraries fails only here.
+    if (found) {
+      const problem = await browserProblem();
+      add(!problem, problem ? `The browser for screenshots does not start: ${problem}` : 'The browser for screenshots starts', `${BROWSER_FIX}.`);
+    }
   }
   if (s.source !== 'none' && s.generate) {
     const kit = s.generate.kit;

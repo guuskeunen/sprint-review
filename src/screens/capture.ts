@@ -48,7 +48,7 @@ interface Browser {
 export async function capture(config: CaptureConfig, root: string, day = localDay(), onStep: (m: string) => void = () => {}, elementTimeout = 15_000): Promise<string[]> {
   // Playwright with its own browser, or playwright-core with the Chrome already installed: no download.
   const found = await loadPlaywright();
-  if (!found) throw new CaptureError('Taking screenshots needs Playwright: npm install --save-dev playwright-core (uses your installed Chrome), or playwright && npx playwright install chromium');
+  if (!found) throw new CaptureError('Taking screenshots needs Playwright: npm install --save-dev playwright-core (uses your installed Chrome), or playwright && npx playwright install --with-deps chromium');
   const { chromium, core } = found;
   const out = resolve(root, config.dir, day);
   mkdirSync(out, { recursive: true });
@@ -56,7 +56,7 @@ export async function capture(config: CaptureConfig, root: string, day = localDa
   try {
     browser = await chromium.launch(launchOptions(core));
   } catch (e) {
-    throw new CaptureError(`Could not start the browser: ${(e as Error).message.split('\n')[0]}. Install Chrome, run npx playwright install chromium, or set SPRINT_REVIEW_CHROME to a Chrome binary.`);
+    throw new CaptureError(`Could not start the browser: ${(e as Error).message.split('\n')[0]}. ${BROWSER_FIX}.`);
   }
   const written: string[] = [];
   try {
@@ -169,6 +169,22 @@ async function logIn(page: Page, login: NonNullable<CaptureConfig['login']>, bas
 type Chromium = { launch(options: Record<string, unknown>): Promise<Browser> };
 
 /** How to start the browser: SPRINT_REVIEW_CHROME, else the installed Chrome for playwright-core, else Playwright's own. */
+/** What to do when the browser does not start: in CI, the Linux libraries come with --with-deps. */
+export const BROWSER_FIX = 'Run npx playwright install --with-deps chromium, install Chrome, or set SPRINT_REVIEW_CHROME to a Chrome binary';
+
+/** Starts the browser capture uses and closes it: null when it starts, else why not. */
+export async function browserProblem(): Promise<string | null> {
+  const found = await loadPlaywright();
+  if (!found) return 'Playwright is not installed';
+  try {
+    const browser = await found.chromium.launch(launchOptions(found.core));
+    await browser.close();
+    return null;
+  } catch (e) {
+    return (e as Error).message.split('\n')[0]!;
+  }
+}
+
 export function launchOptions(core: boolean): Record<string, unknown> {
   const executablePath = process.env.SPRINT_REVIEW_CHROME || undefined;
   return { ...(executablePath ? { executablePath } : core ? { channel: 'chrome' } : {}), args: ['--no-sandbox'] };

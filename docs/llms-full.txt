@@ -706,6 +706,7 @@ Before and after slides, and pictures on theme slides. See the [screenshots guid
 | `descriptions` | What each picture shows, in a line per screen key: `three-ws: Why to contact this company now`. The model never sees the pictures and chooses one by its name, so a name like "The 3 Ws" can land on the wrong theme; a description lets it choose by content, and leave a slide without a picture when none fits. |
 | `check` | The model looks at the pictures: it describes each one before writing (a line in `descriptions` wins) and checks the picture each theme chose after, so a picture that doesn't show the slide's change makes way for the icon. It also compares each changed screen's before and after picture, so the slide says what visibly changed and a screen whose data alone changed gets no slide. Its answers are the pictures' alt text and are kept in `picture-memory.json` in the output folder, so a second run pays only for new pictures. Sends the screenshots to your model provider, with `mask` applied; needs a model that reads images. Default `true`; `false` keeps the screenshots on your machine and lets the writer choose by name (and `descriptions`) only. See [letting the model look](screenshots.md#letting-the-model-look-at-the-pictures). |
 | `closeUps` | With `check` on: a theme's desktop picture is cropped to the part where the model saw the change, with room around it, when that part is at most half the picture. Default `true`; `false` shows whole pictures. |
+| `required` | Fail the run when today's screenshots could not be taken (a browser that doesn't start, a `local` command that fails), before any model call, or when the deck ends up with no picture at all. Default `false`: the run goes on, and `checks.md` says what went wrong. `--require-screenshots` turns it on for one run, as the action's `require-screenshots` input does. |
 | `ignore.left` | Pixels on the left to skip when comparing desktop pictures (a side menu). |
 | `ignore.top` | Pixels at the top to skip (a top bar). |
 
@@ -1133,6 +1134,12 @@ Point `local.command` at that project, `local.output` at `review-shots`, and add
 - **Hide floating widgets with `style`** (or `stylePath` on `toHaveScreenshot`). A `<style>` tag added with `page.addStyleTag` can be blocked by the page's Content Security Policy, and the widget stays in the picture without an error.
 - **Keeping close-ups in your visual tests instead?** `--update-snapshots` rewrites only pictures that fail the comparison, so a change under the suite's tolerance (a small widget in a large picture) keeps the old picture. Delete the file to write it fresh.
 
+## When pictures are missing
+
+Everything that goes wrong with the pictures is a warning in `checks.md`, not only a line in the log: screenshots that could not be taken (a browser that doesn't start, a `local` command that fails), pages `capture` skipped, pictures left out because of their date, a video that isn't there or is over 8 MB, and a deck with no picture at all although screenshots are set up. In CI, the job summary shows them.
+
+To fail the run instead, set `required: true` (or pass `--require-screenshots`). A capture that fails then stops the run before any model call, so it costs nothing; a deck that ends up without any picture fails at the end. `sprint-review doctor` starts the browser to check it works.
+
 ## File names
 
 | File name | Screen key | Device |
@@ -1363,6 +1370,7 @@ Turn on Pages first: Settings → Pages → Source: **GitHub Actions**. Pages on
 | `pptx` | `false` | Also write `deck.pptx`. |
 | `slack` | `false` | Post the summary to `SLACK_WEBHOOK_URL`. |
 | `deck-url` | | Link to the published deck, for the Slack button. |
+| `require-screenshots` | `false` | Fail the job when the screenshots set up in the config were not taken, or the deck has none, instead of publishing a deck without pictures. The same as `screenshots.required`. |
 | `summary` | `true` | Add the review and the check log to the job summary. |
 | `version` | `0` | The npm version of `@guuskeunen/sprint-review` to run. `0` means the newest 0.x. |
 
@@ -1469,7 +1477,7 @@ permissions:
 
 ## Screenshots taken in CI
 
-With `screenshots.source: capture`, run `capture` before `generate` and keep the pictures between runs with a cache:
+With `screenshots.source: capture`, run `capture` before `generate` and keep the pictures between runs with a cache. When the pictures of today aren't there yet, the review takes them itself (`onReview`), so the browser has to be installed before the action either way:
 
 ```yaml
       - uses: actions/cache@v4
@@ -1482,7 +1490,10 @@ With `screenshots.source: capture`, run `capture` before `generate` and keep the
       - uses: guuskeunen/sprint-review@v0
         with:
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          require-screenshots: true
 ```
+
+A screenshot that could not be taken is a warning in `checks.md`, which the job summary shows. `require-screenshots: true` fails the job instead, so a release deck without pictures is never green. `sprint-review doctor` starts the browser to check it works.
 
 With [`screenshots.generate`](screenshots.md#option-5-close-ups-written-at-review-time-generate), the review writes and runs its close-up scripts itself: install your app's packages and Playwright's Chromium before the action, and nothing else. Close-ups are written for a range that ends today, such as a release tagged in the same workflow.
 
@@ -3206,6 +3217,9 @@ Look in `checks.md`. A point that named no real commit, or broke a rule, was dro
 
 ### Everything is under the hood
 Your `productPaths` probably don't match. They're path prefixes from the repository root, such as `src/` or `apps/web/src/`. Run `--dry-run`: commits marked `[no product code]` didn't match.
+
+### "Screenshots not taken" or "No screenshots in the deck" in checks.md
+The pictures set up in the config weren't taken, so the deck has only the ones that were there already, or none. The check says why. Most often the browser doesn't start: run `sprint-review doctor`, which starts it, and install it with `npx playwright install --with-deps chromium` (in CI, before the sprint-review step). "Some screenshots not taken" names the pages whose step failed or whose element wasn't found; the log says which. To fail the run instead of making a deck without pictures, set `screenshots.required: true` or pass `--require-screenshots`.
 
 ### No before and after slides
 - `screenshots.source` must be `git` or `folder`.

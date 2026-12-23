@@ -1,11 +1,11 @@
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
-import { extname, resolve } from 'node:path';
+import { basename, extname, resolve } from 'node:path';
 import type { Config } from '../config.ts';
 import { coverScreens, planDeck, themeSlides } from '../deck/plan.ts';
-import type { ChangedScreen, Commit, Milestone, Review, ReviewScreen, ReviewTheme, UsageMetric, WrittenTheme } from '../types.ts';
+import type { ChangedScreen, Check, Commit, Milestone, Review, ReviewScreen, ReviewTheme, UsageMetric, WrittenTheme } from '../types.ts';
 import { localDay, type Range, type RepoHistory } from '../git/history.ts';
 import { rangeDays, screens as openScreens, type Screens } from '../screens/screenshots.ts';
-import { capture } from '../screens/capture.ts';
+import { capture, CaptureError } from '../screens/capture.ts';
 import { takeLocal } from '../screens/local.ts';
 import { generatedCloseUps, type GeneratedCloseUps } from '../screens/generated.ts';
 import { write } from '../ai/writer.ts';
@@ -108,15 +108,22 @@ export async function generate(config: Config, options: GenerateOptions): Promis
 
   commits = await withContext({ ...sprint, commits }, config, options.fetch ?? fetch, step);
 
-  await captureToday(config, history, range, step);
-  await localToday(config, history, range, step);
+  // What went wrong with the pictures goes into checks.md too, not only into the log.
+  const shotChecks = [...(await captureToday(config, history, range, step)), ...(await localToday(config, history, range, step))];
+  const required = config.screenshots.source !== 'none' && config.screenshots.required;
+  // Failing before the model is asked costs nothing.
+  const failed = shotChecks.find((c) => c.text === 'Screenshots not taken');
+  if (required && failed) throw new CaptureError(`Screenshots were not taken, and screenshots.required is on: ${failed.reason.replace(/ The deck has only.*$/, '')}`);
   const t = labelsFor(config.language, config.labels);
   const shots = await openScreens(config.screenshots, config.root, history, range, { phone: t.phone, desktop: t.desktop }, config.brand.theme);
   if (config.screenshots.source !== 'none') step('Comparing screenshots');
   const changed = await shots.changed();
   const available = shots.available();
   if (config.screenshots.source !== 'none') step(`${changed.length} screen${changed.length === 1 ? '' : 's'} changed, ${available.size} picture${available.size === 1 ? '' : 's'} available`);
-  if (shots.note) step(shots.note);
+  if (shots.note) {
+    step(shots.note);
+    shotChecks.push({ kind: 'warning', text: 'Screenshots left out', reason: shots.note });
+  }
 
   const meter = metered(options.model, step);
   const looking = config.screenshots.source !== 'none' && config.screenshots.check;
@@ -163,7 +170,7 @@ export async function generate(config: Config, options: GenerateOptions): Promis
   const models = [...new Set(meter.calls.map((c) => c.model))];
 
   const reviewScreens = explained(compared.shown, written.screenCaptions, config.limits.changedScreens, compared.changes);
-  const themes = withVideos(withScreens(written.themes, available, shots, config.limits.themeScreens, config.screenshots.source === 'none' ? {} : config.screenshots.descriptions, closeUps, generated.pictures), config, step);
+  const themes = withVideos(withScreens(written.themes, available, shots, config.limits.themeScreens, config.screenshots.source === 'none' ? {} : config.screenshots.descriptions, closeUps, generated.pictures), config, step, shotChecks);
 
   const milestones = staged.length ? plannedItems(staged, written.roadmap) : roadmap;
   const said = lastTime(previousReview(config, until), milestones, themes);
@@ -193,12 +200,20 @@ export async function generate(config: Config, options: GenerateOptions): Promis
       ...(sprint.truncated ? [{ kind: 'warning' as const, text: `Only the newest ${commits.length} commits were read`, reason: `The sprint has more commits than limits.commits, so its first days are missing. Raise limits.commits, or narrow ignore.` }] : []),
       ...written.checks,
       ...fontNotes.map((m) => ({ kind: 'warning' as const, text: 'Brand font', reason: m })),
+      ...shotChecks,
+      ...(config.usage && !existsSync(resolve(config.root, config.usage)) ? [{ kind: 'warning' as const, text: 'Usage numbers not found', reason: `usage is set to ${config.usage}, which does not exist: the deck has no slide of numbers.` }] : []),
     ],
     ...(releases.length ? { released: releasedVersions(releases) } : {}),
     ...(said ? { lastTime: said } : {}),
     ...(written.answered.length ? { answered: written.answered.map((a) => ({ ask: requests[a.item]!, did: a.text })) } : {}),
   };
   review.checks.push(...coverChecks(review, config), ...pictureChecks(review, config));
+  // Screenshots were set up, but none made it onto a slide: say so where people look, or fail the run.
+  if (config.screenshots.source !== 'none' && !review.themes.some((th) => th.screen) && !review.screens.length) {
+    const why = shotChecks.find((c) => c.text === 'Screenshots not taken' || c.text === 'Screenshots left out')?.reason ?? `No picture was available (${available.size} found) or none fitted a theme.`;
+    if (required) throw new CaptureError(`The deck has no screenshots, and screenshots.required is on. ${why}`);
+    review.checks.push({ kind: 'warning', text: 'No screenshots in the deck', reason: `screenshots is set up, but no slide shows a picture. ${why}` });
+  }
   step('Building the deck');
   return { review, ...render(review, config), usage, cost, models };
 }
@@ -414,16 +429,17 @@ function plannedItems(staged: Milestone[], picked: { item: number; text: string 
 const MAX_VIDEO_BYTES = 8 * 1024 * 1024;
 
 /** A theme's screenshot gets the clip of the same screen from screenshots.videos, when there is one. */
-function withVideos(themes: ReviewTheme[], config: Config, step: (m: string) => void): ReviewTheme[] {
+function withVideos(themes: ReviewTheme[], config: Config, step: (m: string) => void, checks: Check[]): ReviewTheme[] {
   if (config.screenshots.source === 'none') return themes;
   const videos = config.screenshots.videos;
   return themes.map((th) => {
     const path = th.screen && th.screenKey ? videos[th.screenKey] : undefined;
     if (!path || !th.screen) return th;
     const file = resolve(config.root, path);
-    if (!existsSync(file)) return step(`Video not found: ${path}`), th;
+    const skip = (why: string) => (step(`Video ${why}: ${path}`), checks.push({ kind: 'warning', text: `Video of ${th.title}`, reason: `${path}: ${why}. The slide shows the screenshot instead.` }), th);
+    if (!existsSync(file)) return skip('not found');
     const data = readFileSync(file);
-    if (data.length > MAX_VIDEO_BYTES) return step(`Video left out, over 8 MB: ${path}`), th;
+    if (data.length > MAX_VIDEO_BYTES) return skip('left out, over 8 MB');
     const type = extname(file).toLowerCase() === '.webm' ? 'video/webm' : 'video/mp4';
     return { ...th, screen: { ...th.screen, video: `data:${type};base64,${data.toString('base64')}` } };
   });
@@ -476,40 +492,56 @@ function describe(range: Range): string {
  * this review's "after" and the next review's "before", so nobody has to remember to take them.
  * A failure is reported and the review goes on with the pictures there are.
  */
-export async function captureToday(config: Config, history: RepoHistory, range: Range, step: (m: string) => void, take = capture): Promise<void> {
+export async function captureToday(config: Config, history: RepoHistory, range: Range, step: (m: string) => void, take = capture): Promise<Check[]> {
   const s = config.screenshots;
-  if (s.source !== 'capture' || !s.capture.onReview) return;
+  if (s.source !== 'capture' || !s.capture.onReview) return [];
   const day = today();
-  if ((await rangeDays(range, history)).until < day) return;
+  if ((await rangeDays(range, history)).until < day) return [];
   const folder = resolve(config.root, s.capture.dir, day);
-  if (existsSync(folder) && readdirSync(folder).some((f) => f.endsWith('.png'))) return;
+  if (existsSync(folder) && readdirSync(folder).some((f) => f.endsWith('.png'))) return [];
   step("Taking today's screenshots");
   try {
     const files = await take(s.capture, config.root, day, step);
     step(`${files.length} screenshot${files.length === 1 ? '' : 's'} taken`);
+    // A page whose step failed or whose element wasn't there is skipped: name the ones missing.
+    const taken = new Set(files.map((f) => basename(f)));
+    const schemes = s.capture.darkMode ? ['', '-dark'] : [''];
+    const wanted = Object.keys(s.capture.pages).flatMap((key) => s.capture.devices.flatMap((device) => schemes.map((dark) => ({ file: `${key}-${device}${dark}.png`, name: `${key} (${device}${dark ? ', dark' : ''})` }))));
+    const missing = wanted.filter((w) => !taken.has(w.file));
+    return missing.length ? [{ kind: 'warning', text: 'Some screenshots not taken', reason: `${missing.length} of ${wanted.length} not taken: ${missing.map((m) => m.name).join(', ')}. The log says why (a step that failed, or an element not found).` }] : [];
   } catch (e) {
-    step(`Screenshots not taken: ${(e as Error).message.split('\n')[0]}`);
+    const message = (e as Error).message.split('\n')[0]!;
+    step(`Screenshots not taken: ${message}`);
+    return [notTaken(message)];
   }
+}
+
+/** The check for screenshots that could not be taken at all. */
+function notTaken(message: string): Check {
+  return { kind: 'warning', text: 'Screenshots not taken', reason: `${message.replace(/\.?$/, '.')} The deck has only the pictures that were there already. Set screenshots.required: true to fail the run instead.` };
 }
 
 /**
  * The same for screenshots.local: runs the project's command for a sprint that ends today, unless
  * today's pictures are there already. A failure is reported and the review goes on.
  */
-export async function localToday(config: Config, history: RepoHistory, range: Range, step: (m: string) => void, take = takeLocal): Promise<void> {
+export async function localToday(config: Config, history: RepoHistory, range: Range, step: (m: string) => void, take = takeLocal): Promise<Check[]> {
   const s = config.screenshots;
   const local = s.source === 'none' ? null : s.local;
-  if (!local || !local.onReview) return;
+  if (!local || !local.onReview) return [];
   const day = today();
-  if ((await rangeDays(range, history)).until < day) return;
+  if ((await rangeDays(range, history)).until < day) return [];
   const folder = resolve(config.root, local.dir, day);
-  if (existsSync(folder) && readdirSync(folder).some((f) => f.endsWith('.png'))) return;
+  if (existsSync(folder) && readdirSync(folder).some((f) => f.endsWith('.png'))) return [];
   step('Taking the local screenshots');
   try {
     const files = await take(local, config.root, day, step);
     step(`${files.length} local screenshot${files.length === 1 ? '' : 's'} taken`);
+    return [];
   } catch (e) {
-    step(`Local screenshots not taken: ${(e as Error).message.split('\n')[0]}`);
+    const message = (e as Error).message.split('\n')[0]!;
+    step(`Local screenshots not taken: ${message}`);
+    return [notTaken(`${local.command}: ${message}`)];
   }
 }
 
