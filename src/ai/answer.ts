@@ -242,7 +242,7 @@ export function clean(value: unknown, maxWords: number, replace: Record<string, 
     .trim();
   if (text === '' || text.includes('!') || /\p{Extended_Pictographic}/u.test(text) || text.split(/\s+/).length > maxWords) return null;
   for (const [wrong, right] of Object.entries(replace)) {
-    text = text.replace(new RegExp(`(?<!\\p{L})${escape(wrong)}(?!\\p{L})`, 'giu'), (m) =>
+    text = text.replace(new RegExp(`(?<!\\p{L})${escapeRegExp(wrong)}(?!\\p{L})`, 'giu'), (m) =>
       m[0] === m[0]!.toUpperCase() && m[0] !== m[0]!.toLowerCase() ? right.charAt(0).toUpperCase() + right.slice(1) : right,
     );
   }
@@ -297,7 +297,8 @@ function hoodKind(v: unknown): HoodKind {
 export function str(v: unknown): string | null {
   return typeof v === 'string' ? v : null;
 }
-function escape(s: string): string {
+/** Text as a regular expression that matches it literally. */
+export function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 

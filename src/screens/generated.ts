@@ -5,6 +5,7 @@ import type { Config } from '../config.ts';
 import type { Check, Commit, WrittenTheme } from '../types.ts';
 import type { ModelClient } from '../ai/model.ts';
 import { checkPicks, type Looking } from '../ai/pictures.ts';
+import { escapeRegExp } from '../ai/answer.ts';
 import { KIT_FILES_CHARS, pagesFor, writeScript, type Kit, type PageSeen, type SourceFile } from '../ai/scripts.ts';
 import { localDay } from '../git/history.ts';
 import { runCommand, type CommandResult } from './local.ts';
@@ -76,7 +77,11 @@ export async function generatedCloseUps(model: ModelClient, config: Config, g: G
   const kitFile = resolve(root, g.kit);
   if (!existsSync(kitFile)) return { pictures, checks: [{ kind: 'warning', text: 'Close-ups not written', reason: `screenshots.generate.kit (${g.kit}) does not exist: no script was written. See docs/screenshots.md.` }] };
   const scriptsDir = resolve(root, g.scripts);
-  const kit: Kit = { path: g.kit, text: readFileSync(kitFile, 'utf8'), importPath: importPath(scriptsDir, kitFile), files: kitFiles(root, kitFile, scriptsDir) };
+  const kitImport = importPath(scriptsDir, kitFile);
+  // With a deny list, every script and probe imports the kit through a guard that blocks those requests.
+  const guarded = g.deny.length > 0 || g.denyMethods.length > 0;
+  const guardFile = join(scriptsDir, `${GUARD}.ts`);
+  const kit: Kit = { path: g.kit, text: readFileSync(kitFile, 'utf8'), importPath: guarded ? `./${GUARD}` : kitImport, files: kitFiles(root, kitFile, scriptsDir) };
   const byHash = new Map(commits.map((c) => [c.hash, c]));
   const keys = keysFor(wanted.map((i) => themes[i]!.title));
   const written = new Set<string>();
@@ -95,14 +100,28 @@ export async function generatedCloseUps(model: ModelClient, config: Config, g: G
   const examplesDir = resolve(root, g.dir, 'scripts');
   const known = readExamples(examplesDir);
   const tries = wanted.map((index, n) => ({ index, key: keys[n]!, theme: themes[index]!, files: sourceFiles(root, themes[index]!, byHash, [kitFile, scriptsDir]), script: null as string | null, page: null as PageSeen | null, why: '', picture: null as Buffer | null, rejected: null as Buffer | null, retried: false }));
+  /** The model's script, made to import the kit through the guard; null with the reason when it would get around it. */
+  const usable = (t: (typeof tries)[number], script: string | null): string | null => {
+    if (!script) {
+      t.why = 'the model wrote no script that uses its screen key';
+      return null;
+    }
+    if (!guarded) return script;
+    const through = throughGuard(script, kitImport, kit.importPath);
+    if (!through) t.why = 'the script got around screenshots.generate.deny: it did not import the kit, or imported Playwright itself';
+    return through;
+  };
 
   try {
+    if (guarded) {
+      mkdirSync(scriptsDir, { recursive: true });
+      writeFileSync(guardFile, guardModule(kitImport, g.deny, g.denyMethods));
+    }
     await probePages();
     step(`Writing ${tries.length} close-up script${tries.length === 1 ? '' : 's'}`);
     const writeFirst = async (t: (typeof tries)[number]) => {
       try {
-        t.script = await writeScript(model, config, { theme: t.theme, key: t.key, kit, files: t.files, page: t.page, examples: closestExamples(examplesDir, known, t.key, t.files.map((f) => f.path)) });
-        if (!t.script) t.why = 'the model wrote no script that uses its screen key';
+        t.script = usable(t, await writeScript(model, config, { theme: t.theme, key: t.key, kit, files: t.files, page: t.page, examples: closestExamples(examplesDir, known, t.key, t.files.map((f) => f.path)) }));
       } catch (e) {
         t.why = `the model wrote no script (${(e as Error).message.slice(0, 120)})`;
       }
@@ -125,8 +144,8 @@ export async function generatedCloseUps(model: ModelClient, config: Config, g: G
             const page = errorContext(output, t.key, [root, ...dirsUp(resolve(root, g.output), root)]) ?? (t.page ? `The page at ${t.page.path} as it opened, before the script did anything:\n${t.page.snapshot}` : null);
             const fixed = await writeScript(model, config, { theme: t.theme, key: t.key, kit, files: t.files, examples: closestExamples(examplesDir, known, t.key, t.files.map((f) => f.path)), retry: { script: t.script!, output: outputAbout(output, t.key), picture: t.rejected, why: t.why, page } });
             t.retried = true;
-            if (fixed) t.script = fixed;
-            else t.why = 'the model wrote no script that uses its screen key';
+            const next = usable(t, fixed);
+            if (next) t.script = next;
           } catch (e) {
             t.why = `the model wrote no second script (${(e as Error).message.slice(0, 120)})`;
           }
@@ -138,6 +157,7 @@ export async function generatedCloseUps(model: ModelClient, config: Config, g: G
     }
   } finally {
     removeScripts();
+    rmSync(guardFile, { force: true });
   }
 
   const folder = resolve(root, g.dir, options.day ?? localDay());
@@ -169,7 +189,8 @@ export async function generatedCloseUps(model: ModelClient, config: Config, g: G
     } catch {
       return;
     }
-    const probed = tries.filter((t) => paths.has(t.key));
+    // A page on the deny list is not opened, not even to look.
+    const probed = tries.filter((t) => paths.has(t.key) && !denied(paths.get(t.key)!, g.deny));
     if (!probed.length) return;
     const seen = mkdtempSync(join(tmpdir(), 'sprint-review-pages-'));
     try {
@@ -219,6 +240,68 @@ export async function generatedCloseUps(model: ModelClient, config: Config, g: G
   }
 }
 
+/** The guard module's name in the scripts folder: not a test file, so the command does not run it. */
+const GUARD = 'sprint-review-guard';
+
+/** Whether a path in the app is on the deny list: the path itself, or under it. */
+export function denied(path: string, deny: string[]): boolean {
+  const p = path.split(/[?#]/)[0]!;
+  return deny.some((d) => {
+    const base = d.replace(/\/+$/, '');
+    return !base || p === base || p.startsWith(`${base}/`);
+  });
+}
+
+/**
+ * The guard: the kit, with its test extended so every page of the test blocks a request to a denied
+ * path or with a denied method, and closes a page that navigates to a denied path without a request
+ * (an app's own routing). The kit's own page routes, such as its mocked API, are asked first: a
+ * request they answer never reaches the network. A guard against a model's mistake, not a sandbox.
+ */
+export function guardModule(kitImport: string, deny: string[], methods: string[]): string {
+  const kit = JSON.stringify(kitImport);
+  return [
+    '// Written by sprint-review for this run and deleted after it: the kit, with screenshots.generate.deny applied.',
+    `import { test as kitTest } from ${kit}`,
+    `export * from ${kit}`,
+    '',
+    `const DENY: string[] = ${JSON.stringify(deny.map((d) => d.replace(/\/+$/, '')))}`,
+    `const METHODS: string[] = ${JSON.stringify(methods)}`,
+    "const denied = (url: string) => { const p = new URL(url).pathname; return DENY.some((d) => !d || p === d || p.startsWith(d + '/')) }",
+    '',
+    'export const test = kitTest.extend({',
+    '  context: async ({ context }, use) => {',
+    '    const blocked: string[] = []',
+    "    await context.route('**/*', (route) => {",
+    '      const request = route.request()',
+    "      if (!METHODS.includes(request.method()) && !denied(request.url())) return route.fallback()",
+    '      blocked.push(`${request.method()} ${request.url()}`)',
+    "      return route.abort('blockedbyclient')",
+    '    })',
+    "    context.on('page', (page) => page.on('framenavigated', (frame) => {",
+    '      if (frame !== page.mainFrame() || !denied(frame.url())) return',
+    '      blocked.push(frame.url())',
+    '      void page.close()',
+    '    }))',
+    '    await use(context)',
+    "    if (blocked.length) throw new Error(`sprint-review blocked what screenshots.generate.deny forbids: ${blocked.join(', ')}`)",
+    '  },',
+    '})',
+    '',
+  ].join('\n');
+}
+
+/**
+ * The script, importing the kit through the guard; null when it would get around the guard: it does
+ * not import the kit, or it imports Playwright's own test or browser instead of only its types.
+ */
+export function throughGuard(script: string, kitImport: string, guardImport: string): string | null {
+  const out = script.replace(new RegExp(`((?:from|import)\\s*\\(?\\s*)(['"])${escapeRegExp(kitImport)}(?:\\.[cm]?[jt]sx?)?\\2`, 'g'), `$1$2${guardImport}$2`);
+  const playwright = /^\s*import\s+(?!type\b)[^;]*?from\s*['"](@playwright\/test|playwright(-core)?)['"]/m;
+  const guard = new RegExp(`(?:from|import)\\s*\\(?\\s*['"]${escapeRegExp(guardImport)}['"]`);
+  return guard.test(out) && !playwright.test(out) ? out : null;
+}
+
 /**
  * A probe: opens one page with the kit's test, waits until it is quiet, and writes its accessibility
  * snapshot. It photographs nothing. The path and the file are JSON strings, never code.
@@ -238,6 +321,24 @@ function probeScript(kitImport: string, name: string, path: string, file: string
     '})',
     '',
   ].join('\n');
+}
+
+/** Hosts that are this machine, or made up: a kit that opens one changes no shared data. */
+const LOCAL_HOST = /^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\]|host\.docker\.internal|.*\.(localhost|local|test|example|invalid)|(.*\.)?example\.(com|org|net))$/i;
+/** Signs that a kit logs in: a saved session, a password, a login page. */
+const LOGS_IN = /storageState|password|\/log-?in\b|\/sign-?in\b|\blog[iI]n\(|\bsign[iI]n\(/;
+
+/**
+ * The site the kit logs in to when that is not this machine: a shared staging or demo environment,
+ * where a model-written script changes real data. Null when the kit logs in nowhere, or locally.
+ */
+export function kitLogsInElsewhere(root: string, kit: string, scripts: string): string | null {
+  const kitFile = resolve(root, kit);
+  if (!existsSync(kitFile)) return null;
+  const text = [readFileSync(kitFile, 'utf8'), ...kitFiles(root, kitFile, resolve(root, scripts)).map((f) => f.text)].join('\n');
+  if (!LOGS_IN.test(text)) return null;
+  for (const m of text.matchAll(/https?:\/\/([a-z0-9.-]+|\[[0-9a-f:]+\])/gi)) if (!LOCAL_HOST.test(m[1]!)) return m[1]!;
+  return null;
 }
 
 /** The files the kit imports by a relative path: its fixtures, screens and test setup, within a budget. */

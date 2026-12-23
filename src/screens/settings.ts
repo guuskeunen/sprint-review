@@ -63,6 +63,16 @@ export interface GeneratedShots {
   onReview: boolean;
   /** Also for a theme whose picture is a whole desktop page: a close-up that fits takes its place. Default false. */
   replace: boolean;
+  /**
+   * What a script may do on a page: `use` (default) opens panels, fills in fields and chooses options
+   * so the feature shows in use; `look` only navigates, opens tabs and panels, hovers and scrolls, and
+   * never fills in a form or presses a button that saves, sends or deletes.
+   */
+  interact: 'use' | 'look';
+  /** Paths in the app a script may not open or call, such as /settings: a request to one is blocked. */
+  deny: string[];
+  /** Request methods blocked in every script, such as DELETE. */
+  denyMethods: string[];
 }
 
 export interface CaptureConfig {
@@ -185,7 +195,13 @@ function generatedShots(value: unknown): GeneratedShots {
   const field = (k: string) => str(g[k], `screenshots.generate.${k}`);
   const [kit, scripts, command, output] = [field('kit'), field('scripts'), field('command'), field('output')];
   if (!kit || !scripts || !command || !output) throw new ConfigError('screenshots.generate needs kit (the file a script imports), scripts (where the scripts go), command (what runs them) and output (the folder they write their pictures to).');
-  return { kit, scripts: scripts.replace(/\/+$/, ''), command, output, dir: field('storage') ?? '.sprint-review/generated-screenshots', onReview: g.onReview === undefined ? true : bool(g.onReview, 'screenshots.generate.onReview'), replace: g.replace === undefined ? false : bool(g.replace, 'screenshots.generate.replace') };
+  const interact = field('interact') ?? 'use';
+  if (interact !== 'use' && interact !== 'look') throw new ConfigError(`screenshots.generate.interact must be use or look, not "${interact}".`);
+  const deny = strList(g.deny, 'screenshots.generate.deny');
+  for (const p of deny) if (!p.startsWith('/')) throw new ConfigError(`screenshots.generate.deny holds paths in the app, starting with /: "${p}" is not one.`);
+  const denyMethods = strList(g.denyMethods, 'screenshots.generate.denyMethods').map((m) => m.toUpperCase());
+  for (const m of denyMethods) if (!/^[A-Z]+$/.test(m)) throw new ConfigError(`screenshots.generate.denyMethods holds request methods such as POST or DELETE, not "${m}".`);
+  return { kit, scripts: scripts.replace(/\/+$/, ''), command, output, dir: field('storage') ?? '.sprint-review/generated-screenshots', onReview: g.onReview === undefined ? true : bool(g.onReview, 'screenshots.generate.onReview'), replace: g.replace === undefined ? false : bool(g.replace, 'screenshots.generate.replace'), interact, deny, denyMethods };
 }
 
 function captureSteps(value: unknown, at: string): CaptureStep[] {

@@ -6,7 +6,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ConfigError, normalize } from '../../src/config.ts';
 import { generate, closeUpsToday } from '../../src/review/generate.ts';
-import { generatedCloseUps, outputAbout } from '../../src/screens/generated.ts';
+import { denied, generatedCloseUps, guardModule, kitLogsInElsewhere, outputAbout, throughGuard } from '../../src/screens/generated.ts';
+import ts from 'typescript';
 import type { History } from '../../src/git/history.ts';
 import { localDay } from '../../src/git/history.ts';
 import type { Commit, WrittenTheme } from '../../src/types.ts';
@@ -25,7 +26,7 @@ const generateOf = (c: ReturnType<typeof normalize>) => (c.screenshots.source ==
 test('screenshots.generate takes a kit, a scripts folder, a command and an output folder, beside a source or on its own', () => {
   const alone = normalize({ screenshots: { generate: GENERATE } }, '/tmp');
   assert.equal(alone.screenshots.source, 'local');
-  assert.deepEqual(generateOf(alone), { ...GENERATE, dir: '.sprint-review/generated-screenshots', onReview: true, replace: false });
+  assert.deepEqual(generateOf(alone), { ...GENERATE, dir: '.sprint-review/generated-screenshots', onReview: true, replace: false, interact: 'use', deny: [], denyMethods: [] });
   const beside = normalize({ screenshots: { source: 'git', dir: 'shots', generate: { ...GENERATE, scripts: 'web/e2e/generated/', storage: 'kept', onReview: false } } }, '/tmp');
   assert.equal(beside.screenshots.source, 'git');
   assert.equal(generateOf(beside)?.scripts, 'web/e2e/generated');
@@ -52,7 +53,8 @@ function product(): { root: string; theme: WrittenTheme; commits: Commit[] } {
 function fakeRun(root: string, skip: string[][] = []) {
   const rounds: string[][] = [];
   const run = async () => {
-    const all = readdirSync(join(root, GENERATE.scripts)).sort();
+    // Playwright runs the test files only: the guard module is imported, not run.
+    const all = readdirSync(join(root, GENERATE.scripts)).filter((f) => f.endsWith('.spec.ts')).sort();
     rounds.push(all);
     // A probe opens its page and writes what is on it where the probe says.
     for (const s of all.filter((f) => f.startsWith('probe-'))) {
@@ -375,4 +377,91 @@ test('close-ups are written only for the themes with a slide of their own: the s
   const got = await generatedCloseUps(model, standard, generateOf(standard)!, six, commits, { max: 6, slides: [0, 1, 2], run, day: '2026-12-11' });
   assert.deepEqual(rounds, [['margin-calculator.spec.ts', 'pipeline.spec.ts', 'rate-list.spec.ts']]);
   assert.deepEqual([...got.pictures.keys()].sort(), [0, 1, 2]);
+});
+
+test('screenshots.generate.interact, deny and denyMethods: look-only scripts and requests to block', () => {
+  const g = generateOf(normalize({ screenshots: { generate: { ...GENERATE, interact: 'look', deny: ['/settings', '/admin/'], denyMethods: ['delete', 'POST'] } } }, '/tmp'))!;
+  assert.equal(g.interact, 'look');
+  assert.deepEqual(g.deny, ['/settings', '/admin/']);
+  assert.deepEqual(g.denyMethods, ['DELETE', 'POST']);
+  assert.throws(() => normalize({ screenshots: { generate: { ...GENERATE, interact: 'read' } } }, '/tmp'), /use or look/);
+  assert.throws(() => normalize({ screenshots: { generate: { ...GENERATE, deny: ['settings'] } } }, '/tmp'), /starting with \//);
+  assert.throws(() => normalize({ screenshots: { generate: { ...GENERATE, denyMethods: ['DEL ETE'] } } }, '/tmp'), /request methods/);
+});
+
+test('the script prompt says kit rules win in every mode, and with interact: look asks only to look', async () => {
+  const system = async (extra: Record<string, unknown>) => {
+    const { root, theme, commits } = product();
+    const config = normalize({ screenshots: { generate: { ...GENERATE, ...extra } } }, root);
+    const model = new FakeModel();
+    await generatedCloseUps(model, config, generateOf(config)!, [theme], commits, { max: 4, run: fakeRun(root).run, day: '2026-12-11' });
+    return model.requests.find((r) => r.tool.name === 'close_up_script')!.system;
+  };
+  const use = await system({});
+  assert.match(use, /fill in the fields/);
+  assert.match(use, /Rules for scripts in the kit file .* win over these instructions/);
+  const look = await system({ interact: 'look', deny: ['/settings'], denyMethods: ['DELETE'] });
+  assert.match(look, /Only look/);
+  assert.match(look, /never press a button that saves, sends, approves, rejects, invites or deletes/);
+  assert.doesNotMatch(look, /fill in the fields/);
+  assert.match(look, /Rules for scripts in the kit file .* win over these instructions/);
+  assert.match(look, /Never open or call these paths .*: \/settings/);
+  assert.match(look, /methods DELETE are blocked/);
+});
+
+test('with a deny list, every script and probe imports the kit through a guard, and a denied page is never opened', async () => {
+  const { root, theme, commits } = product();
+  const config = normalize({ screenshots: { generate: { ...GENERATE, deny: ['/settings'], denyMethods: ['DELETE'] } } }, root);
+  const other = { ...theme, title: 'Rate list', effect: 'Rates are listed.' };
+  const model = new FakeModel({ pages: { 'margin-calculator': '/tarieven', 'rate-list': '/settings/rates' } });
+  const guard = join(root, GENERATE.scripts, 'sprint-review-guard.ts');
+  const seen: Record<string, string>[] = [];
+  const { run, rounds } = fakeRun(root);
+  const watched = async () => {
+    const dir = join(root, GENERATE.scripts);
+    seen.push(Object.fromEntries(readdirSync(dir).map((f) => [f, readFileSync(join(dir, f), 'utf8')])));
+    return run();
+  };
+  const got = await generatedCloseUps(model, config, generateOf(config)!, [theme, other], commits, { max: 4, run: watched, day: '2026-12-11' });
+
+  assert.deepEqual(rounds[0], ['probe-margin-calculator.spec.ts'], 'no probe for a page on the deny list');
+  assert.match(seen[0]!['probe-margin-calculator.spec.ts']!, /from "\.\/sprint-review-guard"/, 'the probe imports the guard');
+  assert.match(seen[1]!['margin-calculator.spec.ts']!, /from '\.\/sprint-review-guard'/, "the model's import of the kit goes through the guard");
+  assert.match(seen[1]!['sprint-review-guard.ts']!, /export \* from "\.\.\/kit"[\s\S]*\["\/settings"\][\s\S]*\["DELETE"\]/);
+  assert.match(model.requests.find((r) => r.tool.name === 'close_up_script')!.messages.join('\n'), /Import from "\.\/sprint-review-guard"/);
+  assert.equal(got.pictures.size, 2);
+  assert.ok(!existsSync(guard), 'the guard is deleted with the scripts');
+});
+
+test('a script that gets around the guard is not run', async () => {
+  const { root, theme, commits } = product();
+  const config = normalize({ screenshots: { generate: { ...GENERATE, denyMethods: ['DELETE'] } } }, root);
+  const own = "import { test } from '@playwright/test';\ntest('margin-calculator', async ({ page }) => {});\n";
+  const { run, rounds } = fakeRun(root);
+  const got = await generatedCloseUps(new FakeModel({ scripts: [own, own] }), config, generateOf(config)!, [theme], commits, { max: 4, run, day: '2026-12-11' });
+  assert.deepEqual(rounds, [], 'the command never ran');
+  assert.match(got.checks[0]!.reason, /got around screenshots\.generate\.deny/);
+});
+
+test('the guard: which paths are denied, how a script is made to use it, and that it is valid TypeScript', () => {
+  assert.ok(denied('/settings', ['/settings']));
+  assert.ok(denied('/settings/team?tab=1', ['/settings/']));
+  assert.ok(!denied('/settingsx', ['/settings']));
+  assert.ok(!denied('/rates', ['/settings', '/admin']));
+
+  assert.equal(throughGuard("import { test, closeUp } from '../kit';\nimport type { Page } from '@playwright/test';\n", '../kit', './g'), "import { test, closeUp } from './g';\nimport type { Page } from '@playwright/test';\n");
+  assert.equal(throughGuard('import { test } from "../kit.ts"', '../kit', './g'), 'import { test } from "./g"');
+  assert.equal(throughGuard("import { test } from '../kit';\nimport { chromium } from 'playwright';\n", '../kit', './g'), null, 'its own browser');
+  assert.equal(throughGuard("import { test } from './other';\n", '../kit', './g'), null, 'not the kit');
+
+  const out = ts.transpileModule(guardModule('../kit', ['/settings'], ['DELETE']), { reportDiagnostics: true, compilerOptions: { module: ts.ModuleKind.ESNext } });
+  assert.deepEqual(out.diagnostics, []);
+});
+
+test('a kit that logs in to a site that is not this machine is found, for doctor to warn about', () => {
+  const { root } = product();
+  const at = (text: string) => (writeFileSync(join(root, 'web/e2e/fixtures.ts'), text), kitLogsInElsewhere(root, GENERATE.kit, GENERATE.scripts));
+  assert.equal(at("export const BASE = 'https://staging.acme.io'; export const login = { password: process.env.PW };\n"), 'staging.acme.io');
+  assert.equal(at("export const BASE = 'http://localhost:5173'; export const login = { password: 'x' };\n"), null, 'this machine');
+  assert.equal(at("export const AVATAR = 'https://i.pravatar.cc/100';\n"), null, 'a URL, but no login');
 });

@@ -57,7 +57,7 @@ Commit, pull request, issue and release note text is treated as untrusted: it's 
 - **No issue text:** `issues: false`. Linear and Jira are off unless you turn them on; issue keys only ever go to the tracker they belong to, and the Jira token only to `JIRA_BASE_URL` over https. Run notes and `doctor` name a missing or rejected token, never its value.
 - **No release notes:** `changelog: false` and `github: { releases: false }`.
 - **Less of the log:** `model.maxInputChars`.
-- **No code at all:** leave `screenshots.generate` out. With it on, the scripts the model writes run on your machine through your own command, like the tests in your repository: keep the command to your test runner on test data, and the scripts folder out of git.
+- **No code at all:** leave `screenshots.generate` out. With it on, the scripts the model writes run on your machine through your own command, like the tests in your repository: keep the command to your test runner on test data, and the scripts folder out of git. sprint-review does not stop a script from changing data or opening a page; your kit decides what a click can reach. Mock your app's API in the kit; against a live environment, set `interact: look` and a `deny` list ([what a script may do](screenshots.md#what-a-script-may-do)).
 
 ### Where the data goes, per provider
 
