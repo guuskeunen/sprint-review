@@ -415,5 +415,6 @@ model:
 | `dir` | `sprint-reviews` | Each review goes in `<dir>/<last day of the sprint>/`. `--out` overrides the whole path. |
 | `markdown` | `true` | Also write `review.md`. |
 | `pptx` | `auto` | Also write `deck.pptx`, an editable PowerPoint with speaker notes. `auto` writes it whenever `pptxgenjs` is installed (`npm i -D pptxgenjs`); `true` requires it, `false` turns it off. `--pptx` asks for it for one run. |
+| `pptxFonts` | `safe` | The fonts `deck.pptx` names. `safe`: a brand font that not every Windows and Mac computer has becomes Arial, so the file looks the same everywhere. `brand`: your brand's fonts as named, for when everyone who opens it has them installed. See [PowerPoint](editing.md#powerpoint). |
 
 Every run also adds a line to `<dir>/costs.csv`: the dates, the models that answered, the tokens and the estimated cost in US dollars (input read from or written to the prompt cache priced at its own rate). The CLI prints the run's cost and the total so far.

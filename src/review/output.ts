@@ -51,5 +51,5 @@ export function resultOf(written: Written, review: Review): Record<string, strin
 /** The review as a PowerPoint, in the config's brand: for deck.pptx and the editor's download. */
 export function pptxOf(review: Review, config: Config): Promise<Buffer> {
   const brand = resolvedBrand(config);
-  return renderPptx(review, { color: brand.color, logo: brand.logo, coverLogo: coverLogo(config), fonts: brand.fonts, labels: config.labels, goal: config.goal, theme: config.brand.theme, deck: config.deck });
+  return renderPptx(review, { color: brand.color, logo: brand.logo, coverLogo: coverLogo(config), fonts: brand.fonts, labels: config.labels, goal: config.goal, theme: config.brand.theme, deck: config.deck, fontMode: config.output.pptxFonts });
 }

@@ -162,8 +162,11 @@ export interface Config {
   usage: string | null;
   limits: { themes: number; alsoShipped: number; themeScreens: number; changedScreens: number; commits: number };
   model: ModelConfig;
-  /** pptx: auto writes deck.pptx whenever pptxgenjs is installed. */
-  output: { dir: string; markdown: boolean; pptx: boolean | 'auto' };
+  /**
+   * pptx: auto writes deck.pptx whenever pptxgenjs is installed. pptxFonts: safe names fonts every
+   * computer has (a brand font that not all have becomes Arial); brand names the brand's own fonts.
+   */
+  output: { dir: string; markdown: boolean; pptx: boolean | 'auto'; pptxFonts: 'safe' | 'brand' };
   deck: DeckConfig;
   /** Post the summary to Slack after generating. The webhook URL comes from SLACK_WEBHOOK_URL. */
   slack: boolean;
@@ -318,10 +321,17 @@ export function normalize(raw: unknown, root: string): Config {
       dir: str(output.dir, 'output.dir') ?? 'sprint-reviews',
       markdown: output.markdown === undefined ? true : bool(output.markdown, 'output.markdown'),
       pptx: output.pptx === undefined || output.pptx === 'auto' ? 'auto' : bool(output.pptx, 'output.pptx'),
+      pptxFonts: pptxFontsOf(output.pptxFonts),
     },
     deck: deckConfig(r.deck, preset),
     slack: r.slack === undefined ? false : bool(r.slack, 'slack'),
   };
+}
+
+function pptxFontsOf(value: unknown): 'safe' | 'brand' {
+  const v = str(value, 'output.pptxFonts') ?? 'safe';
+  if (v !== 'safe' && v !== 'brand') throw new ConfigError(`output.pptxFonts must be safe or brand, not "${v}".`);
+  return v;
 }
 
 /** The deck settings when there is no config, such as for a review rendered as a library call. */

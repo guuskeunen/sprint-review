@@ -86,6 +86,10 @@ npx @guuskeunen/sprint-review render sprint-reviews/2026-11-16/review.json
 
 Some teams present from PowerPoint or Keynote, or want to add a slide by hand. When `pptxgenjs` is installed (`npm i -D pptxgenjs`), `deck.pptx` is written next to the deck with every review: the same slides, editable, with the speaker notes in the notes pane. That's `output.pptx: auto`, the default; `false` turns it off, `true` makes a missing `pptxgenjs` an error, and `--pptx` asks for it for one run. `render` and the editor rebuild it too.
 
+It has the HTML deck's look: the cover and the closing on your brand color with the rings, framed screenshots, the theme icons, the value chip, and lines between rows. Every text stays a text box you can edit. A screenshot with blank page around it is trimmed, and one too tall to read whole shows its top across the frame.
+
+**Fonts.** A PowerPoint file names its fonts but can't carry web fonts, and a computer without them picks any substitute (LibreOffice picks a serif, with other line breaks). So by default (`output.pptxFonts: safe`) a brand font that not every Windows and Mac computer has becomes Arial in `deck.pptx`; Arial, Georgia, Verdana, Tahoma, Trebuchet MS, Times New Roman and Courier New stay as they are. If everyone who opens the file has your brand fonts installed, `output.pptxFonts: brand` names them instead. The HTML deck carries its fonts inside, so it is not affected.
+
 `npm audit` may then report `image-size`: `pptxgenjs` lists it as a dependency but never calls it, so the advisory doesn't reach sprint-review, and only a `pptxgenjs` release can remove it. To clear the report, add this to your `package.json`:
 
 ```json
