@@ -24,6 +24,8 @@ interface ScreenCommon {
   local: LocalShots | null;
   /** Close-ups the model writes a script for at review time, per theme without a picture: beside the source's, or the only ones (source local). */
   generate: GeneratedShots | null;
+  /** Fail the run when today's screenshots could not be taken, or the deck has none: for CI, so a deck without pictures is never green. */
+  required: boolean;
 }
 
 /**
@@ -123,22 +125,23 @@ export function screenshots(value: unknown): ScreenshotConfig {
   const ig = obj(s.ignore ?? {}, 'screenshots.ignore');
   const ignore = { left: int(ig.left, 'screenshots.ignore.left', 0, 0, 4000), top: int(ig.top, 'screenshots.ignore.top', 0, 0, 4000) };
   const videos = strMap(s.videos, 'screenshots.videos');
+  const required = s.required === undefined ? false : bool(s.required, 'screenshots.required');
   for (const [k, v] of Object.entries(videos)) if (!/\.(mp4|webm)$/i.test(v)) throw new ConfigError(`screenshots.videos.${k} must be an .mp4 or .webm file.`);
   if (source === 'none') return { source: 'none' };
   if (source === 'local') {
     if (!local && !generate) throw new ConfigError('screenshots.local or screenshots.generate is required when screenshots.source is local: the command that takes the pictures and the folder it writes them to.');
-    return { source: 'local', names, descriptions, check, closeUps, ignore, videos, local, generate };
+    return { source: 'local', names, descriptions, check, closeUps, ignore, videos, local, generate, required };
   }
   if (source === 'git') {
     const dir = str(s.dir, 'screenshots.dir');
     if (!dir) throw new ConfigError('screenshots.dir is required when screenshots.source is git.');
-    return { source: 'git', dir: dir.replace(/\/+$/, ''), names, descriptions, check, closeUps, ignore, videos, local, generate };
+    return { source: 'git', dir: dir.replace(/\/+$/, ''), names, descriptions, check, closeUps, ignore, videos, local, generate, required };
   }
   if (source === 'folder') {
     const before = str(s.before, 'screenshots.before');
     const after = str(s.after, 'screenshots.after');
     if (!before || !after) throw new ConfigError('screenshots.before and screenshots.after are required when screenshots.source is folder.');
-    return { source: 'folder', before, after, names, descriptions, check, closeUps, ignore, videos, local, generate };
+    return { source: 'folder', before, after, names, descriptions, check, closeUps, ignore, videos, local, generate, required };
   }
   if (source === 'capture') {
     const pages: CaptureConfig['pages'] = {};
@@ -164,6 +167,7 @@ export function screenshots(value: unknown): ScreenshotConfig {
       videos,
       local,
       generate,
+      required,
       capture: {
         pages,
         baseUrl: str(s.baseUrl, 'screenshots.baseUrl'),

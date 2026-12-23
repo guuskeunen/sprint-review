@@ -66,6 +66,9 @@ ${bold('Options for generate')}
   --slack           Post the summary to SLACK_WEBHOOK_URL
   --deck-url <url>  Link to the published deck, for the Slack message
   --dry-run         Show what would be sent to the AI, without calling it
+  --require-screenshots
+                    Fail when the screenshots set up in the config were not taken,
+                    or the deck has none (screenshots.required)
   --no-edit         Don't open the deck and start the editor afterwards (never in CI or without a terminal)
   -c, --config      Path to the config file
   -q, --quiet       Only print the paths of what was written
@@ -119,6 +122,7 @@ async function main(argv: string[]): Promise<number> {
       repos: { type: 'string' },
       parallel: { type: 'string' },
       'dry-run': { type: 'boolean' },
+      'require-screenshots': { type: 'boolean' },
       'no-edit': { type: 'boolean' },
       quiet: { type: 'boolean', short: 'q' },
       json: { type: 'boolean' },
@@ -161,10 +165,14 @@ async function main(argv: string[]): Promise<number> {
   }
 }
 
-type Flags = { 'no-edit'?: boolean; since?: string; until?: string; from?: string; to?: string; out?: string; config?: string; 'dry-run'?: boolean; quiet?: boolean; json?: boolean; pptx?: boolean; slack?: boolean; 'deck-url'?: string };
+type Flags = { 'no-edit'?: boolean; since?: string; until?: string; from?: string; to?: string; out?: string; config?: string; 'dry-run'?: boolean; 'require-screenshots'?: boolean; quiet?: boolean; json?: boolean; pptx?: boolean; slack?: boolean; 'deck-url'?: string };
 
 async function run(flags: Flags): Promise<number> {
-  const config = await withBrand(configOrDefaults(flags.config));
+  let config = await withBrand(configOrDefaults(flags.config));
+  if (flags['require-screenshots']) {
+    if (config.screenshots.source === 'none') throw new ConfigError('--require-screenshots needs screenshots in the config: there are none to require.');
+    config = { ...config, screenshots: { ...config.screenshots, required: true } };
+  }
   const range = rangeFrom(flags, config);
   const quiet = flags.quiet || flags.json;
 

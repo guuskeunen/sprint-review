@@ -261,6 +261,12 @@ Point `local.command` at that project, `local.output` at `review-shots`, and add
 - **Hide floating widgets with `style`** (or `stylePath` on `toHaveScreenshot`). A `<style>` tag added with `page.addStyleTag` can be blocked by the page's Content Security Policy, and the widget stays in the picture without an error.
 - **Keeping close-ups in your visual tests instead?** `--update-snapshots` rewrites only pictures that fail the comparison, so a change under the suite's tolerance (a small widget in a large picture) keeps the old picture. Delete the file to write it fresh.
 
+## When pictures are missing
+
+Everything that goes wrong with the pictures is a warning in `checks.md`, not only a line in the log: screenshots that could not be taken (a browser that doesn't start, a `local` command that fails), pages `capture` skipped, pictures left out because of their date, a video that isn't there or is over 8 MB, and a deck with no picture at all although screenshots are set up. In CI, the job summary shows them.
+
+To fail the run instead, set `required: true` (or pass `--require-screenshots`). A capture that fails then stops the run before any model call, so it costs nothing; a deck that ends up without any picture fails at the end. `sprint-review doctor` starts the browser to check it works.
+
 ## File names
 
 | File name | Screen key | Device |

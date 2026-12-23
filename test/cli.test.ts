@@ -24,3 +24,17 @@ test('a dry run reads the pull requests too, and says when it skips them', () =>
   const out = execFileSync('node', [cli, 'generate', '--dry-run', '--since', '2026-11-03', '--until', '2026-11-16'], { cwd: dir, env, stdio: 'pipe' }).toString();
   assert.match(out, /Pull requests skipped: no GITHUB_TOKEN or GH_TOKEN/);
 });
+
+test('--require-screenshots without screenshots in the config is an error, before anything is read or paid for', () => {
+  const dir = demoRepo();
+  const cli = new URL('../src/cli.ts', import.meta.url).pathname;
+  let failed: { status?: number; stderr?: Buffer } = {};
+  try {
+    execFileSync('node', [cli, 'generate', '--require-screenshots', '--no-edit'], { cwd: dir, stdio: 'pipe', env: { ...process.env, ANTHROPIC_API_KEY: '' } });
+  } catch (e) {
+    failed = e as typeof failed;
+  }
+  assert.equal(failed.status, 1);
+  assert.match(String(failed.stderr), /--require-screenshots needs screenshots in the config/);
+});
+

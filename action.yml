@@ -46,6 +46,10 @@ inputs:
     description: Also write deck.pptx, an editable PowerPoint.
     required: false
     default: 'false'
+  require-screenshots:
+    description: Fail when the screenshots set up in the config were not taken (a browser that does not start, a command that fails) or the deck has none, instead of publishing a deck without pictures.
+    required: false
+    default: 'false'
   slack:
     description: Post the summary to Slack. Set SLACK_WEBHOOK_URL in the step's env from a secret.
     required: false
@@ -110,6 +114,7 @@ runs:
         SR_DEFAULT_TOKEN: ${{ github.token }}
         SR_PPTX: ${{ inputs.pptx }}
         SR_SLACK: ${{ inputs.slack }}
+        SR_REQUIRE_SCREENSHOTS: ${{ inputs.require-screenshots }}
         SR_DECK_URL: ${{ inputs.deck-url }}
         SR_CONFIG: ${{ inputs.config }}
         SR_SINCE: ${{ inputs.since }}
@@ -139,6 +144,7 @@ runs:
         [ -n "$SR_OUT" ] && args+=(--out "$SR_OUT")
         [ "$SR_PPTX" = "true" ] && args+=(--pptx)
         [ "$SR_SLACK" = "true" ] && args+=(--slack)
+        [ "$SR_REQUIRE_SCREENSHOTS" = "true" ] && args+=(--require-screenshots)
         [ -n "$SR_DECK_URL" ] && args+=(--deck-url "$SR_DECK_URL")
         # PowerPoint export needs pptxgenjs next to the package: an optional peer, not installed by default.
         pkgs=(-p "@guuskeunen/sprint-review@${SR_VERSION}")
