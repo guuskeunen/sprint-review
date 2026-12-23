@@ -32,7 +32,8 @@ function luminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-function mix(a: string, b: string, t: number): string {
+/** Two #rrggbb colors mixed: t of the way from a to b. */
+export function mix(a: string, b: string, t: number): string {
   const [x, y] = [rgb(a), rgb(b)];
   return `#${x.map((v, i) => Math.round(v + (y[i]! - v) * t).toString(16).padStart(2, '0')).join('')}`;
 }
