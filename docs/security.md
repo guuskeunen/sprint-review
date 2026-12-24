@@ -69,6 +69,7 @@ Data handling follows **your** agreement with the provider you pick. sprint-revi
 | `openai` | OpenAI API | |
 | `azure` | Your Azure OpenAI resource | Stays in your Azure tenant and region |
 | `bedrock` | Amazon Bedrock in your AWS account and region | Uses your AWS credentials or a Bedrock API key |
+| `vertex` | Vertex AI in your Google Cloud project and the location you set (`eu`, a region, or `global`) | Uses a service account key or your gcloud login; the key never leaves this machine: a request signed with it goes to Google's sign-in (`oauth2.googleapis.com`), and the hour-long access token it returns goes to Vertex AI |
 | `openrouter`, `gemini`, `mistral` | That service | |
 | `ollama`, `lmstudio` | A model on your own machine or server | **Nothing leaves your network** |
 

@@ -182,7 +182,7 @@ brand:
 The website is read once per run. When it can't be reached the run stops with a clear error; set `color` and `logo` yourself to not depend on it.
 
 ### `productPaths`
-Folders (path prefixes) that hold product code. A commit that only touches files outside them can't carry a theme or the headline; whatever the AI writes about it moves under the hood. Default: empty, meaning every commit counts. Strongly recommended for monorepos.
+Folders (path prefixes) that hold product code. A commit that only touches files outside them can't carry a theme or the headline; whatever the AI writes about it moves under the hood. A range in which no commit touches them (a patch release of CI, docs or tests) makes a short deck without asking the model: the cover, "No product changes", and the commits under the hood. `checks.md` then names the folders the commits did touch, and `doctor` warns when few of the sprint's commits touch `productPaths`. Default: empty, meaning every commit counts. Strongly recommended for monorepos.
 
 ```yaml
 productPaths: [apps/web/src/, apps/api/app/, packages/ui/]
@@ -389,7 +389,7 @@ A theme's layout (beside its screenshot, a large screenshot, the icon, or a card
 
 | Key | Default | Description |
 |---|---|---|
-| `provider` | `anthropic` | `anthropic`, `bedrock`, `openai`, `azure`, `openrouter`, `gemini`, `mistral`, `ollama` or `lmstudio`. See [models and providers](models.md). |
+| `provider` | `anthropic` | `anthropic`, `bedrock`, `openai`, `azure`, `openrouter`, `gemini`, `vertex`, `mistral`, `ollama` or `lmstudio`. See [models and providers](models.md). |
 | `name` | `claude-opus-5-5` | The model for every call. Required for every provider but `anthropic`. |
 | `fallback` | `claude-sonnet-5-5` | Used when the first model fails after retries. `null` to turn off. Default none for other providers. |
 | `maxTokens` | `16000` | Room for each answer. Thinking models count their thinking against it too; when it runs out, the error says so. |
@@ -397,10 +397,12 @@ A theme's layout (beside its screenshot, a large screenshot, the icon, or a card
 | `mode` | `tools` | `json` asks for JSON matching the schema instead of forcing a tool call. Default `json` for `ollama` and `lmstudio`. |
 | `maxInputChars` | `120000` | How much of the commit log the model gets. `24000` for local models. A longer sprint is fitted to it: a line for every product commit first, then details as far as they fit; `checks.md` counts what was left out. |
 | `region` | `AWS_REGION` | `bedrock` only. |
-| `price` | list price | `{ input, output }`: US dollars per million tokens, for the cost of each run. Built in for Claude on the Anthropic API and for Gemini; set it for Bedrock, Azure, OpenRouter, a gateway, or a model the list doesn't know. Add `cacheRead` and `cacheWrite` for the price of cached input; without them it is estimated from `input` (see [prompt caching](models.md#prompt-caching)). |
+| `project` | `GOOGLE_CLOUD_PROJECT`, then the key file's | `vertex` only: the Google Cloud project. |
+| `location` | `GOOGLE_CLOUD_LOCATION`, then `global` | `vertex` only: `global`, `eu`, `us` or a region such as `europe-west4`. Not every model is offered everywhere. |
+| `price` | list price | `{ input, output }`: US dollars per million tokens, for the cost of each run. Built in for Claude on the Anthropic API and for Gemini (also on Vertex AI); set it for Bedrock, Azure, OpenRouter, a gateway, or a model the list doesn't know. Add `cacheRead` and `cacheWrite` for the price of cached input; without them it is estimated from `input` (see [prompt caching](models.md#prompt-caching)). |
 | `cache` | `true` | Mark the parts of each prompt that repeat for the provider's prompt cache (Anthropic and Bedrock), so a repeat costs less. `false` sends no cache marks, for a gateway or an older Bedrock model that rejects them. OpenAI-compatible services cache on their own either way. |
 
-The key always comes from the environment, never from the config, so the config can be committed: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `AZURE_OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `MISTRAL_API_KEY`, or `AWS_BEARER_TOKEN_BEDROCK` (or AWS access keys) for Bedrock. Local models need none.
+The key always comes from the environment, never from the config, so the config can be committed: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `AZURE_OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `MISTRAL_API_KEY`, or `AWS_BEARER_TOKEN_BEDROCK` (or AWS access keys) for Bedrock. Vertex AI reads a service account key file from `GOOGLE_APPLICATION_CREDENTIALS`, or gcloud's login. Local models need none.
 
 ```yaml
 model:

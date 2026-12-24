@@ -2,8 +2,9 @@ import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { basename, extname, resolve } from 'node:path';
 import type { Config } from '../config.ts';
 import { coverScreens, planDeck, themeSlides } from '../deck/plan.ts';
-import type { ChangedScreen, Check, Commit, Milestone, Review, ReviewScreen, ReviewTheme, UsageMetric, WrittenTheme } from '../types.ts';
-import { localDay, type Range, type RepoHistory } from '../git/history.ts';
+import type { ChangedScreen, Check, Commit, HoodItem, HoodKind, Milestone, Review, ReviewScreen, ReviewTheme, UsageMetric, WrittenTheme } from '../types.ts';
+import { commitType, localDay, pathsTouched, withoutType, type Range, type RepoHistory } from '../git/history.ts';
+import { HOOD_POINTS } from '../ai/answer.ts';
 import { rangeDays, screens as openScreens, type Screens } from '../screens/screenshots.ts';
 import { capture, CaptureError } from '../screens/capture.ts';
 import { takeLocal } from '../screens/local.ts';
@@ -13,7 +14,7 @@ import { Breaker, checkPicks, describeChanges, describePictures, type Looking, t
 import { alreadyCloseUp, closeUp } from '../screens/close-ups.ts';
 import { bufferSize } from '../deck/images.ts';
 import { NO_MEMORY, pictureMemory } from '../ai/picture-memory.ts';
-import { readSprint, withContext } from './sprint.ts';
+import { readSprint, withContext, type Sprint } from './sprint.ts';
 import type { ModelClient, Usage } from '../ai/model.ts';
 import { githubReleases, githubRepo, githubToken, wantsGithub } from '../git/github.ts';
 import { betweenRefs, changelogReleases, inRange, merged, notesText, releasedVersions, type Release } from '../git/releases.ts';
@@ -99,10 +100,11 @@ export async function generate(config: Config, options: GenerateOptions): Promis
   let commits = sprint.commits;
   const onlyPaths = [...new Set(sprint.sources.flatMap((s) => s.onlyPaths))];
   if (!commits.length) throw new NothingToReview(`No commits found ${describe(range)}${onlyPaths.length ? ` that touch ${onlyPaths.join(', ')} (onlyPaths)` : ''}.`);
-  // Nothing a user would notice: say so before paying for a model call.
+  // Nothing a user would notice (a patch release of CI, docs or tests): a short deck, without paying for a model call.
   const productPaths = [...new Set(sprint.sources.flatMap((s) => s.productPaths))];
   if (productPaths.length && !commits.some((c) => c.product)) {
-    throw new NothingToReview(`None of the ${commits.length} commit${commits.length === 1 ? '' : 's'} ${describe(range)} touch the product code (productPaths: ${productPaths.join(', ')}). Check productPaths in the config, or pick another range.`);
+    step(`None of the ${commits.length} commit${commits.length === 1 ? '' : 's'} ${describe(range)} touch productPaths: a short deck, without the model`);
+    return noProductChanges(config, sprint, productPaths, options.fetch ?? fetch, step, fontNotes);
   }
   step(`Found ${commits.length} commit${commits.length === 1 ? '' : 's'} ${describe(range)}`);
 
@@ -216,6 +218,68 @@ export async function generate(config: Config, options: GenerateOptions): Promis
   }
   step('Building the deck');
   return { review, ...render(review, config), usage, cost, models };
+}
+
+/**
+ * The deck for a range that changed nothing in the product: the cover, "No product changes",
+ * and the commits under the hood, as their subjects say. checks.md says why, and where the
+ * commits went, so a folder productPaths misses is easy to spot.
+ */
+async function noProductChanges(config: Config, sprint: Sprint, productPaths: string[], fetchImpl: typeof fetch, step: (m: string) => void, fontNotes: string[]): Promise<Generated> {
+  const { history, range, commits, missed } = sprint;
+  const t = labelsFor(config.language, config.labels);
+  const { end } = await history.ends(range);
+  const until = range.kind === 'dates' ? range.until : (commits[0]?.date ?? today());
+  const from = range.kind === 'dates' ? range.from : (commits.at(-1)?.date ?? until);
+  const releases = await sprintReleases(config, history, { end, from, until, token: githubToken() }, fetchImpl, step);
+  const touched = pathsTouched(commits, productPaths);
+  const n = `${commits.length} commit${commits.length === 1 ? '' : 's'}`;
+  const review: Review = {
+    version: 1,
+    title: t.sprintReview,
+    period: fill(t.period, { from: shortDate(from, config.language), until: longDate(until, config.language) }),
+    from,
+    until,
+    language: config.language,
+    organization: config.organization,
+    product: config.product.name,
+    headline: t.noProductChanges,
+    summaryNotes: null,
+    themes: [],
+    underTheHood: hoodOf(commits),
+    questions: [],
+    screens: [],
+    milestones: [],
+    usage: readUsage(config),
+    checks: [
+      ...(missed ? [{ kind: 'warning' as const, text: 'Not the whole sprint', reason: missed }] : []),
+      ...fontNotes.map((m) => ({ kind: 'warning' as const, text: 'Brand font', reason: m })),
+      {
+        kind: 'warning',
+        text: 'No product changes',
+        reason: `None of the ${n} ${describe(range)} touch the product code (productPaths: ${productPaths.join(', ')}), so the deck has no themes and the model was not asked.${touched.length ? ` The commits changed (files per folder): ${touched.join(', ')}.` : ''} If one of those is product code, add it to productPaths and make the review again.`,
+      },
+    ],
+    ...(releases.length ? { released: releasedVersions(releases) } : {}),
+  };
+  step('Building the deck');
+  return { review, ...render(review, config), usage: totalUsage([]), cost: { usd: 0, unpriced: [] }, models: [] };
+}
+
+const HOOD_KIND_OF_TYPE: Record<string, HoodKind> = { fix: 'reliability', perf: 'speed' };
+
+/** The commits as lines under the hood, in their own words: fixes, speed and security first, then upkeep. */
+function hoodOf(commits: Commit[]): HoodItem[] {
+  const items: HoodItem[] = [];
+  for (const c of commits) {
+    const text = withoutType(c.subject);
+    if (!text) continue;
+    const line = text[0]!.toUpperCase() + text.slice(1);
+    if (items.some((x) => x.text === line)) continue;
+    const kind = /secur|vulnerab|\bcve-/i.test(c.subject) ? 'security' : (HOOD_KIND_OF_TYPE[commitType(c.subject) ?? ''] ?? 'maintenance');
+    items.push({ text: line, kind });
+  }
+  return [...items.filter((x) => x.kind !== 'maintenance'), ...items.filter((x) => x.kind === 'maintenance')].slice(0, HOOD_POINTS);
 }
 
 /**

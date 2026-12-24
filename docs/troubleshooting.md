@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with `npx @guuskeunen/sprint-review doctor`. It checks the config, the git history (and whether the checkout misses commits of the sprint that `origin/main` or `origin/develop` has), the API key (with Anthropic, OpenAI, Gemini, Mistral and OpenRouter it asks the provider whether the key works and the model exists, which costs nothing; Azure, Bedrock and local models are checked for a key or a running server only) and your Node version, and says how to fix each one.
+Start with `npx @guuskeunen/sprint-review doctor`. It checks the config, the git history (and whether the checkout misses commits of the sprint that `origin/main` or `origin/develop` has), the API key (with Anthropic, OpenAI, Gemini, Mistral and OpenRouter it asks the provider whether the key works and the model exists, which costs nothing; with Vertex AI it signs in and names the account, project and location; Azure, Bedrock and local models are checked for a key or a running server only) and your Node version, and says how to fix each one.
 
 Add `--live` to also try the model, as a run would call it: one tiny tool call, plus one 64x64 picture when screenshots are set up with `screenshots.check` on. It costs a fraction of a cent (nothing with a local model) and says which model answered and how long it took. It catches what a key check can't: a model id the provider doesn't take (such as `gemini-3.1-pro` for `gemini-3.1-pro-preview`), a model that takes no tool calls, one that doesn't read images, and a rate limit or empty quota. Only the configured model is asked, not `model.fallback`, so a wrong id can't hide behind it. Without `--live`, doctor makes no model call. In the MCP server, `check_sprint_review_setup` takes `live: true` for the same check.
 
@@ -52,8 +52,8 @@ Every theme and the headline failed the checks, usually because the sprint has o
 ### A theme I expected is missing
 Look in `checks.md`. A point that named no real commit, or broke a rule, was dropped there. A theme that lost all its points was dropped too.
 
-### Everything is under the hood
-Your `productPaths` probably don't match. They're path prefixes from the repository root, such as `src/` or `apps/web/src/`. Run `--dry-run`: commits marked `[no product code]` didn't match.
+### Everything is under the hood, or "No product changes"
+Your `productPaths` probably don't match. They're path prefixes from the repository root, such as `src/` or `apps/web/src/`. Run `--dry-run`: commits marked `[no product code]` didn't match. When no commit in the range matches, the deck says "No product changes" and the run still succeeds; the "No product changes" check in `checks.md` lists the folders the commits changed, so a missing one is easy to spot. `sprint-review doctor` warns about it too.
 
 ### "Screenshots not taken" or "No screenshots in the deck" in checks.md
 The pictures set up in the config weren't taken, so the deck has only the ones that were there already, or none. The check says why. Most often the browser doesn't start: run `sprint-review doctor`, which starts it, and install it with `npx playwright install --with-deps chromium` (in CI, before the sprint-review step). "Some screenshots not taken" names the pages whose step failed or whose element wasn't found; the log says which. To fail the run instead of making a deck without pictures, set `screenshots.required: true` or pass `--require-screenshots`.

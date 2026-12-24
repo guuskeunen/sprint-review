@@ -239,13 +239,37 @@ export const NON_PRODUCT_TYPES = ['ci', 'build', 'test', 'docs', 'chore'];
 
 /** The type of a Conventional Commit subject (`feat(scope)!: …` gives `feat`), or null. */
 export function commitType(subject: string): string | null {
-  return /^([a-z]+)(\([^)]*\))?!?:\s/i.exec(subject)?.[1]?.toLowerCase() ?? null;
+  return CONVENTIONAL.exec(subject)?.[1]?.toLowerCase() ?? null;
+}
+
+const CONVENTIONAL = /^([a-z]+)(\([^)]*\))?!?:\s/i;
+
+/** A subject without its Conventional Commit type: `fix(ci): retry the upload` gives `retry the upload`. */
+export function withoutType(subject: string): string {
+  return subject.replace(CONVENTIONAL, '').trim();
 }
 
 /** Without a file list nothing is known, so the commit counts. No product paths set: every commit counts. */
 export function touchesProduct(files: string[], productPaths: string[]): boolean {
   if (productPaths.length === 0 || files.length === 0) return true;
   return files.some((f) => productPaths.some((p) => f.startsWith(p)));
+}
+
+/**
+ * Where commits went: files changed per folder, two levels deep (a file at the top by its name),
+ * most first. For spotting a folder productPaths misses; paths under `skip` are left out.
+ */
+export function pathsTouched(commits: { files: string[] }[], skip: string[] = [], max = 8): string[] {
+  const counts = new Map<string, number>();
+  for (const c of commits) {
+    for (const f of c.files) {
+      if (skip.some((p) => f.startsWith(p))) continue;
+      const parts = f.split('/');
+      const key = parts.length > 2 ? `${parts[0]}/${parts[1]}/` : parts.length === 2 ? `${parts[0]}/` : f;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+  }
+  return [...counts].sort((a, b) => b[1] - a[1]).slice(0, max).map(([k, n]) => `${k} (${n})`);
 }
 
 /** Co-authored-by and similar trailer lines say nothing about the change. */

@@ -10,6 +10,7 @@ import type { ModelAnswer, ModelClient, ModelRequest, Usage } from './model.ts';
  * it as output. Sources, checked 2026-11-21:
  * - Anthropic: https://platform.claude.com/docs/en/about-claude/pricing
  * - Google: https://ai.google.dev/gemini-api/docs/pricing (standard paid tier)
+ * Vertex AI gets the Gemini prices, as Google lists the standard tier there at the same price.
  * Through Bedrock, Azure, OpenRouter or a gateway the price is theirs: set model.price.
  */
 const LIST_PRICES: Record<'anthropic' | 'gemini', Record<string, [from: string, input: number, output: number][]>> = {
@@ -52,7 +53,7 @@ export interface Call extends Usage {
 function cacheRates(provider: ModelConfig['provider'], model: string): { read: number; write: number } {
   if (provider === 'anthropic' || (provider === 'bedrock' && /anthropic\.claude/i.test(model))) return { read: 0.1, write: 1.25 };
   if (provider === 'bedrock') return { read: 0.25, write: 1 };
-  if (provider === 'gemini') return { read: 0.25, write: 1 };
+  if (provider === 'gemini' || provider === 'vertex') return { read: 0.25, write: 1 };
   if (provider === 'openai' || provider === 'azure') return { read: 0.1, write: 1 };
   return { read: 0.5, write: 1 };
 }
@@ -72,8 +73,10 @@ export interface Cost {
 /** The price of one model on a day: model.price from the config first, then the list prices. */
 export function priceOf(config: ModelConfig, model: string, on: string): Price | null {
   if (config.price) return withCacheRates(config, model, config.price.input, config.price.output, 'config');
-  if (config.provider !== 'anthropic' && config.provider !== 'gemini') return null;
-  const rows = LIST_PRICES[config.provider][model.replace(/^models\//, '')] ?? [];
+  // Vertex AI lists Gemini at the Gemini API's prices; it names the model google/gemini-....
+  const list = config.provider === 'vertex' ? 'gemini' : config.provider;
+  if (list !== 'anthropic' && list !== 'gemini') return null;
+  const rows = LIST_PRICES[list][model.replace(/^(models|google)\//, '')] ?? [];
   const row = rows.filter(([from]) => from <= on).at(-1);
   return row ? withCacheRates(config, model, row[1], row[2], 'list') : null;
 }
