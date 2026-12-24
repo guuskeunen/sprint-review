@@ -33,7 +33,7 @@ Quick start (Node 22+, inside a git repository):
 
 ## Facts
 
-- Models: Anthropic by default (claude-opus-5-5, falling back to claude-sonnet-5-5). Also `model.provider`: bedrock, azure, openai, openrouter, gemini, mistral, ollama, lmstudio (local: nothing leaves the network).
+- Models: Anthropic by default (claude-opus-5-5, falling back to claude-sonnet-5-5). Also `model.provider`: bedrock, azure, openai, openrouter, gemini, vertex (Gemini on Google Cloud, with a service account and a location), mistral, ollama, lmstudio (local: nothing leaves the network).
 - Sends commit subjects, bodies, file names and (with GITHUB_TOKEN) pull request descriptions. Never source code.
 - Checks in code: each point must cite real commit hashes or it is dropped; ci/build/test/docs/chore commits only go under the hood; word limits; ticket and PR numbers stripped; a team word list applied; a second model call reads only the slides and flags unclear lines, which are rewritten once and checked again. All logged in checks.md.
 - Brand: `brand.color`, `brand.logo`, `brand.fonts`, or `brand.from` with a website (`https://...`) or a `.pptx` to take the color, fonts and logo from it. `brand.theme: light` (default) or `dark`.

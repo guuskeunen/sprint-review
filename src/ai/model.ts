@@ -293,20 +293,23 @@ function reason(e: unknown): string {
 const OPENAI_API = 'https://api.openai.com/v1';
 
 /**
- * OpenAI's Chat Completions API and everything that speaks it: OpenRouter, Gemini, Mistral, Azure,
+ * OpenAI's Chat Completions API and everything that speaks it: OpenRouter, Gemini, Vertex AI, Mistral, Azure,
  * Ollama, LM Studio. Forced to answer through one function, with the same retries and fallback
  * as the Anthropic client. A model that answers in text instead still works: the JSON is taken
  * from the text, and checked like any other answer.
  */
+/** A key, or a function that gives the current one: a token that runs out, such as Vertex AI's. */
+export type ApiKey = string | (() => Promise<string>);
+
 export class OpenAIClient implements ModelClient {
-  private readonly apiKey: string;
+  private readonly apiKey: ApiKey;
   private readonly model: string;
   private readonly fallback: string | null;
   private readonly fetchImpl: typeof fetch;
   private readonly url: string;
   private readonly options: Required<Omit<CompatibleOptions, 'baseUrl'>>;
 
-  constructor(apiKey: string, model: string, fallback: string | null, fetchImpl: typeof fetch = fetch, baseUrl = process.env.OPENAI_BASE_URL, options: Omit<CompatibleOptions, 'baseUrl'> = {}) {
+  constructor(apiKey: ApiKey, model: string, fallback: string | null, fetchImpl: typeof fetch = fetch, baseUrl = process.env.OPENAI_BASE_URL, options: Omit<CompatibleOptions, 'baseUrl'> = {}) {
     this.apiKey = apiKey;
     this.model = model;
     this.fallback = fallback;
@@ -381,14 +384,16 @@ export class OpenAIClient implements ModelClient {
   private async call(model: string, request: ModelRequest): Promise<ModelAnswer> {
     const body = this.body(model, request);
     const label = this.options.label;
-    const headers: Record<string, string> = { 'content-type': 'application/json' };
-    if (this.apiKey) {
-      if (this.options.keyHeader === 'api-key') headers['api-key'] = this.apiKey;
-      else headers.authorization = `Bearer ${this.apiKey}`;
-    }
     let last: unknown;
     for (let attempt = 0; attempt < RETRIES; attempt++) {
       try {
+        // Asked again on every try: a token may have been renewed since the last one.
+        const key = typeof this.apiKey === 'string' ? this.apiKey : await this.apiKey();
+        const headers: Record<string, string> = { 'content-type': 'application/json' };
+        if (key) {
+          if (this.options.keyHeader === 'api-key') headers['api-key'] = key;
+          else headers.authorization = `Bearer ${key}`;
+        }
         const res = await this.fetchImpl(this.url, { method: 'POST', headers, body, signal: AbortSignal.timeout(this.options.timeoutMs) });
         const text = await res.text();
         if (!res.ok) {

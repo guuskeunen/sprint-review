@@ -9,7 +9,8 @@ import { githubRepo, githubToken } from '../git/github.ts';
 import { jiraAccess } from '../issues/jira.ts';
 import { History, localDay, type RepoHistory } from '../git/history.ts';
 import { findChangelog } from '../git/releases.ts';
-import { bedrockAuth, clientFor, isLocal, keyEnvFor, PRESETS } from '../ai/providers.ts';
+import { bedrockAuth, clientFor, isLocal, keyEnvFor, PRESETS, vertexTarget } from '../ai/providers.ts';
+import { GoogleToken } from '../ai/google-auth.ts';
 import { ModelError, refusesTools, type ModelClient, type ModelRequest } from '../ai/model.ts';
 import { forModel } from '../ai/pictures.ts';
 import { dollars, priceOf } from '../ai/costs.ts';
@@ -115,6 +116,8 @@ export async function doctorChecks(config: Config, cwd = process.cwd(), env = pr
     const auth = bedrockAuth(env);
     add(auth.kind !== 'none', auth.kind === 'token' ? 'Bedrock API key is set' : 'AWS credentials are set', 'export AWS_BEARER_TOKEN_BEDROCK=... (a Bedrock API key), or AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY');
     add(!!(config.model.region ?? env.AWS_REGION ?? env.AWS_DEFAULT_REGION), 'AWS region is set', 'export AWS_REGION=us-east-1, or set model.region');
+  } else if (provider === 'vertex') {
+    lines.push(await vertexSignIn(config, env, fetchImpl));
   } else {
     const keyEnv = keyEnvFor(provider)!;
     add(!!env[keyEnv], `${keyEnv} is set`, provider === 'anthropic' ? 'Create a key at https://console.anthropic.com and export ANTHROPIC_API_KEY=...' : `export ${keyEnv}=...`);
@@ -222,6 +225,26 @@ async function compatibleKey(provider: 'openai' | 'openrouter' | 'gemini' | 'mis
   }
 }
 
+/**
+ * Whether Google signs the account in, which costs nothing, and where the calls will go. Whether
+ * the model answers in that location takes a call: doctor --live makes it.
+ */
+async function vertexSignIn(config: Config, env: NodeJS.ProcessEnv, fetchImpl: typeof fetch): Promise<DoctorLine> {
+  let target: ReturnType<typeof vertexTarget>;
+  try {
+    target = vertexTarget(config.model, env);
+  } catch (e) {
+    return { ok: false, text: 'Vertex AI: Google credentials and project are set', fix: (e as Error).message };
+  }
+  const { credentials, project, location } = target;
+  try {
+    await new GoogleToken(credentials, fetchImpl).get();
+  } catch (e) {
+    return { ok: false, text: `Vertex AI: Google doesn't sign in ${credentials.account}`, fix: (e as Error).message };
+  }
+  return { ok: true, text: `Vertex AI: signed in as ${credentials.account}, project ${project}, location ${location}. doctor --live checks that ${config.model.name} answers there` };
+}
+
 function rejected(label: string, keyEnv: string): DoctorLine {
   return { ok: false, text: `${label} rejects ${keyEnv}`, fix: 'The key is wrong, revoked or from another account. An MCP server reads the key from the environment it was started in (or the key you gave the Claude Code plugin); restart the client after changing it.' };
 }
@@ -273,7 +296,7 @@ async function liveChecks(config: Config, env: NodeJS.ProcessEnv = process.env, 
     }
     lines.push({ ok: true, text: `Live check: ${answer.model} answers through the tool (${how})` });
   } catch (e) {
-    lines.push(liveFailure(config, e, 'tool'));
+    lines.push(liveFailure(config, e, 'tool', env));
     return lines;
   }
   if (config.screenshots.source === 'none' || !config.screenshots.check) return lines;
@@ -286,18 +309,26 @@ async function liveChecks(config: Config, env: NodeJS.ProcessEnv = process.env, 
       ? { ok: true, text: `Live check: ${answer.model} reads images (${how})` }
       : { ok: false, text: `Live check: ${answer.model} called a red picture ${typeof color === 'string' ? color : 'nothing'}: it doesn't seem to read images (${how})`, fix: notImages });
   } catch (e) {
-    lines.push(liveFailure(config, e, 'image'));
+    lines.push(liveFailure(config, e, 'image', env));
   }
   return lines;
 }
 
 /** What a failed live call means, in the words of the fix: the status and text the clients put in their errors. */
-function liveFailure(config: Config, e: unknown, call: 'tool' | 'image'): DoctorLine {
+function liveFailure(config: Config, e: unknown, call: 'tool' | 'image', env: NodeJS.ProcessEnv): DoctorLine {
   const message = e instanceof Error ? e.message : String(e);
   const status = Number(/ API (\d{3})/.exec(message)?.[1] ?? 0);
   const name = config.model.name;
   const keyEnv = keyEnvFor(config.model.provider);
   const short = message.replace(/\s+/g, ' ').slice(0, 200);
+  const vertex = config.model.provider === 'vertex';
+  if (vertex && status === 403) {
+    return { ok: false, text: `Live check: Vertex AI refused the call (${short})`, fix: 'Give the service account the Vertex AI User role in the project, and check that the Vertex AI API is on (APIs & Services in the Google Cloud console).' };
+  }
+  if (vertex && status === 404) {
+    const where = config.model.location ?? (env.GOOGLE_CLOUD_LOCATION?.trim() || 'global');
+    return { ok: false, text: `Live check: Vertex AI doesn't offer ${name} in location ${where}`, fix: `Not every model is offered in every location (in eu, Gemini Pro models are not). Use a model the location has, such as a Flash model, or set model.location: global if your data may leave the region. Check model.project too.` };
+  }
   if (status === 401 || status === 403 || /invalid.{0,10}api.?key|api key not valid|API_KEY_INVALID|unauthorized/i.test(message)) {
     return { ok: false, text: `Live check: the key was rejected (${short})`, fix: `Check ${keyEnv ?? 'the credentials'}: the key is wrong, revoked or from another account. An MCP server reads the key from the environment it was started in; restart the client after changing it.` };
   }

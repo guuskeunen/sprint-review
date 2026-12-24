@@ -9,6 +9,7 @@ sprint-review works with any model that can answer in a fixed JSON shape. Claude
 | Best slides, simplest setup | `anthropic` (default), Claude Opus with Sonnet as fallback |
 | Your company already has Claude through AWS | `bedrock` |
 | Your company already has Azure OpenAI | `azure` |
+| Gemini through Google Cloud, or data that must stay in a region | `vertex` |
 | One key for many models, or comparing them | `openrouter` |
 | Nothing may leave your network | `ollama` or `lmstudio` |
 
@@ -30,6 +31,7 @@ What "tested" means here, honestly:
 | `openrouter` | Any | Code tested | Depends on the model |
 | `gemini` | `gemini-3.6-flash` | Verified: benchmark 100/100, live runs on 80 and 294 commits | Good, and the cheapest: about $0.02 a review. Thinner on long ranges |
 | `gemini` | Other Gemini models | Code tested | Expected good |
+| `vertex` | Gemini through Vertex AI | Code tested; the endpoint and settings are the ones `gemini` uses through Vertex | Same as Gemini directly |
 | `mistral` | Mistral models | Code tested | Expected decent |
 | `ollama`, `lmstudio` | Qwen, Llama, Mistral and others, 30B+ recommended | Code tested | Works, but plainer: fewer and flatter themes |
 
@@ -112,6 +114,37 @@ export GEMINI_API_KEY=...
 
 Use the exact id Google lists: preview models end in `-preview` (`gemini-3.1-pro-preview`, not `gemini-3.1-pro`). `sprint-review doctor --live` tries the model once for a fraction of a cent, so a wrong id shows before a run.
 
+### Google Vertex AI
+
+Gemini through your Google Cloud project, signed in with a service account. Choose the location to keep the data in a region: `eu` or `us` (multi-regions), a region such as `europe-west4`, or `global` (the default).
+
+```yaml
+model:
+  provider: vertex
+  name: gemini-3.8-flash
+  project: acme-prod        # or set GOOGLE_CLOUD_PROJECT; default: the key file's project
+  location: eu              # or set GOOGLE_CLOUD_LOCATION; default global
+```
+
+```bash
+export GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account-key.json
+```
+
+Without `GOOGLE_APPLICATION_CREDENTIALS`, the login of `gcloud auth application-default login` is used. The service account needs the **Vertex AI User** role in the project. sprint-review gets its own access token from the key and gets a new one before the hour is up, so a long run doesn't fail when the first token expires.
+
+Not every model is offered in every location: in `eu`, Gemini Pro models answer 404 and Flash models work. `sprint-review doctor` signs in for free and says which account, project and location it uses; `doctor --live` tries the model there for a fraction of a cent. Use the model's Gemini name (`gemini-3.8-flash`); the `google/` prefix Vertex wants is added for you. The cost is counted at the Gemini API's list price; set `model.price` if your contract differs.
+
+In GitHub Actions, sign in with the key before the sprint-review step. `google-github-actions/auth` writes the key to a file and sets `GOOGLE_APPLICATION_CREDENTIALS`, and nothing more is needed: no access token, and so no IAM Service Account Credentials API.
+
+```yaml
+      - uses: google-github-actions/auth@v3
+        with:
+          credentials_json: ${{ secrets.VERTEX_SERVICE_ACCOUNT_KEY }}
+      - uses: guuskeunen/sprint-review@v0
+```
+
+Workload identity federation (`workload_identity_provider` instead of a key) makes a different kind of credentials file, which sprint-review can't use yet.
+
 ### Mistral
 
 ```yaml
@@ -162,11 +195,11 @@ One run asks the model several times: the writer (and once more if its first ans
 |---|---|---|
 | `anthropic` | `cache_control` breakpoints, cached for five minutes | The system prompt (with the tool before it) on every call; on the writer also the end of its messages, the commit log included, since a retry sends exactly the same |
 | `bedrock` | `cachePoint` blocks, in the same places | Only for Claude and Amazon Nova; other models reject them and get none. An application inference profile ARN does not name its model, so it gets none either |
-| OpenAI, Gemini, Azure and the other compatible services | Automatic, by prefix | Nothing to mark: the system prompt always comes first |
+| OpenAI, Gemini, Vertex AI, Azure and the other compatible services | Automatic, by prefix | Nothing to mark: the system prompt always comes first |
 
 The cache only works for a prefix that is long enough (about a thousand tokens or more, by model) and is identical up to the mark. The writer's system prompt and tool clear that; the reader's and the screenshot calls' prompts are short, so they are usually sent uncached at no extra charge. The calls use different tools and system prompts, so they don't share a cache with each other: the saving is on a writer retry, on a fallback to JSON mode, and on running the same range again within five minutes.
 
-The ledger prices cached input apart. Anthropic and Claude on Bedrock: writing to the cache costs 1.25 times the input price, reading 0.1 times. Amazon Nova: reading 0.25 times, writing at the input price. The OpenAI-compatible services charge nothing extra to write; reading is estimated at 0.25 times the input price for Gemini, 0.1 times for OpenAI and Azure and 0.5 times for the others, since it differs per model. Set `model.price.cacheRead` (and `cacheWrite`) for the exact price.
+The ledger prices cached input apart. Anthropic and Claude on Bedrock: writing to the cache costs 1.25 times the input price, reading 0.1 times. Amazon Nova: reading 0.25 times, writing at the input price. The OpenAI-compatible services charge nothing extra to write; reading is estimated at 0.25 times the input price for Gemini (also on Vertex AI), 0.1 times for OpenAI and Azure and 0.5 times for the others, since it differs per model. Set `model.price.cacheRead` (and `cacheWrite`) for the exact price.
 
 Writing to the cache costs a little more than a plain call, so a run that never repeats a prefix pays slightly more (a quarter extra on the writer's input for Anthropic). Turn it off with `model.cache: false`, also for a gateway or an older Bedrock model that rejects cache marks.
 

@@ -97,6 +97,8 @@ ${bold('Environment')}
   ANTHROPIC_API_KEY   Your Anthropic API key. Other providers (model.provider in the config):
                       OPENAI_API_KEY, OPENROUTER_API_KEY, GEMINI_API_KEY, MISTRAL_API_KEY,
                       AZURE_OPENAI_API_KEY, AWS_BEARER_TOKEN_BEDROCK; none for ollama or lmstudio
+  GOOGLE_APPLICATION_CREDENTIALS
+                      For vertex: a service account key file (or gcloud's login)
   GITHUB_TOKEN        Optional: adds pull request descriptions as context
   SLACK_WEBHOOK_URL   Optional: where --slack posts
   SPRINT_REVIEW_TOKEN For serve: the token requests send as Authorization: Bearer <token>

@@ -163,7 +163,7 @@ The action needs one model key: the key of the provider in your config's [`model
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 ```
 
-The same goes for Anthropic (`ANTHROPIC_API_KEY`) and OpenAI (`OPENAI_API_KEY`), if you'd rather set those in `env` too. Keys for issue trackers, such as `LINEAR_API_KEY`, also go in `env`.
+The same goes for Anthropic (`ANTHROPIC_API_KEY`) and OpenAI (`OPENAI_API_KEY`), if you'd rather set those in `env` too. Vertex AI takes no key: sign in with `google-github-actions/auth` and a service account key before this step ([how](models.md#google-vertex-ai)). Keys for issue trackers, such as `LINEAR_API_KEY`, also go in `env`.
 
 ## Reviews per release instead of per sprint
 
