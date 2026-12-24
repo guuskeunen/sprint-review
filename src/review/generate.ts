@@ -231,7 +231,7 @@ async function noProductChanges(config: Config, sprint: Sprint, productPaths: st
   const { end } = await history.ends(range);
   const until = range.kind === 'dates' ? range.until : (commits[0]?.date ?? today());
   const from = range.kind === 'dates' ? range.from : (commits.at(-1)?.date ?? until);
-  const releases = await sprintReleases(config, history, { end, from, until, token: githubToken() }, fetchImpl, step);
+  const releases = await sprintReleases(config, history, { end, from, until, token: githubToken(), range }, fetchImpl, step);
   const touched = pathsTouched(commits, productPaths);
   const n = `${commits.length} commit${commits.length === 1 ? '' : 's'}`;
   const review: Review = {
