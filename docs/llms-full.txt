@@ -630,7 +630,7 @@ brand:
 The website is read once per run. When it can't be reached the run stops with a clear error; set `color` and `logo` yourself to not depend on it.
 
 ### `productPaths`
-Folders (path prefixes) that hold product code. A commit that only touches files outside them can't carry a theme or the headline; whatever the AI writes about it moves under the hood. Default: empty, meaning every commit counts. Strongly recommended for monorepos.
+Folders (path prefixes) that hold product code. A commit that only touches files outside them can't carry a theme or the headline; whatever the AI writes about it moves under the hood. A range in which no commit touches them (a patch release of CI, docs or tests) makes a short deck without asking the model: the cover, "No product changes", and the commits under the hood. `checks.md` then names the folders the commits did touch, and `doctor` warns when few of the sprint's commits touch `productPaths`. Default: empty, meaning every commit counts. Strongly recommended for monorepos.
 
 ```yaml
 productPaths: [apps/web/src/, apps/api/app/, packages/ui/]
@@ -3220,8 +3220,8 @@ Every theme and the headline failed the checks, usually because the sprint has o
 ### A theme I expected is missing
 Look in `checks.md`. A point that named no real commit, or broke a rule, was dropped there. A theme that lost all its points was dropped too.
 
-### Everything is under the hood
-Your `productPaths` probably don't match. They're path prefixes from the repository root, such as `src/` or `apps/web/src/`. Run `--dry-run`: commits marked `[no product code]` didn't match.
+### Everything is under the hood, or "No product changes"
+Your `productPaths` probably don't match. They're path prefixes from the repository root, such as `src/` or `apps/web/src/`. Run `--dry-run`: commits marked `[no product code]` didn't match. When no commit in the range matches, the deck says "No product changes" and the run still succeeds; the "No product changes" check in `checks.md` lists the folders the commits changed, so a missing one is easy to spot. `sprint-review doctor` warns about it too.
 
 ### "Screenshots not taken" or "No screenshots in the deck" in checks.md
 The pictures set up in the config weren't taken, so the deck has only the ones that were there already, or none. The check says why. Most often the browser doesn't start: run `sprint-review doctor`, which starts it, and install it with `npx playwright install --with-deps chromium` (in CI, before the sprint-review step). "Some screenshots not taken" names the pages whose step failed or whose element wasn't found; the log says which. To fail the run instead of making a deck without pictures, set `screenshots.required: true` or pass `--require-screenshots`.

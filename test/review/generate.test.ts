@@ -164,7 +164,7 @@ test('a ref that looks like a git option is refused, never passed to git', async
   assert.equal(existsSync(target), false, 'git wrote nothing');
 });
 
-test('clear messages, before any model call, for an empty repository, an unknown ref and no product commits', async () => {
+test('clear messages, before any model call, for an empty repository, an unknown ref and no commits in onlyPaths', async () => {
   const { mkdtempSync, writeFileSync: write } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const { execFileSync: git } = await import('node:child_process');
@@ -180,7 +180,8 @@ test('clear messages, before any model call, for an empty repository, an unknown
   write(join(docsOnly, 'README.md'), 'x');
   git('git', ['add', '-A'], { cwd: docsOnly });
   git('git', ['commit', '-q', '-m', 'docs: readme'], { cwd: docsOnly, env });
-  await assert.rejects(generate(normalize({ productPaths: ['src/'] }, docsOnly), { model, range }), /None of the 1 commit.*src\//);
+  const short = await generate(normalize({ productPaths: ['src/'] }, docsOnly), { model, range });
+  assert.match(short.review.checks.find((c) => c.text === 'No product changes')!.reason, /None of the 1 commit .*src\//, 'no product commits: a short deck, not an error');
   await assert.rejects(generate(normalize({ onlyPaths: ['workflows/'] }, docsOnly), { model, range }), /No commits found .* that touch workflows\/ \(onlyPaths\)/);
   assert.equal(model.requests.length, 0, 'no model call was paid for');
 });

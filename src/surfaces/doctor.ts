@@ -7,7 +7,8 @@ import { relative, resolve } from 'node:path';
 import type { Config, TrackerConfig } from '../config.ts';
 import { githubRepo, githubToken } from '../git/github.ts';
 import { jiraAccess } from '../issues/jira.ts';
-import { History, localDay, type RepoHistory } from '../git/history.ts';
+import { History, localDay, pathsTouched, type RepoHistory } from '../git/history.ts';
+import type { Commit } from '../types.ts';
 import { findChangelog } from '../git/releases.ts';
 import { bedrockAuth, clientFor, isLocal, keyEnvFor, PRESETS } from '../ai/providers.ts';
 import { ModelError, refusesTools, type ModelClient, type ModelRequest } from '../ai/model.ts';
@@ -41,7 +42,7 @@ export async function doctorChecks(config: Config, cwd = process.cwd(), env = pr
   } catch (e) {
     add(false, (e as Error).message);
   }
-  for (const { history, range, name } of sources) {
+  for (const { history, range, name, productPaths, ignore } of sources) {
     try {
       await history.assertUsable(range);
       const at = range.kind === 'dates' && range.at ? `, sprint read on ${range.at}` : '';
@@ -51,6 +52,10 @@ export async function doctorChecks(config: Config, cwd = process.cwd(), env = pr
       if (history === sources[0]!.history) add(true, await releaseNotesLine(config, history, history.remote ? ((await history.ends(range)).end ?? 'HEAD') : range.kind === 'dates' ? (range.at ?? 'HEAD') : 'HEAD', env));
       const missed = history instanceof History ? missedWork(range, config, history) : null;
       if (missed) add(false, missed.replace(/ Pass --to.*$/, ''), 'Set sprint.branch in the config, or pass --to with that branch.');
+      if (history instanceof History) {
+        const product = productLine(await history.commits(range, productPaths, ignore, config.limits.commits, config.nonProductTypes), productPaths);
+        if (product) lines.push(product);
+      }
     } catch (e) {
       add(false, (e as Error).message, history.remote ? 'Check the repository URL, and that GITHUB_TOKEN can read its contents.' : 'Run inside a git repository, or set repo in the config.');
     }
@@ -134,6 +139,27 @@ export async function doctorChecks(config: Config, cwd = process.cwd(), env = pr
   const major = Number(process.versions.node.split('.')[0]);
   add(major >= 22, `Node ${process.versions.node}`, 'sprint-review needs Node 22 or newer.');
   return lines;
+}
+
+/** Below this share of product commits in a sprint of at least PRODUCT_MIN commits, productPaths probably misses a folder. */
+const PRODUCT_SHARE = 0.2;
+const PRODUCT_MIN = 5;
+
+/**
+ * A warning when few of the sprint's commits touch productPaths: a folder may be missing from it,
+ * and a range with none of them makes a deck without themes. Says where the commits went instead.
+ */
+function productLine(commits: Commit[], productPaths: string[]): DoctorLine | null {
+  if (!productPaths.length || commits.length < PRODUCT_MIN) return null;
+  const product = commits.filter((c) => c.product).length;
+  if (product / commits.length >= PRODUCT_SHARE) return null;
+  const touched = pathsTouched(commits.filter((c) => !c.product), productPaths);
+  return {
+    ok: true,
+    warning: true,
+    text: `${product} of the ${commits.length} commits of this sprint touch productPaths (${productPaths.join(', ')}); a range without any makes a deck without themes`,
+    fix: `If product code lives elsewhere, add its folder to productPaths. The other commits changed (files per folder): ${touched.join(', ')}.`,
+  };
 }
 
 /** Whether pull requests are read, as generate would: auto without a token skips them, which is worth a warning. */

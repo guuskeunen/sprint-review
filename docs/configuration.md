@@ -182,7 +182,7 @@ brand:
 The website is read once per run. When it can't be reached the run stops with a clear error; set `color` and `logo` yourself to not depend on it.
 
 ### `productPaths`
-Folders (path prefixes) that hold product code. A commit that only touches files outside them can't carry a theme or the headline; whatever the AI writes about it moves under the hood. Default: empty, meaning every commit counts. Strongly recommended for monorepos.
+Folders (path prefixes) that hold product code. A commit that only touches files outside them can't carry a theme or the headline; whatever the AI writes about it moves under the hood. A range in which no commit touches them (a patch release of CI, docs or tests) makes a short deck without asking the model: the cover, "No product changes", and the commits under the hood. `checks.md` then names the folders the commits did touch, and `doctor` warns when few of the sprint's commits touch `productPaths`. Default: empty, meaning every commit counts. Strongly recommended for monorepos.
 
 ```yaml
 productPaths: [apps/web/src/, apps/api/app/, packages/ui/]
