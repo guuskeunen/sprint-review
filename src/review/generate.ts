@@ -16,7 +16,7 @@ import { NO_MEMORY, pictureMemory } from '../ai/picture-memory.ts';
 import { readSprint, withContext } from './sprint.ts';
 import type { ModelClient, Usage } from '../ai/model.ts';
 import { githubReleases, githubRepo, githubToken, wantsGithub } from '../git/github.ts';
-import { changelogReleases, inRange, merged, notesText, releasedVersions, type Release } from '../git/releases.ts';
+import { betweenRefs, changelogReleases, inRange, merged, notesText, releasedVersions, type Release } from '../git/releases.ts';
 import { fill, labelsFor, longDate, shortDate } from '../deck/i18n.ts';
 import { renderDeck } from '../deck/render.ts';
 import { validReview } from './review.ts';
@@ -140,7 +140,7 @@ export async function generate(config: Config, options: GenerateOptions): Promis
   const { end } = await history.ends(range);
   const until = range.kind === 'dates' ? range.until : (commits[0]?.date ?? today());
   const from = range.kind === 'dates' ? range.from : (commits.at(-1)?.date ?? until);
-  const releases = await sprintReleases(config, history, { end, from, until, token: githubToken() }, options.fetch ?? fetch, step);
+  const releases = await sprintReleases(config, history, { end, from, until, token: githubToken(), range }, options.fetch ?? fetch, step);
   const roadmap = await history.milestones(end, config.roadmap);
   const staged = roadmap.filter((m) => m.stage);
   const requests = await history.requests(end, config.feedback);
@@ -222,11 +222,13 @@ export async function generate(config: Config, options: GenerateOptions): Promis
  * The versions released in the sprint with their notes: the changelog file as it was at the end
  * of the range, and the GitHub releases published in it that the changelog doesn't have.
  */
-async function sprintReleases(config: Config, history: RepoHistory, at: { end: string | null; from: string; until: string; token: string | null }, fetchImpl: typeof fetch, step: (m: string) => void): Promise<Release[]> {
+async function sprintReleases(config: Config, history: RepoHistory, at: { end: string | null; from: string; until: string; token: string | null; range: Range }, fetchImpl: typeof fetch, step: (m: string) => void): Promise<Release[]> {
   const own = inRange(await changelogReleases(history, at.end, config.changelog), at.from, at.until);
   const repo = wantsGithub(config.github.releases, at.token) ? githubRepo(history, config.github.repo) : null;
   const published = repo ? await githubReleases(repo, at.token, at.from, at.until, fetchImpl) : [];
-  const releases = merged(own, published);
+  const dated = merged(own, published);
+  // By date, the release --from names is in too when the next work began the same day.
+  const releases = at.range.kind === 'refs' ? betweenRefs(dated, at.range.from, at.range.to) : dated;
   if (releases.length) step(`${releases.length} release${releases.length === 1 ? '' : 's'} in this sprint: ${releasedVersions(releases).join(', ')}`);
   return releases;
 }

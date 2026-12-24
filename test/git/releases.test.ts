@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { History } from '../../src/git/history.ts';
-import { changelogReleases, findChangelog, inRange, merged, notesText, parseChangelog, parseNotes, releasedVersions, CHANGELOG_FILES, NOTES_CHARS } from '../../src/git/releases.ts';
+import { betweenRefs, changelogReleases, findChangelog, inRange, merged, notesText, parseChangelog, parseNotes, releasedVersions, CHANGELOG_FILES, NOTES_CHARS } from '../../src/git/releases.ts';
 import { demoRepo } from '../helpers.ts';
 
 const RELEASE_PLEASE = `# Changelog
@@ -125,4 +125,13 @@ test('the changelog is read at the end of the range, from the first known file t
   assert.deepEqual(await changelogReleases(history, before, CHANGELOG_FILES), [], 'not there yet at the earlier commit');
   assert.deepEqual(await changelogReleases(history, after, null), [], 'changelog: false');
   assert.deepEqual(await changelogReleases(history, after, ['CHANGELOG.md']), [], 'only the configured file');
+});
+
+test('a range of tags keeps the releases after --from up to --to, whatever the tag prefix', () => {
+  const r = (version: string) => ({ version, date: '2026-12-22', sections: [] });
+  const all = [r('2.1.1'), r('2.1.0'), r('2.0.1'), r('2.0.0'), r('2.1.0-rc.1'), r('nightly')];
+  assert.deepEqual(betweenRefs(all, 'v2.0.0', 'v2.1.0').map((x) => x.version), ['2.1.0', '2.0.1', '2.1.0-rc.1', 'nightly'], 'not 2.0.0 (the boundary) nor 2.1.1 (after --to); a name without a version stays');
+  assert.deepEqual(betweenRefs(all, 'sprint-review-v2.0.1', 'HEAD').map((x) => x.version), ['2.1.1', '2.1.0', '2.1.0-rc.1', 'nightly'], 'a branch as --to sets no upper bound');
+  assert.deepEqual(betweenRefs([r('v2.0.0'), r('v2.0.1')], '2.0.0', 'main').map((x) => x.version), ['v2.0.1']);
+  assert.deepEqual(betweenRefs(all, 'abc1234', 'HEAD'), all, 'a commit as --from: nothing to compare');
 });

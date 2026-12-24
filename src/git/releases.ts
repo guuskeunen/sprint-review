@@ -114,6 +114,41 @@ export function inRange(releases: Release[], from: string, until: string): Relea
   return releases.filter((r) => r.date >= from && r.date <= until).sort((a, b) => b.date.localeCompare(a.date));
 }
 
+/**
+ * For a range of tags: the releases after `from` up to and including `to`. The range is
+ * `from..to`, as in git log, so the `from` release is its boundary, not part of it: by date
+ * alone it is counted when it came out the day the next work began. A ref without a version
+ * (a branch, a commit) sets no bound, and a release without a version stays.
+ */
+export function betweenRefs(releases: Release[], from: string, to: string): Release[] {
+  const low = versionIn(from);
+  const high = versionIn(to);
+  return releases.filter((r) => {
+    const v = versionIn(r.version);
+    if (!v) return true;
+    return (!low || compareVersions(v, low) > 0) && (!high || compareVersions(v, high) <= 0);
+  });
+}
+
+/** The version at the end of a tag or release name: v2.1.0, sprint-review-v2.1.0 and 2.1.0 all give 2.1.0. */
+function versionIn(name: string): string | null {
+  return /(?:^|[^\d.])v?(\d+\.\d+(?:\.\d+)?(?:-[0-9A-Za-z.-]+)?)$/.exec(name)?.[1] ?? null;
+}
+
+/** Semantic version order: by number, and a prerelease before its release. */
+function compareVersions(a: string, b: string): number {
+  const [coreA = '', preA] = a.split(/-(.*)/s);
+  const [coreB = '', preB] = b.split(/-(.*)/s);
+  const na = coreA.split('.').map(Number);
+  const nb = coreB.split('.').map(Number);
+  for (let i = 0; i < 3; i++) {
+    const d = (na[i] ?? 0) - (nb[i] ?? 0);
+    if (d) return d;
+  }
+  if (!preA || !preB) return preA ? -1 : preB ? 1 : 0;
+  return preA.localeCompare(preB, 'en', { numeric: true });
+}
+
 /** The changelog's releases, with the GitHub releases it doesn't have: the changelog is the better structured of the two. */
 export function merged(changelog: Release[], github: Release[]): Release[] {
   const known = new Set(changelog.map((r) => r.version));
