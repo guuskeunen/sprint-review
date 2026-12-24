@@ -33,7 +33,7 @@ Quick start (Node 22+, inside a git repository):
 
 ## Facts
 
-- Models: Anthropic by default (claude-opus-5-5, falling back to claude-sonnet-5-5). Also `model.provider`: bedrock, azure, openai, openrouter, gemini, mistral, ollama, lmstudio (local: nothing leaves the network).
+- Models: Anthropic by default (claude-opus-5-5, falling back to claude-sonnet-5-5). Also `model.provider`: bedrock, azure, openai, openrouter, gemini, vertex (Gemini on Google Cloud, with a service account and a location), mistral, ollama, lmstudio (local: nothing leaves the network).
 - Sends commit subjects, bodies, file names and (with GITHUB_TOKEN) pull request descriptions. Never source code.
 - Checks in code: each point must cite real commit hashes or it is dropped; ci/build/test/docs/chore commits only go under the hood; word limits; ticket and PR numbers stripped; a team word list applied; a second model call reads only the slides and flags unclear lines, which are rewritten once and checked again. All logged in checks.md.
 - Brand: `brand.color`, `brand.logo`, `brand.fonts`, or `brand.from` with a website (`https://...`) or a `.pptx` to take the color, fonts and logo from it. `brand.theme: light` (default) or `dark`.
@@ -222,7 +222,7 @@ screenshots:
 - [Editing and presenting](https://github.com/guuskeunen/sprint-review/blob/main/docs/editing.md): the editor, presenting, PDF and PowerPoint
 - [Integrations](https://github.com/guuskeunen/sprint-review/blob/main/docs/integrations.md): MCP server, Claude Code skill, Slack, pull request context
 - [Web service](https://github.com/guuskeunen/sprint-review/blob/main/docs/server.md): `serve` and Docker, for n8n, Make, Zapier and other HTTP tools
-- [Models and providers](https://github.com/guuskeunen/sprint-review/blob/main/docs/models.md): Claude, Bedrock, Azure, OpenAI, OpenRouter, Gemini, Mistral, Ollama, LM Studio
+- [Models and providers](https://github.com/guuskeunen/sprint-review/blob/main/docs/models.md): Claude, Bedrock, Azure, OpenAI, OpenRouter, Gemini, Vertex AI, Mistral, Ollama, LM Studio
 - [Security and privacy](https://github.com/guuskeunen/sprint-review/blob/main/docs/security.md): what it reads, what it sends where, what it never does
 - [Quality benchmark](https://github.com/guuskeunen/sprint-review/blob/main/docs/benchmark.md): how every prompt and model change is measured
 - [How it works](https://github.com/guuskeunen/sprint-review/blob/main/docs/how-it-works.md): the pipeline and every check
@@ -248,7 +248,7 @@ screenshots:
 - [x] PowerPoint export with speaker notes
 - [x] Local editor (`sprint-review edit`)
 - [x] GitLab CI template, Slack posting
-- [x] More models: Bedrock, Azure, OpenAI, OpenRouter, Gemini, Mistral, Ollama, LM Studio
+- [x] More models: Bedrock, Azure, OpenAI, OpenRouter, Gemini, Vertex AI, Mistral, Ollama, LM Studio
 - [x] MCP server, Claude Code skill and plugin
 - [x] A quality benchmark for every prompt and model change
 - [x] Linked issues (GitHub, Jira, Linear) as extra context
@@ -837,7 +837,7 @@ A theme's layout (beside its screenshot, a large screenshot, the icon, or a card
 
 | Key | Default | Description |
 |---|---|---|
-| `provider` | `anthropic` | `anthropic`, `bedrock`, `openai`, `azure`, `openrouter`, `gemini`, `mistral`, `ollama` or `lmstudio`. See [models and providers](models.md). |
+| `provider` | `anthropic` | `anthropic`, `bedrock`, `openai`, `azure`, `openrouter`, `gemini`, `vertex`, `mistral`, `ollama` or `lmstudio`. See [models and providers](models.md). |
 | `name` | `claude-opus-5-5` | The model for every call. Required for every provider but `anthropic`. |
 | `fallback` | `claude-sonnet-5-5` | Used when the first model fails after retries. `null` to turn off. Default none for other providers. |
 | `maxTokens` | `16000` | Room for each answer. Thinking models count their thinking against it too; when it runs out, the error says so. |
@@ -845,10 +845,12 @@ A theme's layout (beside its screenshot, a large screenshot, the icon, or a card
 | `mode` | `tools` | `json` asks for JSON matching the schema instead of forcing a tool call. Default `json` for `ollama` and `lmstudio`. |
 | `maxInputChars` | `120000` | How much of the commit log the model gets. `24000` for local models. A longer sprint is fitted to it: a line for every product commit first, then details as far as they fit; `checks.md` counts what was left out. |
 | `region` | `AWS_REGION` | `bedrock` only. |
-| `price` | list price | `{ input, output }`: US dollars per million tokens, for the cost of each run. Built in for Claude on the Anthropic API and for Gemini; set it for Bedrock, Azure, OpenRouter, a gateway, or a model the list doesn't know. Add `cacheRead` and `cacheWrite` for the price of cached input; without them it is estimated from `input` (see [prompt caching](models.md#prompt-caching)). |
+| `project` | `GOOGLE_CLOUD_PROJECT`, then the key file's | `vertex` only: the Google Cloud project. |
+| `location` | `GOOGLE_CLOUD_LOCATION`, then `global` | `vertex` only: `global`, `eu`, `us` or a region such as `europe-west4`. Not every model is offered everywhere. |
+| `price` | list price | `{ input, output }`: US dollars per million tokens, for the cost of each run. Built in for Claude on the Anthropic API and for Gemini (also on Vertex AI); set it for Bedrock, Azure, OpenRouter, a gateway, or a model the list doesn't know. Add `cacheRead` and `cacheWrite` for the price of cached input; without them it is estimated from `input` (see [prompt caching](models.md#prompt-caching)). |
 | `cache` | `true` | Mark the parts of each prompt that repeat for the provider's prompt cache (Anthropic and Bedrock), so a repeat costs less. `false` sends no cache marks, for a gateway or an older Bedrock model that rejects them. OpenAI-compatible services cache on their own either way. |
 
-The key always comes from the environment, never from the config, so the config can be committed: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `AZURE_OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `MISTRAL_API_KEY`, or `AWS_BEARER_TOKEN_BEDROCK` (or AWS access keys) for Bedrock. Local models need none.
+The key always comes from the environment, never from the config, so the config can be committed: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `AZURE_OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `MISTRAL_API_KEY`, or `AWS_BEARER_TOKEN_BEDROCK` (or AWS access keys) for Bedrock. Vertex AI reads a service account key file from `GOOGLE_APPLICATION_CREDENTIALS`, or gcloud's login. Local models need none.
 
 ```yaml
 model:
@@ -1396,7 +1398,7 @@ The action needs one model key: the key of the provider in your config's [`model
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 ```
 
-The same goes for Anthropic (`ANTHROPIC_API_KEY`) and OpenAI (`OPENAI_API_KEY`), if you'd rather set those in `env` too. Keys for issue trackers, such as `LINEAR_API_KEY`, also go in `env`.
+The same goes for Anthropic (`ANTHROPIC_API_KEY`) and OpenAI (`OPENAI_API_KEY`), if you'd rather set those in `env` too. Vertex AI takes no key: sign in with `google-github-actions/auth` and a service account key before this step ([how](models.md#google-vertex-ai)). Keys for issue trackers, such as `LINEAR_API_KEY`, also go in `env`.
 
 ## Reviews per release instead of per sprint
 
@@ -1722,7 +1724,7 @@ The skill and the MCP server in one install:
 /plugin install sprint-review@sprint-review
 ```
 
-Then ask Claude Code for a sprint review, or type `/sprint-review`. The plugin runs `npx @guuskeunen/sprint-review@0 mcp`, so it picks up new releases by itself. When you enable it, Claude Code asks for an API key and keeps it in the system's credential store; change it later under `/plugin`, Installed, Configure options. It is the key of the provider your config names (`model.provider`: Anthropic by default, or OpenAI, Gemini, Mistral, OpenRouter and others), and wins over that provider's key in the environment. Leave it empty to use the environment (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, ...), or for a local model.
+Then ask Claude Code for a sprint review, or type `/sprint-review`. The plugin runs `npx @guuskeunen/sprint-review@0 mcp`, so it picks up new releases by itself. When you enable it, Claude Code asks for an API key and keeps it in the system's credential store; change it later under `/plugin`, Installed, Configure options. It is the key of the provider your config names (`model.provider`: Anthropic by default, or OpenAI, Gemini, Mistral, OpenRouter and others), and wins over that provider's key in the environment. Leave it empty to use the environment (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, ...), for a local model, or for Vertex AI, which signs in with `GOOGLE_APPLICATION_CREDENTIALS` or your gcloud login.
 
 The plugin needs no approval: installing from this repository works for everyone. To give a whole team the plugin, register it in the repository's `.claude/settings.json` with `claude plugin marketplace add guuskeunen/sprint-review --scope project`; each person then runs `claude plugin install sprint-review@sprint-review --scope project` once.
 
@@ -1806,7 +1808,7 @@ In GitHub Actions, put the Linear or Jira values in repository secrets and pass 
 
 ## Other models
 
-Claude by default; Bedrock, Azure OpenAI, OpenAI, OpenRouter, Gemini, Mistral, and local models with Ollama or LM Studio are a config line away. See [models and providers](models.md) for setup and an honest table of what's been tested.
+Claude by default; Bedrock, Azure OpenAI, OpenAI, OpenRouter, Gemini (also on Google Vertex AI), Mistral, and local models with Ollama or LM Studio are a config line away. See [models and providers](models.md) for setup and an honest table of what's been tested.
 
 ## Slack
 
@@ -1987,6 +1989,7 @@ sprint-review works with any model that can answer in a fixed JSON shape. Claude
 | Best slides, simplest setup | `anthropic` (default), Claude Opus with Sonnet as fallback |
 | Your company already has Claude through AWS | `bedrock` |
 | Your company already has Azure OpenAI | `azure` |
+| Gemini through Google Cloud, or data that must stay in a region | `vertex` |
 | One key for many models, or comparing them | `openrouter` |
 | Nothing may leave your network | `ollama` or `lmstudio` |
 
@@ -2008,6 +2011,7 @@ What "tested" means here, honestly:
 | `openrouter` | Any | Code tested | Depends on the model |
 | `gemini` | `gemini-3.6-flash` | Verified: benchmark 100/100, live runs on 80 and 294 commits | Good, and the cheapest: about $0.02 a review. Thinner on long ranges |
 | `gemini` | Other Gemini models | Code tested | Expected good |
+| `vertex` | Gemini through Vertex AI | Code tested; the endpoint and settings are the ones `gemini` uses through Vertex | Same as Gemini directly |
 | `mistral` | Mistral models | Code tested | Expected decent |
 | `ollama`, `lmstudio` | Qwen, Llama, Mistral and others, 30B+ recommended | Code tested | Works, but plainer: fewer and flatter themes |
 
@@ -2090,6 +2094,37 @@ export GEMINI_API_KEY=...
 
 Use the exact id Google lists: preview models end in `-preview` (`gemini-3.1-pro-preview`, not `gemini-3.1-pro`). `sprint-review doctor --live` tries the model once for a fraction of a cent, so a wrong id shows before a run.
 
+### Google Vertex AI
+
+Gemini through your Google Cloud project, signed in with a service account. Choose the location to keep the data in a region: `eu` or `us` (multi-regions), a region such as `europe-west4`, or `global` (the default).
+
+```yaml
+model:
+  provider: vertex
+  name: gemini-3.8-flash
+  project: acme-prod        # or set GOOGLE_CLOUD_PROJECT; default: the key file's project
+  location: eu              # or set GOOGLE_CLOUD_LOCATION; default global
+```
+
+```bash
+export GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account-key.json
+```
+
+Without `GOOGLE_APPLICATION_CREDENTIALS`, the login of `gcloud auth application-default login` is used. The service account needs the **Vertex AI User** role in the project. sprint-review gets its own access token from the key and gets a new one before the hour is up, so a long run doesn't fail when the first token expires.
+
+Not every model is offered in every location: in `eu`, Gemini Pro models answer 404 and Flash models work. `sprint-review doctor` signs in for free and says which account, project and location it uses; `doctor --live` tries the model there for a fraction of a cent. Use the model's Gemini name (`gemini-3.8-flash`); the `google/` prefix Vertex wants is added for you. The cost is counted at the Gemini API's list price; set `model.price` if your contract differs.
+
+In GitHub Actions, sign in with the key before the sprint-review step. `google-github-actions/auth` writes the key to a file and sets `GOOGLE_APPLICATION_CREDENTIALS`, and nothing more is needed: no access token, and so no IAM Service Account Credentials API.
+
+```yaml
+      - uses: google-github-actions/auth@v3
+        with:
+          credentials_json: ${{ secrets.VERTEX_SERVICE_ACCOUNT_KEY }}
+      - uses: guuskeunen/sprint-review@v0
+```
+
+Workload identity federation (`workload_identity_provider` instead of a key) makes a different kind of credentials file, which sprint-review can't use yet.
+
 ### Mistral
 
 ```yaml
@@ -2140,11 +2175,11 @@ One run asks the model several times: the writer (and once more if its first ans
 |---|---|---|
 | `anthropic` | `cache_control` breakpoints, cached for five minutes | The system prompt (with the tool before it) on every call; on the writer also the end of its messages, the commit log included, since a retry sends exactly the same |
 | `bedrock` | `cachePoint` blocks, in the same places | Only for Claude and Amazon Nova; other models reject them and get none. An application inference profile ARN does not name its model, so it gets none either |
-| OpenAI, Gemini, Azure and the other compatible services | Automatic, by prefix | Nothing to mark: the system prompt always comes first |
+| OpenAI, Gemini, Vertex AI, Azure and the other compatible services | Automatic, by prefix | Nothing to mark: the system prompt always comes first |
 
 The cache only works for a prefix that is long enough (about a thousand tokens or more, by model) and is identical up to the mark. The writer's system prompt and tool clear that; the reader's and the screenshot calls' prompts are short, so they are usually sent uncached at no extra charge. The calls use different tools and system prompts, so they don't share a cache with each other: the saving is on a writer retry, on a fallback to JSON mode, and on running the same range again within five minutes.
 
-The ledger prices cached input apart. Anthropic and Claude on Bedrock: writing to the cache costs 1.25 times the input price, reading 0.1 times. Amazon Nova: reading 0.25 times, writing at the input price. The OpenAI-compatible services charge nothing extra to write; reading is estimated at 0.25 times the input price for Gemini, 0.1 times for OpenAI and Azure and 0.5 times for the others, since it differs per model. Set `model.price.cacheRead` (and `cacheWrite`) for the exact price.
+The ledger prices cached input apart. Anthropic and Claude on Bedrock: writing to the cache costs 1.25 times the input price, reading 0.1 times. Amazon Nova: reading 0.25 times, writing at the input price. The OpenAI-compatible services charge nothing extra to write; reading is estimated at 0.25 times the input price for Gemini (also on Vertex AI), 0.1 times for OpenAI and Azure and 0.5 times for the others, since it differs per model. Set `model.price.cacheRead` (and `cacheWrite`) for the exact price.
 
 Writing to the cache costs a little more than a plain call, so a run that never repeats a prefix pays slightly more (a quarter extra on the writer's input for Anthropic). Turn it off with `model.cache: false`, also for a gateway or an older Bedrock model that rejects cache marks.
 
@@ -2234,6 +2269,7 @@ Data handling follows **your** agreement with the provider you pick. sprint-revi
 | `openai` | OpenAI API | |
 | `azure` | Your Azure OpenAI resource | Stays in your Azure tenant and region |
 | `bedrock` | Amazon Bedrock in your AWS account and region | Uses your AWS credentials or a Bedrock API key |
+| `vertex` | Vertex AI in your Google Cloud project and the location you set (`eu`, a region, or `global`) | Uses a service account key or your gcloud login; the key never leaves this machine: a request signed with it goes to Google's sign-in (`oauth2.googleapis.com`), and the hour-long access token it returns goes to Vertex AI |
 | `openrouter`, `gemini`, `mistral` | That service | |
 | `ollama`, `lmstudio` | A model on your own machine or server | **Nothing leaves your network** |
 
@@ -3168,7 +3204,7 @@ All expected failures are their own class, with a message meant for people:
 
 # Troubleshooting
 
-Start with `npx @guuskeunen/sprint-review doctor`. It checks the config, the git history (and whether the checkout misses commits of the sprint that `origin/main` or `origin/develop` has), the API key (with Anthropic, OpenAI, Gemini, Mistral and OpenRouter it asks the provider whether the key works and the model exists, which costs nothing; Azure, Bedrock and local models are checked for a key or a running server only) and your Node version, and says how to fix each one.
+Start with `npx @guuskeunen/sprint-review doctor`. It checks the config, the git history (and whether the checkout misses commits of the sprint that `origin/main` or `origin/develop` has), the API key (with Anthropic, OpenAI, Gemini, Mistral and OpenRouter it asks the provider whether the key works and the model exists, which costs nothing; with Vertex AI it signs in and names the account, project and location; Azure, Bedrock and local models are checked for a key or a running server only) and your Node version, and says how to fix each one.
 
 Add `--live` to also try the model, as a run would call it: one tiny tool call, plus one 64x64 picture when screenshots are set up with `screenshots.check` on. It costs a fraction of a cent (nothing with a local model) and says which model answered and how long it took. It catches what a key check can't: a model id the provider doesn't take (such as `gemini-3.1-pro` for `gemini-3.1-pro-preview`), a model that takes no tool calls, one that doesn't read images, and a rate limit or empty quota. Only the configured model is asked, not `model.fallback`, so a wrong id can't hide behind it. Without `--live`, doctor makes no model call. In the MCP server, `check_sprint_review_setup` takes `live: true` for the same check.
 
@@ -3254,7 +3290,7 @@ Yes: use a local model with Ollama or LM Studio. The slides are plainer than wit
 No. It sends commit messages and file names of the sprint, pull request titles and descriptions when a GitHub token is set, the issues they close (and Linear or Jira issues when you turn those on), plus your product description. Never source code, diffs or usage numbers. When you set up screenshots, they're sent too, to check each slide's picture; `screenshots.check: false` keeps them local. See [what is sent](how-it-works.md#what-is-sent-to-the-ai).
 
 ### Which AI does it use?
-Anthropic's Claude by default, through your own API key. Also Amazon Bedrock, Azure OpenAI, OpenAI, OpenRouter, Gemini, Mistral, and local models with Ollama or LM Studio: see [models and providers](models.md). With the library you can plug in any model yourself ([custom model client](library.md#your-own-model-client)).
+Anthropic's Claude by default, through your own API key. Also Amazon Bedrock, Azure OpenAI, OpenAI, OpenRouter, Gemini (also on Google Vertex AI), Mistral, and local models with Ollama or LM Studio: see [models and providers](models.md). With the library you can plug in any model yourself ([custom model client](library.md#your-own-model-client)).
 
 ### What does it cost?
 Two or three API calls per review (the third only when the second reader flagged lines to rewrite), on your own account. `--dry-run` shows the token estimate before you spend anything.

@@ -1,4 +1,4 @@
-import { isLocal, PROVIDERS, type ProviderName } from './ai/providers.ts';
+import { isLocal, PROVIDERS, VERTEX_LOCATION, type ProviderName } from './ai/providers.ts';
 import { readFileSync, existsSync } from 'node:fs';
 import { dirname, resolve, extname, join } from 'node:path';
 import YAML from 'yaml';
@@ -189,6 +189,10 @@ export interface ModelConfig {
   maxInputChars: number;
   /** Bedrock: the AWS region. Default AWS_REGION. */
   region: string | null;
+  /** Vertex AI: the Google Cloud project. Default GOOGLE_CLOUD_PROJECT, then the credentials file's. */
+  project: string | null;
+  /** Vertex AI: global, eu, us or a region. Default GOOGLE_CLOUD_LOCATION, then global. */
+  location: string | null;
   /**
    * US dollars per million input and output tokens, for the cost of a run, and optionally for
    * cached input read and written. Default: the provider's list price, when known.
@@ -369,19 +373,24 @@ function modelConfig(model: Record<string, unknown>): ModelConfig {
   if (!PROVIDERS.includes(provider)) throw new ConfigError(`model.provider must be one of ${PROVIDERS.join(', ')}.`);
   const local = isLocal(provider);
   const name = str(model.name, 'model.name') ?? (provider === 'anthropic' ? 'claude-opus-5-5' : null);
-  if (!name) throw new ConfigError(`model.name is required when model.provider is ${provider}: ${provider === 'bedrock' ? 'the Bedrock model or inference profile id' : local ? 'the model you pulled, such as qwen3:32b' : 'the model your account uses'}.`);
+  if (!name) throw new ConfigError(`model.name is required when model.provider is ${provider}: ${provider === 'bedrock' ? 'the Bedrock model or inference profile id' : provider === 'vertex' ? 'the Gemini model, such as gemini-3.8-flash' : local ? 'the model you pulled, such as qwen3:32b' : 'the model your account uses'}.`);
   const fallback = model.fallback === null ? null : (str(model.fallback, 'model.fallback') ?? (provider === 'anthropic' ? 'claude-sonnet-5-5' : null));
   const baseUrl = str(model.baseUrl, 'model.baseUrl');
   if (baseUrl !== null && !/^https?:\/\//.test(baseUrl)) throw new ConfigError('model.baseUrl must start with http:// or https://.');
   // The API key goes along: plain http only to this machine.
   if (baseUrl !== null && baseUrl.startsWith('http://') && !isLoopback(baseUrl)) throw new ConfigError('model.baseUrl must use https:// unless it is on this machine (localhost): the API key is sent with every request.');
-  if ((provider === 'anthropic' || provider === 'bedrock') && baseUrl !== null) throw new ConfigError(`model.baseUrl is not used for ${provider}.`);
+  if ((provider === 'anthropic' || provider === 'bedrock' || provider === 'vertex') && baseUrl !== null) throw new ConfigError(`model.baseUrl is not used for ${provider}.${provider === 'vertex' ? ' Set model.project and model.location instead.' : ''}`);
   if (provider === 'azure' && baseUrl === null) throw new ConfigError('model.baseUrl is required for azure: https://<resource>.openai.azure.com/openai/v1');
   const mode = str(model.mode, 'model.mode') ?? (local ? 'json' : 'tools');
   if (mode !== 'tools' && mode !== 'json') throw new ConfigError('model.mode must be tools or json.');
   if ((provider === 'anthropic' || provider === 'bedrock') && mode === 'json') throw new ConfigError(`model.mode json is not used for ${provider}: it always forces the tool.`);
   const region = str(model.region, 'model.region');
-  if (region !== null && provider !== 'bedrock') throw new ConfigError('model.region is only for bedrock.');
+  if (region !== null && provider !== 'bedrock') throw new ConfigError(`model.region is only for bedrock.${provider === 'vertex' ? ' Vertex AI uses model.location.' : ''}`);
+  const project = str(model.project, 'model.project');
+  const location = str(model.location, 'model.location');
+  if ((project !== null || location !== null) && provider !== 'vertex') throw new ConfigError(`model.${project !== null ? 'project' : 'location'} is only for vertex.`);
+  if (project !== null && !/^[a-z][a-z0-9.:-]*[a-z0-9]$/.test(project)) throw new ConfigError('model.project must be a Google Cloud project id, such as acme-prod.');
+  if (location !== null && !VERTEX_LOCATION.test(location)) throw new ConfigError('model.location must be global, eu, us or a region such as europe-west4.');
   let price: ModelConfig['price'] = null;
   if (model.price !== undefined && model.price !== null) {
     const p = obj(model.price, 'model.price');
@@ -402,6 +411,8 @@ function modelConfig(model: Record<string, unknown>): ModelConfig {
     mode,
     maxInputChars: int(model.maxInputChars, 'model.maxInputChars', local ? 24_000 : 120_000, 4_000, 400_000),
     region,
+    project,
+    location,
     price,
     cache: model.cache === undefined ? true : bool(model.cache, 'model.cache'),
   };

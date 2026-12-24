@@ -1,10 +1,11 @@
 import { createHash, createHmac } from 'node:crypto';
 import { isLoopback } from '../config.ts';
+import { googleCredentials, GoogleToken } from './google-auth.ts';
 import { AnthropicClient, cachedBlock, cutOff, extractJson, unpackStrings, withToolInstruction, ModelError, OpenAIClient, sleep, usageOf, type CompatibleOptions, type ModelAnswer, type ModelClient, type ModelRequest, type Usage } from './model.ts';
 
-export type ProviderName = 'anthropic' | 'openai' | 'openrouter' | 'gemini' | 'mistral' | 'azure' | 'ollama' | 'lmstudio' | 'bedrock';
+export type ProviderName = 'anthropic' | 'openai' | 'openrouter' | 'gemini' | 'vertex' | 'mistral' | 'azure' | 'ollama' | 'lmstudio' | 'bedrock';
 
-export const PROVIDERS: ProviderName[] = ['anthropic', 'openai', 'openrouter', 'gemini', 'mistral', 'azure', 'ollama', 'lmstudio', 'bedrock'];
+export const PROVIDERS: ProviderName[] = ['anthropic', 'openai', 'openrouter', 'gemini', 'vertex', 'mistral', 'azure', 'ollama', 'lmstudio', 'bedrock'];
 
 interface Preset extends CompatibleOptions {
   /** The environment variable with the key. */
@@ -15,7 +16,7 @@ interface Preset extends CompatibleOptions {
 }
 
 /** Every OpenAI-compatible service is the same client with a different address, key and way to force the tool. */
-export const PRESETS: Record<Exclude<ProviderName, 'anthropic' | 'bedrock'>, Preset> = {
+export const PRESETS: Record<Exclude<ProviderName, 'anthropic' | 'bedrock' | 'vertex'>, Preset> = {
   openai: { label: 'OpenAI', keyEnv: 'OPENAI_API_KEY', baseUrl: 'https://api.openai.com/v1' },
   openrouter: { label: 'OpenRouter', keyEnv: 'OPENROUTER_API_KEY', baseUrl: 'https://openrouter.ai/api/v1' },
   gemini: { label: 'Gemini', keyEnv: 'GEMINI_API_KEY', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', toolChoice: 'required', reasoningEffort: 'low' },
@@ -32,31 +33,71 @@ export interface ClientConfig {
   baseUrl?: string | null;
   mode?: 'tools' | 'json';
   region?: string | null;
+  /** Vertex AI: the Google Cloud project and location. */
+  project?: string | null;
+  location?: string | null;
   /** Prompt caching where it is asked for (Anthropic, Bedrock). Default on. */
   cache?: boolean;
 }
 
-/** The environment variable that holds the key for a provider, for doctor and error messages. */
+/** The environment variable that holds the key for a provider, for doctor and error messages. Vertex AI has a credentials file instead. */
 export function keyEnvFor(provider: ProviderName): string | null {
   if (provider === 'anthropic') return 'ANTHROPIC_API_KEY';
   if (provider === 'bedrock') return 'AWS_BEARER_TOKEN_BEDROCK';
+  if (provider === 'vertex') return null;
   return PRESETS[provider].keyEnv ?? null;
 }
 
 export function isLocal(provider: ProviderName): boolean {
-  return provider !== 'anthropic' && provider !== 'bedrock' && PRESETS[provider].local === true;
+  return provider !== 'anthropic' && provider !== 'bedrock' && provider !== 'vertex' && PRESETS[provider].local === true;
 }
 
 /** The client for the configured provider, with its key from the environment. */
 export function clientFor(config: ClientConfig, env: NodeJS.ProcessEnv = process.env, fetchImpl: typeof fetch = fetch): ModelClient {
   if (config.provider === 'anthropic') return new AnthropicClient(env.ANTHROPIC_API_KEY ?? '', config.name, config.fallback, fetchImpl, config.cache ?? true);
   if (config.provider === 'bedrock') return new BedrockClient(config.name, config.fallback, bedrockAuth(env), config.region ?? env.AWS_REGION ?? env.AWS_DEFAULT_REGION ?? '', fetchImpl, config.cache ?? true);
+  if (config.provider === 'vertex') return vertexClient(config, env, fetchImpl);
   const preset = PRESETS[config.provider];
   const baseUrl = config.baseUrl ?? (config.provider === 'openai' ? env.OPENAI_BASE_URL : undefined) ?? preset.baseUrl;
   if (!baseUrl) throw new ModelError(`model.baseUrl is required for ${preset.label}: your endpoint, such as https://my-resource.openai.azure.com/openai/v1.`);
   // A local server borrows OPENAI_API_KEY (some need one) only when it really is on this machine.
   const key = (preset.keyEnv ? env[preset.keyEnv] : undefined) ?? (preset.local && isLoopback(baseUrl) ? env.OPENAI_API_KEY : undefined) ?? '';
   return new OpenAIClient(key, config.name, config.fallback, fetchImpl, baseUrl, { ...preset, ...(config.mode ? { mode: config.mode } : {}) });
+}
+
+// ---------------------------------------------------------------- Vertex AI
+
+/** Gemini through Google Cloud: the same requests and settings as the Gemini API, at Vertex's OpenAI-compatible endpoint. */
+export const VERTEX: Preset = { label: 'Vertex AI', toolChoice: 'required', reasoningEffort: 'low' };
+
+/** global, the multi-regions eu and us, or a region such as europe-west4. */
+export const VERTEX_LOCATION = /^(global|eu|us|[a-z]+-[a-z]+\d+)$/;
+
+/** Each kind of location has its own host: global, a multi-region's own (rep) host, or the region's. */
+export function vertexBaseUrl(project: string, location: string): string {
+  const host = location === 'global' ? 'aiplatform.googleapis.com' : location === 'eu' || location === 'us' ? `aiplatform.${location}.rep.googleapis.com` : `${location}-aiplatform.googleapis.com`;
+  return `https://${host}/v1/projects/${encodeURIComponent(project)}/locations/${location}/endpoints/openapi`;
+}
+
+/** The endpoint wants the publisher in the name: gemini-3.8-flash is google/gemini-3.8-flash. */
+export function vertexModel(name: string): string {
+  return name.includes('/') ? name : `google/${name}`;
+}
+
+/** Where a Vertex call goes and as whom: the config first, then the environment, then the credentials file. */
+export function vertexTarget(config: Pick<ClientConfig, 'project' | 'location'>, env: NodeJS.ProcessEnv) {
+  const credentials = googleCredentials(env);
+  const project = config.project ?? (env.GOOGLE_CLOUD_PROJECT?.trim() || null) ?? credentials.projectId;
+  if (!project) throw new ModelError(`Set the Google Cloud project: model.project in the config, or GOOGLE_CLOUD_PROJECT (${credentials.file} names none).`);
+  const location = config.location ?? (env.GOOGLE_CLOUD_LOCATION?.trim() || null) ?? 'global';
+  if (!VERTEX_LOCATION.test(location)) throw new ModelError(`GOOGLE_CLOUD_LOCATION must be global, eu, us or a region such as europe-west4, not ${location}.`);
+  return { credentials, project, location };
+}
+
+function vertexClient(config: ClientConfig, env: NodeJS.ProcessEnv, fetchImpl: typeof fetch): ModelClient {
+  const { credentials, project, location } = vertexTarget(config, env);
+  const token = new GoogleToken(credentials, fetchImpl);
+  return new OpenAIClient(() => token.get(), vertexModel(config.name), config.fallback && vertexModel(config.fallback), fetchImpl, vertexBaseUrl(project, location), { ...VERTEX, ...(config.mode ? { mode: config.mode } : {}) });
 }
 
 // ---------------------------------------------------------------- Bedrock
