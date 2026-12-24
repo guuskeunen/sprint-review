@@ -324,6 +324,22 @@ test('release notes of the sprint go to the writer as untrusted data, and the ve
   assert.match(markdown, /^2 releases: 0\.5\.1 → 0\.6\.0$/m);
 });
 
+test('a range of tags counts the releases after --from, not the --from release made the same day', async () => {
+  const dir = demoRepo();
+  commitChangelog(dir, CHANGELOG);
+  execFileSync('git', ['tag', 'v0.6.0'], { cwd: dir });
+  writeFileSync(join(dir, 'src', 'fix.ts'), 'export const fix = 1;\n');
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'Demo', GIT_AUTHOR_EMAIL: 'demo@example.test', GIT_COMMITTER_NAME: 'Demo', GIT_COMMITTER_EMAIL: 'demo@example.test', GIT_AUTHOR_DATE: '2026-11-15T12:00:00Z', GIT_COMMITTER_DATE: '2026-11-15T12:00:00Z' };
+  execFileSync('git', ['add', '-A'], { cwd: dir, env });
+  execFileSync('git', ['commit', '-q', '-m', 'fix(customers): the timeline loads again'], { cwd: dir, env });
+  commitChangelog(dir, CHANGELOG.replace('# Changelog\n\n', '# Changelog\n\n## [0.6.1](https://example.test) (2026-11-15)\n\n### Bug Fixes\n\n* the timeline loads again\n\n'));
+  execFileSync('git', ['tag', 'v0.6.1'], { cwd: dir });
+  const { review, html } = await generate(demoConfig(dir), { model: new FakeModel(), range: { kind: 'refs', from: 'v0.6.0', to: 'v0.6.1' } });
+  assert.deepEqual(review.released, ['0.6.1'], 'v0.6.0 is the boundary of the range, as in git log');
+  assert.match(html, /<span class="chip released">0\.6\.1<\/span>|released[^<]*0\.6\.1/);
+  assert.doesNotMatch(html, /0\.6\.0 →/);
+});
+
 test('without release notes the writer gets the same prompt as before, and the review has no released versions', async () => {
   const dir = demoRepo();
   const model = new FakeModel();
