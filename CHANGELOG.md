@@ -2,6 +2,27 @@
 
 All notable changes are listed here, written per release from the commit messages ([Conventional Commits](https://www.conventionalcommits.org)). Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.11.0](https://github.com/guuskeunen/sprint-review/compare/sprint-review-v0.10.1...sprint-review-v0.11.0) (2026-12-24)
+
+
+### Added
+
+* **ai:** Gemini on Vertex AI as a provider, signed in with a service account ([#146](https://github.com/guuskeunen/sprint-review/issues/146)) ([90f647b](https://github.com/guuskeunen/sprint-review/commit/90f647b48390e5ce0572338e0d8d0e90537adfb9))
+
+
+### Fixed
+
+* **deck:** the PowerPoint follows the HTML deck's look ([#144](https://github.com/guuskeunen/sprint-review/issues/144)) ([41e9a7c](https://github.com/guuskeunen/sprint-review/commit/41e9a7cfc273768fcec3c2d7aff5ff24729494a9))
+* **review:** a range of tags no longer counts the --from release ([#148](https://github.com/guuskeunen/sprint-review/issues/148)) ([9ffcc7f](https://github.com/guuskeunen/sprint-review/commit/9ffcc7fac4b00f60126e453a5c1c5af52c003814))
+* **review:** a range with no product commits makes a short deck instead of failing ([#147](https://github.com/guuskeunen/sprint-review/issues/147)) ([789f675](https://github.com/guuskeunen/sprint-review/commit/789f675b03e70c9e50be7d62c9dccf4a56319041))
+* **screens:** say who keeps generated scripts from changing data, and add a look-only mode ([#143](https://github.com/guuskeunen/sprint-review/issues/143)) ([c8501c1](https://github.com/guuskeunen/sprint-review/commit/c8501c1d33c46b1f4e7bd20530e1b0154a2a986d))
+* **screens:** screenshots that were not taken show in checks.md, and can fail the run ([#145](https://github.com/guuskeunen/sprint-review/issues/145)) ([b00b9ad](https://github.com/guuskeunen/sprint-review/commit/b00b9ad79181880fcecdf66296a0aa6c35377fac))
+
+
+### Docs
+
+* Product Hunt badge in the README and on the website ([#132](https://github.com/guuskeunen/sprint-review/issues/132)) ([273654e](https://github.com/guuskeunen/sprint-review/commit/273654ebb209a5e2dd8c11e9d5bb321305cf5a84))
+
 ## [0.10.1](https://github.com/guuskeunen/sprint-review/compare/sprint-review-v0.10.0...sprint-review-v0.10.1) (2026-12-11)
 
 
