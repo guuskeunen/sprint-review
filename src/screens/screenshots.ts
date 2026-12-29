@@ -193,15 +193,17 @@ export async function screens(config: ScreenshotConfig, root: string, history: R
 
 /**
  * Pictures kept one folder per day (capture, local): the last day before the sprint started is
- * "before", the last one by its end is "after". A picture of a later day can show work from after
+ * "before", the last one by its end is "after". A range of refs, from one release to the next, also
+ * takes the day of its first release as "before", unless the next release came that same day. A picture of a later day can show work from after
  * the sprint, so it isn't used; the note says so instead of "0 pictures".
  */
 async function storedDays(base: string, range: Range, history: RepoHistory, takeThem: string): Promise<{ startPics: Map<string, Load>; endPics: Map<string, Load>; changedIds: string[]; note: string | undefined }> {
   const { from, until } = await rangeDays(range, history);
   const days = existsSync(base) ? readdirSync(base).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort() : [];
-  const beforeDay = [...days].reverse().find((d) => d < from) ?? null;
   // The after picture is taken during the sprint: an older one would swap before and after.
   const afterDay = [...days].reverse().find((d) => d >= from && d <= until) ?? null;
+  // A range of refs starts at a release: pictures of that day show the release itself, so they are its before.
+  const beforeDay = [...days].reverse().find((d) => d < from || (range.kind === 'refs' && d === from && d !== afterDay)) ?? null;
   const later = afterDay ? undefined : days.find((d) => d > until);
   let note: string | undefined;
   if (later) note = `Screenshots from ${later} are left out: they were taken after the sprint's end (${until}). Take them by its last day, or end the review on ${later} or later.`;

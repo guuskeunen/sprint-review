@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { normalize } from '../../src/config.ts';
 import { captureToday, generate, localToday } from '../../src/review/generate.ts';
 import { CaptureError } from '../../src/screens/capture.ts';
@@ -66,6 +67,20 @@ test('a review whose screenshots failed says so in checks.md, and screenshots.re
   const model = new FakeModel();
   await assert.rejects(generate(normalize({ productPaths: ['src/'], screenshots: { ...screenshots, required: true } }, dir), { model, range: today }), (e: unknown) => e instanceof CaptureError && /screenshots\.required[\s\S]*exited with 1/.test((e as Error).message));
   assert.equal(model.requests.length, 0, 'nothing paid for');
+});
+
+test('screenshots.required does not fail a deck whose pictures were taken but fit no slide', async () => {
+  const dir = demoRepo();
+  const folder = join(dir, 'shots', localDay());
+  mkdirSync(folder, { recursive: true });
+  // A screen no theme is about: the writer picks no picture.
+  copyFileSync(fileURLToPath(new URL('../fixtures/screens/planner-desktop.after.png', import.meta.url)), join(folder, 'unrelated-desktop.png'));
+  const steps: string[] = [];
+  const screenshots = { source: 'capture', pages: { unrelated: '/' }, storage: 'shots', required: true };
+  const { review } = await generate(normalize({ productPaths: ['src/'], screenshots }, dir), { model: new FakeModel(), range: today, onStep: (m) => steps.push(m) });
+  assert.ok(!review.themes.some((t) => t.screen), 'no slide shows it');
+  assert.ok(review.checks.some((c) => c.kind === 'warning' && c.text === 'No screenshots in the deck'));
+  assert.ok(steps.some((m) => /^No screenshots in the deck/.test(m)), 'also in the log');
 });
 
 test('a usage file that is set but missing is a warning, not silence', async () => {

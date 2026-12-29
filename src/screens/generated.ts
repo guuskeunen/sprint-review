@@ -165,7 +165,9 @@ export async function generatedCloseUps(model: ModelClient, config: Config, g: G
     const title = `Close-up of ${t.theme.title}`;
     if (!t.picture) {
       const keeps = replacing.has(t.index) ? `The slide keeps the whole page ${t.theme.screen}.` : 'The slide shows its icon instead.';
-      checks.push({ kind: 'dropped', text: title, reason: `No close-up: ${t.why.replace(/[.\s]+$/, '')}. ${keeps}` });
+      const why = t.why.replace(/[.\s]+$/, '');
+      step(`No close-up of ${t.theme.title}: ${why}`);
+      checks.push({ kind: 'dropped', text: title, reason: `No close-up: ${why}. ${keeps}` });
       continue;
     }
     mkdirSync(folder, { recursive: true });

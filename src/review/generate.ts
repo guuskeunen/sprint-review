@@ -213,7 +213,9 @@ export async function generate(config: Config, options: GenerateOptions): Promis
   // Screenshots were set up, but none made it onto a slide: say so where people look, or fail the run.
   if (config.screenshots.source !== 'none' && !review.themes.some((th) => th.screen) && !review.screens.length) {
     const why = shotChecks.find((c) => c.text === 'Screenshots not taken' || c.text === 'Screenshots left out')?.reason ?? `No picture was available (${available.size} found) or none fitted a theme.`;
-    if (required) throw new CaptureError(`The deck has no screenshots, and screenshots.required is on. ${why}`);
+    // Pictures that were taken but fit no slide are no broken setup: work a user can't see is a deck with icons.
+    if (required && !available.size) throw new CaptureError(`The deck has no screenshots, and screenshots.required is on. ${why}`);
+    step(`No screenshots in the deck. ${why}`);
     review.checks.push({ kind: 'warning', text: 'No screenshots in the deck', reason: `screenshots is set up, but no slide shows a picture. ${why}` });
   }
   step('Building the deck');
