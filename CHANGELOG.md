@@ -2,6 +2,13 @@
 
 All notable changes are listed here, written per release from the commit messages ([Conventional Commits](https://www.conventionalcommits.org)). Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.11.1](https://github.com/guuskeunen/sprint-review/compare/sprint-review-v0.11.0...sprint-review-v0.11.1) (2026-12-29)
+
+
+### Fixed
+
+* **screens:** required screenshots fail only when none were taken, and a release range finds its before pictures ([#151](https://github.com/guuskeunen/sprint-review/issues/151)) ([9b4542e](https://github.com/guuskeunen/sprint-review/commit/9b4542e3c6b0ae8f2ebab288749d864cd5e3bd9c))
+
 ## [0.11.0](https://github.com/guuskeunen/sprint-review/compare/sprint-review-v0.10.1...sprint-review-v0.11.0) (2026-12-24)
 
 
