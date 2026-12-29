@@ -51,3 +51,21 @@ test('a phone picture of a screen whose desktop picture changed too gets no slid
   const changed = await (await screens(config.screenshots, dir, new History(dir), { kind: 'dates', from: '2026-11-01', until: '2026-11-14' }, { phone: 'phone', desktop: 'desktop' })).changed();
   assert.deepEqual(changed.map((s) => `${s.key} ${s.device}`).sort(), ['customer-page phone', 'planner desktop']);
 });
+
+test('a range from one release to the next compares with the pictures of the first release day', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sprint-review-release-'));
+  for (const [day, side] of [['2026-11-03', 'before'], ['2026-11-10', 'after']] as const) {
+    mkdirSync(join(dir, 'shots', day), { recursive: true });
+    copyFileSync(fixture(`planner-desktop.${side}`), join(dir, 'shots', day, 'planner-desktop.png'));
+  }
+  const config = normalize({ screenshots: { source: 'capture', pages: { planner: '/' }, storage: 'shots' } }, dir);
+  const days: Record<string, string> = { 'v1.0.0': '2026-11-03', 'v1.1.0': '2026-11-10', 'v0.9.0': '2026-11-03' };
+  const history = { ends: async (r: { from: string; to: string }) => ({ start: r.from, end: r.to }), dayOf: async (rev: string) => days[rev]! } as unknown as History;
+  const open = (range: Parameters<typeof screens>[3]) => screens(config.screenshots, dir, history, range, { phone: 'phone', desktop: 'desktop' });
+
+  assert.deepEqual((await (await open({ kind: 'refs', from: 'v1.0.0', to: 'v1.1.0' })).changed()).map((s) => s.key), ['planner']);
+  const sameDay = await open({ kind: 'refs', from: 'v0.9.0', to: 'v1.0.0' });
+  assert.deepEqual(await sameDay.changed(), [], 'two releases on one day: one set of pictures, nothing to compare');
+  assert.equal(sameDay.available().size, 1, 'and it is still there for the slides');
+  assert.deepEqual(await (await open({ kind: 'dates', from: '2026-11-03', until: '2026-11-10' })).changed(), [], 'a sprint of days: its first day is inside it');
+});

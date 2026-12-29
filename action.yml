@@ -47,7 +47,7 @@ inputs:
     required: false
     default: 'false'
   require-screenshots:
-    description: Fail when the screenshots set up in the config were not taken (a browser that does not start, a command that fails) or the deck has none, instead of publishing a deck without pictures.
+    description: Fail when the screenshots set up in the config were not taken (a browser that does not start, a command that fails) or there are none for the deck, instead of publishing a deck without pictures. Pictures that were taken but fit no slide are a warning.
     required: false
     default: 'false'
   slack:

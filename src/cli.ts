@@ -68,7 +68,7 @@ ${bold('Options for generate')}
   --dry-run         Show what would be sent to the AI, without calling it
   --require-screenshots
                     Fail when the screenshots set up in the config were not taken,
-                    or the deck has none (screenshots.required)
+                    or there are none for the deck (screenshots.required)
   --no-edit         Don't open the deck and start the editor afterwards (never in CI or without a terminal)
   -c, --config      Path to the config file
   -q, --quiet       Only print the paths of what was written

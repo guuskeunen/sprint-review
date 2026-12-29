@@ -138,7 +138,7 @@ Turn on Pages first: Settings → Pages → Source: **GitHub Actions**. Pages on
 | `pptx` | `false` | Also write `deck.pptx`. |
 | `slack` | `false` | Post the summary to `SLACK_WEBHOOK_URL`. |
 | `deck-url` | | Link to the published deck, for the Slack button. |
-| `require-screenshots` | `false` | Fail the job when the screenshots set up in the config were not taken, or the deck has none, instead of publishing a deck without pictures. The same as `screenshots.required`. |
+| `require-screenshots` | `false` | Fail the job when the screenshots set up in the config were not taken, or there are none for the deck, instead of publishing a deck without pictures. Pictures that were taken but fit no slide are a warning. The same as `screenshots.required`. |
 | `summary` | `true` | Add the review and the check log to the job summary. |
 | `version` | `0` | The npm version of `@guuskeunen/sprint-review` to run. `0` means the newest 0.x. |
 
@@ -261,7 +261,7 @@ With `screenshots.source: capture`, run `capture` before `generate` and keep the
           require-screenshots: true
 ```
 
-A screenshot that could not be taken is a warning in `checks.md`, which the job summary shows. `require-screenshots: true` fails the job instead, so a release deck without pictures is never green. `sprint-review doctor` starts the browser to check it works.
+A screenshot that could not be taken is a warning in `checks.md`, which the job summary shows. `require-screenshots: true` fails the job instead, so a broken capture is never green. Pictures that were taken but fit no slide stay a warning: a release of changes nobody can see has a deck with icons. `sprint-review doctor` starts the browser to check it works.
 
 With [`screenshots.generate`](screenshots.md#option-5-close-ups-written-at-review-time-generate), the review writes and runs its close-up scripts itself: install your app's packages and Playwright's Chromium before the action, and nothing else. Close-ups are written for a range that ends today, such as a release tagged in the same workflow.
 

@@ -68,7 +68,7 @@ Pictures that are in both folders and differ are compared exactly as above. Pict
 
 ## Option 3: the tool takes them (`capture`)
 
-No visual tests? Give sprint-review the pages and it photographs them with Playwright. Each run keeps the pictures in a folder per day; the next review compares the last pictures from before the sprint with the newest ones.
+No visual tests? Give sprint-review the pages and it photographs them with Playwright. Each run keeps the pictures in a folder per day; the next review compares the last pictures from before the sprint with the newest ones. A review from one release to the next (`--from v1.0.0 --to v1.1.0`) also takes pictures from the day of the first release as its before.
 
 ```bash
 npm install --save-dev playwright-core   # uses the Chrome you have installed
@@ -265,7 +265,7 @@ Point `local.command` at that project, `local.output` at `review-shots`, and add
 
 Everything that goes wrong with the pictures is a warning in `checks.md`, not only a line in the log: screenshots that could not be taken (a browser that doesn't start, a `local` command that fails), pages `capture` skipped, pictures left out because of their date, a video that isn't there or is over 8 MB, and a deck with no picture at all although screenshots are set up. In CI, the job summary shows them.
 
-To fail the run instead, set `required: true` (or pass `--require-screenshots`). A capture that fails then stops the run before any model call, so it costs nothing; a deck that ends up without any picture fails at the end. `sprint-review doctor` starts the browser to check it works.
+To fail the run instead, set `required: true` (or pass `--require-screenshots`). A capture that fails then stops the run before any model call, so it costs nothing; a run that finds no picture at all for the deck fails at the end. Pictures that were taken but fit no slide don't fail it: a sprint of changes nobody can see on a screen gets a deck with icons, and the warning. `sprint-review doctor` starts the browser to check it works.
 
 ## File names
 
